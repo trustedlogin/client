@@ -106,19 +106,6 @@ final class Agent {
 	private $maintained = false;
 
 	/**
-	 * Whether the runtime meets the module's requirements.
-	 *
-	 * @return bool
-	 */
-	public static function supported(): bool {
-		global $wp_version;
-
-		return PHP_VERSION_ID >= 70200
-			&& function_exists( 'sodium_crypto_sign_verify_detached' )
-			&& isset( $wp_version ) && version_compare( $wp_version, '5.7', '>=' );
-	}
-
-	/**
 	 * Constructor.
 	 *
 	 * @param Config  $config  Config.
