@@ -4,6 +4,12 @@
  * access list.
  */
 @mixin trustedlogin-agent( $namespace ) {
+	// Support logins are listed in the access list when agents are enabled,
+	// which leaves the auth header empty.
+	.tl-#{$namespace}-auth__header:not(:has(*)) {
+		display: none;
+	}
+
 	.tl-agent-#{$namespace} {
 		max-width: 880px;
 		margin: 16px auto;
