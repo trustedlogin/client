@@ -17,6 +17,27 @@ $agent = sdk_agent();
 $agent->storage()->install( true );
 sdk_agent_cleanup();
 
+// This run stubs the vendor encryption key fetch, and the SDK caches what it
+// fetches. Save the cached row now and put it back when the run ends, even
+// on a fatal error, so a real Grant afterwards seals to the real key.
+$GLOBALS['sdk_vendor_key_option'] = 'tl_acme-support_vendor_public_key';
+$GLOBALS['sdk_vendor_key_before'] = $wpdb->get_row( $wpdb->prepare( "SELECT option_value, autoload FROM {$wpdb->options} WHERE option_name = %s", $GLOBALS['sdk_vendor_key_option'] ), ARRAY_A );
+function sdk_restore_vendor_key() {
+	global $wpdb;
+	$name   = $GLOBALS['sdk_vendor_key_option'];
+	$before = $GLOBALS['sdk_vendor_key_before'];
+	if ( null === $before ) {
+		$wpdb->delete( $wpdb->options, array( 'option_name' => $name ) );
+	} else {
+		$wpdb->query( $wpdb->prepare( "INSERT INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, %s, %s) ON DUPLICATE KEY UPDATE option_value = VALUES(option_value), autoload = VALUES(autoload)", $name, $before['option_value'], $before['autoload'] ) );
+	}
+	wp_cache_delete( $name, 'options' );
+	wp_cache_delete( 'alloptions', 'options' );
+	wp_cache_delete( 'notoptions', 'options' );
+}
+register_shutdown_function( 'sdk_restore_vendor_key' );
+echo '      (vendor key option before: ' . ( null === $GLOBALS['sdk_vendor_key_before'] ? 'absent' : $GLOBALS['sdk_vendor_key_before']['option_value'] ) . ")\n";
+
 $kp      = sdk_agent_keypair();
 $retired = sdk_agent_keypair();
 $box     = sodium_crypto_box_keypair();
@@ -223,5 +244,12 @@ $opts   = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->op
 sdk_agent_check( 'uninstall drops the agent tables and options', 4 === $counts['tables'] && null === $left && 0 === $opts, wp_json_encode( $counts ) );
 sdk_agent_check( 'after uninstall the route is not configured', ! $agent->storage()->ready() );
 sdk_agent_check( 'install again restores the tables', '' === $agent->storage()->install( true ) && $agent->storage()->ready() );
+
+// --- the stubbed vendor encryption key does not outlive the run.
+$during = $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", $GLOBALS['sdk_vendor_key_option'] ) );
+echo '      (vendor key option during the run: ' . ( null === $during ? 'absent' : $during ) . ")\n";
+sdk_restore_vendor_key();
+$after = $wpdb->get_row( $wpdb->prepare( "SELECT option_value, autoload FROM {$wpdb->options} WHERE option_name = %s", $GLOBALS['sdk_vendor_key_option'] ), ARRAY_A );
+sdk_agent_check( 'vendor encryption key option is absent or exactly as before the run', $after === $GLOBALS['sdk_vendor_key_before'] && ( null === $after || false === strpos( $after['option_value'], $box_pub ) ), wp_json_encode( array( $GLOBALS['sdk_vendor_key_before'], $after ) ) );
 
 sdk_agent_summary();
