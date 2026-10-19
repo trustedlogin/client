@@ -131,23 +131,24 @@ sdk_agent_check( 'link signed by an unlisted key refused', is_wp_error( Link::ve
 $tampered = Codec::b64url_encode( Codec::canonical_json( array_merge( $payload, array( 'operations' => array( 'tl-php-errors' ) ) ) ) );
 sdk_agent_check( 'tampered link refused', is_wp_error( Link::verify( $agent, $tampered, $sig, $list, $now ) ) );
 
-// --- consent screen.
+// --- merged Grant Support Access page with a request link.
 wp_set_current_user( 1 );
-$admin_prop = new ReflectionProperty( $agent, 'admin' );
-$admin_prop->setAccessible( true );
-$page = $admin_prop->getValue( $agent );
+$form = sdk_agent_form();
+sdk_agent_check( 'Grant Support Access page renderer found', $form instanceof \TrustedLogin\Form );
 $_GET['tl_req'] = $req;
 $_GET['tl_sig'] = $sig;
-ob_start();
-$page->render();
-$html = ob_get_clean();
+$html = $form->get_auth_screen();
 unset( $_GET['tl_req'], $_GET['tl_sig'] );
-sdk_agent_check( 'consent screen lists every requested operation', false !== strpos( $html, 'Read the site environment' ) && false !== strpos( $html, 'Read Acme settings' ) && false !== strpos( $html, 'Read recent PHP errors' ) );
-sdk_agent_check( 'consent screen: sensitive operation unchecked, with its warning', (bool) preg_match( '/value="tl-php-errors"\s*\/>/', $html ) && (bool) preg_match( '/value="tl-environment" checked="checked"/', $html ) && false !== strpos( $html, 'cleaning cannot be perfect' ) );
-sdk_agent_check( 'consent screen shows reason, reference, length and inactivity choosers', false !== strpos( $html, 'settings page is blank' ) && false !== strpos( $html, 'SDK-AGENT-LINK' ) && false !== strpos( $html, 'name="duration"' ) && false !== strpos( $html, 'name="inactivity"' ) );
-$loop = $page->loopback_ok();
+sdk_agent_check( 'request panel at the top of the page, before the support login form', false !== strpos( $html, 'id="tl-agent-request"' ) && strpos( $html, 'id="tl-agent-request"' ) < strpos( $html, 'class="tl-acme-support-auth ' ) );
+sdk_agent_check( 'existing human Grant button still on the page', false !== strpos( $html, 'button-trustedlogin-acme-support' ) && false !== strpos( $html, 'Grant Acme Access' ) );
+sdk_agent_check( 'request panel lists every requested operation', false !== strpos( $html, 'Read the site environment' ) && false !== strpos( $html, 'Read Acme settings' ) && false !== strpos( $html, 'Read recent PHP errors' ) );
+sdk_agent_check( 'request panel: sensitive operation unchecked, with its warning', (bool) preg_match( '/value="tl-php-errors"\s*\/>/', $html ) && (bool) preg_match( '/value="tl-environment" checked="checked"/', $html ) && false !== strpos( $html, 'cleaning cannot be perfect' ) );
+sdk_agent_check( 'request panel shows reason, reference, length and inactivity choosers', false !== strpos( $html, 'settings page is blank' ) && false !== strpos( $html, 'SDK-AGENT-LINK' ) && false !== strpos( $html, 'name="duration"' ) && false !== strpos( $html, 'name="inactivity"' ) );
+$loop = $agent->screen()->loopback_ok();
 sdk_agent_check( 'loopback self-test reaches the route', $loop );
 echo '      (loopback warning shown: ' . ( false !== strpos( $html, 'could not reach its own agent address' ) ? 'yes' : 'no' ) . ")\n";
+$plain = $form->get_auth_screen();
+sdk_agent_check( 'without a link there is no request panel', false === strpos( $plain, 'id="tl-agent-request"' ) );
 
 // --- grant.
 $GLOBALS['sdk_key_fetches'] = 0;
@@ -216,25 +217,82 @@ add_filter( 'trustedlogin/acme-support/agent/grant_capability', function () {
 sdk_agent_check( 'remapped grant capability: administrator cannot grant but can still stop', ! current_user_can( $cap ) && $agent->current_user_can_stop() );
 
 $g5 = sdk_agent_mint( $kp, array( 'tl-environment' ), array( 'reference' => 'SDK-AGENT-FORM' ) );
-$_SERVER['REQUEST_METHOD'] = 'POST';
-$_POST = $_REQUEST = array( 'tl_agent_action' => 'end', 'grant_id' => $g5['id'], '_wpnonce' => wp_create_nonce( 'tl_agent_end_' . $g5['id'] ) );
-$page->load();
-sdk_agent_check( 'End from the screen works for manage_options when the grant capability is remapped', 'ended' === sdk_agent_grant_row( $g5['id'] )['status'] );
+$to = sdk_agent_post( array( 'tl_agent_action' => 'end', 'grant_id' => $g5['id'], '_wpnonce' => wp_create_nonce( 'tl_agent_end_' . $g5['id'] ) ) );
+sdk_agent_check( 'End from the page works for manage_options when the grant capability is remapped', 'ended' === sdk_agent_grant_row( $g5['id'] )['status'] && false !== strpos( $to, 'page=grant-acme-support-access' ), $to );
 $g6 = sdk_agent_mint( $kp, array( 'tl-environment' ), array( 'reference' => 'SDK-AGENT-FORM' ) );
 $grants->pause( $g6['id'], 'customer' );
-$_POST = $_REQUEST = array( 'tl_agent_action' => 'resume', 'grant_id' => $g6['id'], '_wpnonce' => wp_create_nonce( 'tl_agent_resume_' . $g6['id'] ) );
-$page->load();
-sdk_agent_check( 'Resume from the screen needs the grant capability', 'paused' === sdk_agent_grant_row( $g6['id'] )['status'] );
+$resume = array( 'tl_agent_action' => 'resume', 'grant_id' => $g6['id'], '_wpnonce' => wp_create_nonce( 'tl_agent_resume_' . $g6['id'] ) );
+sdk_agent_post( $resume );
+sdk_agent_check( 'Resume from the page needs the grant capability', 'paused' === sdk_agent_grant_row( $g6['id'] )['status'] );
 remove_all_filters( 'trustedlogin/acme-support/agent/grant_capability' );
-$page->load();
-sdk_agent_check( 'Resume from the screen works with the grant capability', 'active' === sdk_agent_grant_row( $g6['id'] )['status'] );
-$_POST = $_REQUEST = array();
-$_SERVER['REQUEST_METHOD'] = 'GET';
-ob_start();
-$page->render();
-$list_html = ob_get_clean();
-sdk_agent_check( 'grants list shows grants with actions and activity', false !== strpos( $list_html, 'SDK-AGENT-FORM' ) && false !== strpos( $list_html, 'name="tl_agent_pause"' ) && false !== strpos( $list_html, '<summary>Activity</summary>' ) );
-wp_delete_user( $editor );
+sdk_agent_post( $resume );
+sdk_agent_check( 'Resume from the page works with the grant capability', 'active' === sdk_agent_grant_row( $g6['id'] )['status'] );
+
+$page_html = $form->get_auth_screen();
+sdk_agent_check( 'one access list with agent grants labeled, actions and call log', 1 === substr_count( $page_html, 'id="tl-agent-access-list"' ) && false !== strpos( $page_html, 'SDK-AGENT-FORM' ) && false !== strpos( $page_html, '>AI agent<' ) && false !== strpos( $page_html, 'name="tl_agent_pause"' ) && false !== strpos( $page_html, '<summary>Call log</summary>' ) );
+sdk_agent_check( 'Revoke all access offered to an administrator', false !== strpos( $page_html, 'tl-agent-revoke-all' ) && false !== strpos( $page_html, 'revoke-tl=acme-support' ) );
+
+// --- users with one capability but not the other.
+$agent_only = wp_insert_user( array( 'user_login' => 'sdk-agent-only-' . wp_rand(), 'user_pass' => wp_generate_password(), 'role' => 'subscriber' ) );
+( new WP_User( $agent_only ) )->add_cap( 'manage_options' );
+$human_only = wp_insert_user( array( 'user_login' => 'sdk-human-only-' . wp_rand(), 'user_pass' => wp_generate_password(), 'role' => 'subscriber' ) );
+$hu = new WP_User( $human_only );
+foreach ( array( 'create_users', 'delete_users', 'list_users' ) as $c ) {
+	$hu->add_cap( $c );
+}
+
+wp_set_current_user( $agent_only );
+$_GET['tl_req'] = $req;
+$_GET['tl_sig'] = $sig;
+$ao = $form->get_auth_screen();
+unset( $_GET['tl_req'], $_GET['tl_sig'] );
+sdk_agent_check( 'agent-only user (manage_options, no create_users): agent list and controls, no support login form', false !== strpos( $ao, 'SDK-AGENT-FORM' ) && false !== strpos( $ao, 'name="tl_agent_end"' ) && false === strpos( $ao, 'button-trustedlogin-acme-support' ) && false === strpos( $ao, 'tl-acme-support-auth__body' ) );
+sdk_agent_check( 'agent-only user: Revoke all ends agent access only (no support-login revoke link)', false !== strpos( $ao, 'name="tl_agent_end_all"' ) && false === strpos( $ao, 'revoke-tl=' ) );
+
+wp_set_current_user( $human_only );
+$_GET['tl_req'] = $req;
+$_GET['tl_sig'] = $sig;
+$ho = $form->get_auth_screen();
+unset( $_GET['tl_req'], $_GET['tl_sig'] );
+sdk_agent_check( 'human-only user (create_users, no manage_options): support login form, no agent rows or request panel', false !== strpos( $ho, 'button-trustedlogin-acme-support' ) && false === strpos( $ho, 'SDK-AGENT-FORM' ) && false === strpos( $ho, 'id="tl-agent-request"' ) && false !== strpos( $ho, 'You do not have permission to grant agent access' ) );
+$to = sdk_agent_post( array( 'tl_agent_action' => 'end', 'grant_id' => $g6['id'], '_wpnonce' => wp_create_nonce( 'tl_agent_end_' . $g6['id'] ) ) );
+sdk_agent_check( 'human-only user cannot end agent grants', 'active' === sdk_agent_grant_row( $g6['id'] )['status'] );
+
+// --- Revoke all ends agent grants.
+wp_set_current_user( 1 );
+$g7 = sdk_agent_mint( $kp, array( 'tl-environment' ), array( 'reference' => 'SDK-AGENT-FORM' ) );
+$grants->pause( $g7['id'], 'customer' );
+do_action( 'trustedlogin/acme-support/access/revoke', 'all' );
+sdk_agent_check( 'revoking all support access ends every active and paused agent grant', 'ended' === sdk_agent_grant_row( $g6['id'] )['status'] && 'ended' === sdk_agent_grant_row( $g7['id'] )['status'] && in_array( 'end(customer)', sdk_agent_kinds( $g7['id'] ), true ) );
+$g8 = sdk_agent_mint( $kp, array( 'tl-environment' ), array( 'reference' => 'SDK-AGENT-FORM' ) );
+wp_set_current_user( $human_only );
+do_action( 'trustedlogin/acme-support/access/revoke', 'all' );
+sdk_agent_check( 'revoke all by a user who cannot stop agent access leaves agent grants', 'active' === sdk_agent_grant_row( $g8['id'] )['status'] );
+wp_set_current_user( $agent_only );
+sdk_agent_post( array( 'tl_agent_action' => 'end_all', 'grant_id' => '', '_wpnonce' => wp_create_nonce( 'tl_agent_end_all_' ) ) );
+sdk_agent_check( 'End all agent access ends the rest', 'ended' === sdk_agent_grant_row( $g8['id'] )['status'] );
+wp_set_current_user( 1 );
+foreach ( array( $editor, $agent_only, $human_only ) as $uid ) {
+	wp_delete_user( $uid );
+}
+
+// --- the old agent page address redirects to the merged page.
+$_GET['page']   = 'trustedlogin-agent-acme-support';
+$_GET['tl_req'] = 'abc';
+$_GET['tl_sig'] = 'def';
+$cb = function ( $location ) {
+	throw new SDK_Agent_Redirect( $location );
+};
+add_filter( 'wp_redirect', $cb, 1 );
+$to = '';
+try {
+	$agent->screen()->redirect_legacy_page();
+} catch ( SDK_Agent_Redirect $r ) {
+	$to = $r->getMessage();
+}
+remove_filter( 'wp_redirect', $cb, 1 );
+unset( $_GET['page'], $_GET['tl_req'], $_GET['tl_sig'] );
+sdk_agent_check( 'old agent page address redirects with the same query args', 'https://tl-customer.test/wp-admin/admin.php?page=grant-acme-support-access&tl_req=abc&tl_sig=def' === $to, $to );
 
 // --- uninstall.
 sdk_agent_cleanup();

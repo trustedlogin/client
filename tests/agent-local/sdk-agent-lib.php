@@ -237,3 +237,41 @@ function sdk_agent_cleanup() {
 	$wpdb->update( $wpdb->options, array( 'option_value' => '0' ), array( 'option_name' => $s->option( 'keyfetch' ) ) );
 	return count( $ids );
 }
+
+/** A Grant Support Access page renderer built from the acme-support config. */
+function sdk_agent_form() {
+	static $form = null;
+	if ( null === $form ) {
+		$client = new \TrustedLogin\Client( sdk_agent()->config(), false );
+		$admin  = new ReflectionProperty( $client, 'admin' );
+		$admin->setAccessible( true );
+		$prop = new ReflectionProperty( $admin->getValue( $client ), 'form' );
+		$prop->setAccessible( true );
+		$form = $prop->getValue( $admin->getValue( $client ) );
+	}
+	return $form;
+}
+
+class SDK_Agent_Redirect extends Exception {
+}
+
+/** Posts an agent form to the page handler; returns the redirect URL. */
+function sdk_agent_post( array $post ) {
+	$_SERVER['REQUEST_METHOD'] = 'POST';
+	$_POST                     = array_merge( array( 'tl_agent_ns' => 'acme-support' ), $post );
+	$_REQUEST                  = $_POST;
+	$cb                        = function ( $location ) {
+		throw new SDK_Agent_Redirect( $location );
+	};
+	add_filter( 'wp_redirect', $cb, 1 );
+	$to = '';
+	try {
+		sdk_agent()->screen()->handle_post();
+	} catch ( SDK_Agent_Redirect $r ) {
+		$to = $r->getMessage();
+	}
+	remove_filter( 'wp_redirect', $cb, 1 );
+	$_POST = $_REQUEST = array();
+	$_SERVER['REQUEST_METHOD'] = 'GET';
+	return $to;
+}
