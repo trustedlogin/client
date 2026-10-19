@@ -6,11 +6,13 @@ E2E="${TL_AGENT_E2E_DIR:-$HOME/Local/dev/tl-agent-e2e}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 IN_CONTAINER=/var/www/html/wp-content/plugins/acme-support/client/tests/agent-local
 MU="$E2E/customer/wp-content/mu-plugins/sdk-agent-test-ops.php"
+MU_KEYS="$E2E/customer/wp-content/mu-plugins/sdk-agent-test-keys.php"
 which="${1:-all}"
 status=0
 
 cp "$HERE/sdk-agent-test-ops.php" "$MU"
-trap 'rm -f "$MU"' EXIT
+cp "$HERE/sdk-agent-test-keys.php" "$MU_KEYS"
+trap 'rm -f "$MU" "$MU_KEYS"' EXIT
 
 run() {
 	echo "=== $1"

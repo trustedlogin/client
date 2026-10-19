@@ -55,6 +55,8 @@ function sdk_agent_keypair() {
 
 /** Puts a key list into the site's cache, as if fetched now. */
 function sdk_agent_seed_keys( array $kp, $status = 'active', $generated_at = null ) {
+	// What the test-only key responder serves if the route refreshes the list.
+	update_option( 'sdk_agent_test_key_list', array( array( 'id' => $kp['id'], 'public_key' => $kp['pub_hex'], 'status' => $status ) ), false );
 	sdk_agent()->keys()->store(
 		array(
 			'generated_at' => null === $generated_at ? time() : $generated_at,
@@ -230,6 +232,8 @@ function sdk_agent_cleanup() {
 		$wpdb->delete( $s->table( 'grants' ), array( 'id' => $id ) );
 	}
 	$wpdb->delete( $wpdb->options, array( 'option_name' => $s->option( 'keys' ) ) );
+	delete_option( 'sdk_agent_test_key_list' );
+	delete_option( 'sdk_agent_test_key_served' );
 	$wpdb->update( $wpdb->options, array( 'option_value' => '0' ), array( 'option_name' => $s->option( 'keyfetch' ) ) );
 	return count( $ids );
 }

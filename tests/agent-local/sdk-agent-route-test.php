@@ -40,15 +40,34 @@ sdk_agent_check( 'intent stores canonical string, signature and body', 0 === str
 $slots_held = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$agent->storage()->table('slots')} WHERE grant_id=%s AND holder<>''", $g['id'] ) );
 sdk_agent_check( 'slot freed after the call', 0 === $slots_held );
 
-// --- /wp-json/ form: same canonical route line as ?rest_route=.
-$pretty    = sdk_agent_sign( $g, $kp, 'tl-environment' );
-$pretty[2] = 'https://tl-customer.test/wp-json/trustedlogin/v1/acme-support/agent';
-list( $code, $json ) = sdk_agent_send( $pretty );
-sdk_agent_check( 'signed call through /wp-json/trustedlogin/v1/acme-support/agent succeeds', 200 === $code && true === $json['ok'], "$code " . wp_json_encode( $json ) );
-$canon = $wpdb->get_col( $wpdb->prepare( "SELECT canonical FROM {$agent->storage()->table('events')} WHERE grant_id=%s AND kind='intent' ORDER BY created_at", $g['id'] ) );
-$routes = array_map( function ( $c ) { return explode( "\n", $c )[3]; }, $canon );
-sdk_agent_check( 'both forms sign the same route line', 2 === count( $routes ) && array( '/trustedlogin/v1/acme-support/agent' ) === array_values( array_unique( $routes ) ), wp_json_encode( $routes ) );
-echo '      (route lines: ' . implode( ' | ', $routes ) . ")\n";
+// --- /wp-json/ form: same canonical route line as ?rest_route=. Core serves
+// /wp-json/ only with pretty permalinks.
+if ( '' !== (string) get_option( 'permalink_structure' ) ) {
+	$pretty    = sdk_agent_sign( $g, $kp, 'tl-environment' );
+	$pretty[2] = 'https://tl-customer.test/wp-json/trustedlogin/v1/acme-support/agent';
+	list( $code, $json ) = sdk_agent_send( $pretty );
+	sdk_agent_check( 'signed call through /wp-json/trustedlogin/v1/acme-support/agent succeeds', 200 === $code && true === $json['ok'], "$code " . wp_json_encode( $json ) );
+	$canon  = $wpdb->get_col( $wpdb->prepare( "SELECT canonical FROM {$agent->storage()->table('events')} WHERE grant_id=%s AND kind='intent' ORDER BY created_at", $g['id'] ) );
+	$routes = array_map( function ( $c ) { return explode( "\n", $c )[3]; }, $canon );
+	sdk_agent_check( 'both forms sign the same route line', 2 === count( $routes ) && array( '/trustedlogin/v1/acme-support/agent' ) === array_values( array_unique( $routes ) ), wp_json_encode( $routes ) );
+	echo '      (route lines: ' . implode( ' | ', $routes ) . ")\n";
+} else {
+	echo "SKIP  /wp-json/ form (plain permalinks)\n";
+	echo "SKIP  both forms sign the same route line (plain permalinks)\n";
+	list( $code, $json ) = sdk_agent_send( sdk_agent_sign( $g, $kp, 'tl-environment' ) );
+	sdk_agent_check( 'plain permalinks: signed call through ?rest_route= succeeds', 200 === $code && true === $json['ok'], "$code" );
+}
+
+// --- a key refresh during the run gets the test list, never the real vendor's.
+$gk = sdk_agent_mint( $kp, $all_ops );
+sdk_agent_seed_keys( $kp, 'active', time() - 600 );
+$wpdb->update( $wpdb->options, array( 'option_value' => '0' ), array( 'option_name' => $agent->storage()->option( 'keyfetch' ) ) );
+$served_before = (int) get_option( 'sdk_agent_test_key_served', 0 );
+list( $code ) = sdk_agent_send( sdk_agent_sign( $gk, $kp, 'tl-environment' ) );
+$cache = $agent->keys()->cached();
+wp_cache_delete( 'sdk_agent_test_key_served', 'options' );
+$served_after = (int) $wpdb->get_var( "SELECT option_value FROM {$wpdb->options} WHERE option_name='sdk_agent_test_key_served'" );
+sdk_agent_check( 'key refresh during the run returns the test list', 200 === $code && $served_after === $served_before + 1 && time() - (int) $cache['generated_at'] < 30 && array( $kp['id'] ) === array_keys( $cache['keys'] ) && 'active' === sdk_agent_grant_row( $gk['id'] )['status'], wp_json_encode( array( $code, $served_before, $served_after, array_keys( (array) $cache['keys'] ) ) ) );
 
 // --- vendor operation.
 list( $code, $json ) = sdk_agent_send( sdk_agent_sign( $g, $kp, 'get-settings' ) );
