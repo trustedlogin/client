@@ -24,15 +24,18 @@ run() {
 browser() {
 	# Service API calls are answered by the site's tl-local-saas-stub.php mu-plugin.
 	[ -f "$E2E/customer/wp-content/mu-plugins/tl-local-saas-stub.php" ] || { echo "FAIL  tl-local-saas-stub.php is missing; refusing to run the support-login flow"; status=1; return; }
+	# Screenshots show the vendor's real operations, not the test-only ones.
+	rm -f "$MU"
 	echo "=== sdk-agent-browser.mjs"
 	setup="$( cd "$E2E" && docker compose run --rm -T cli-customer wp eval-file "$IN_CONTAINER/sdk-agent-browser-setup.php" 2>/dev/null | tail -1 )"
 	link="$(php -r '$d=json_decode($argv[1],true); echo $d["legacy_url"];' "$setup")"
-	rid="$(php -r '$d=json_decode($argv[1],true); echo $d["request_id"];' "$setup")"
+	since="$(php -r '$d=json_decode($argv[1],true); echo $d["since"];' "$setup")"
 	[ -n "$link" ] || { echo "FAIL  browser setup: $setup"; exit 1; }
-	node "$HERE/sdk-agent-browser.mjs" "$link" "$E2E/artifacts/merged-screen" || status=1
+	node "$HERE/sdk-agent-browser.mjs" "$link" "$E2E/artifacts/grant-time" "$since" || status=1
 	echo "=== sdk-agent-browser-verify.php"
-	( cd "$E2E" && docker compose run --rm -T -e SDK_AGENT_REQUEST_ID="$rid" cli-customer wp eval-file "$IN_CONTAINER/sdk-agent-browser-verify.php" ) 2>&1 | grep -v ' Container '
+	( cd "$E2E" && docker compose run --rm -T -e SDK_AGENT_SINCE="$since" cli-customer wp eval-file "$IN_CONTAINER/sdk-agent-browser-verify.php" ) 2>&1 | grep -v ' Container '
 	[ "${PIPESTATUS[0]}" -eq 0 ] || status=1
+	cp "$HERE/sdk-agent-test-ops.php" "$MU"
 }
 
 case "$which" in

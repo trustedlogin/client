@@ -1,16 +1,22 @@
 <?php
 /**
- * Prepares the browser check: test key list, and a signed request link in
- * the old agent page form. Prints JSON.
+ * Prepares the browser check: no support login, no agent grants, the test
+ * key list, and a signed request link in the old page form for the
+ * fallback step. Prints JSON.
  */
 require __DIR__ . '/sdk-agent-lib.php';
 
 use TrustedLogin\Agent\Codec;
 
+global $wpdb;
 $agent = sdk_agent();
 $agent->storage()->install( true );
 sdk_agent_cleanup();
 delete_option( 'tl_local_saas_stub_calls' );
+
+$_SERVER['HTTPS'] = 'on';
+wp_set_current_user( 1 );
+( new \TrustedLogin\Client( $agent->config(), false ) )->revoke_access( 'all' );
 
 $kp = sdk_agent_keypair();
 sdk_agent_seed_keys( $kp );
@@ -37,6 +43,7 @@ echo wp_json_encode(
 	array(
 		'legacy_url' => admin_url( 'admin.php?page=trustedlogin-agent-acme-support&tl_req=' . $req . '&tl_sig=' . $sig ),
 		'request_id' => $payload['request_id'],
+		'since'      => time(),
 	),
 	JSON_UNESCAPED_SLASHES
 );
