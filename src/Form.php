@@ -108,6 +108,11 @@ final class Form {
 	private $agent_screen = null;
 
 	/**
+	 * Placeholder for the agent option in the Grant form template.
+	 */
+	const AGENT_OPTION_SLOT = 'tl-agent-option-slot-7c1f';
+
+	/**
 	 * Form constructor.
 	 *
 	 * @param Config      $config Config object.
@@ -800,6 +805,7 @@ final class Form {
 			'reference'               => $this->get_reference_html(),
 			'admin_debug'             => $this->get_admin_debug_html(),
 			'terms_of_service'        => $this->get_terms_of_service_html(),
+			'agent_option'            => ( $agent_screen && ! $this->get_support_users() ) ? self::AGENT_OPTION_SLOT : '',
 		);
 
 		$auth_screen_template = '
@@ -816,6 +822,7 @@ final class Form {
 						</div>
 						{{response}}
 						{{notices}}
+						{{agent_option}}
 						<div class="{{actions_container_class}}">
 							{{actions}}
 						</div>
@@ -844,7 +851,23 @@ final class Form {
 		// Support logins move into the shared access list above the form.
 		$content['auth_header'] = '';
 
-		return $agent_screen->top_html( $this->get_access_rows(), $this->get_revoke_all_url() ) . $this->prepare_output( $auth_screen_template, $content );
+		$form_html = $this->prepare_output( $auth_screen_template, $content );
+		$top_html  = $agent_screen->top_html( $this->get_access_rows(), $this->get_revoke_all_url() );
+
+		// The agent option holds form fields, so it is added after the
+		// template is filtered through wp_kses(). A template without the
+		// slot gets the option above the form.
+		if ( '' !== $content['agent_option'] ) {
+			$option_html = $agent_screen->grant_option_html();
+
+			if ( false !== strpos( $form_html, self::AGENT_OPTION_SLOT ) ) {
+				$form_html = str_replace( self::AGENT_OPTION_SLOT, $option_html, $form_html );
+			} else {
+				$top_html .= $option_html;
+			}
+		}
+
+		return $top_html . $form_html;
 	}
 
 	/**

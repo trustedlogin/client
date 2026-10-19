@@ -24,7 +24,11 @@ final class Grants {
 
 	const ADMISSION_HEADROOM = 1000;
 
-	const MAX_LIFETIME = 7 * DAY_IN_SECONDS;
+	const MIN_INACTIVITY = HOUR_IN_SECONDS;
+
+	const MAX_INACTIVITY = 7 * DAY_IN_SECONDS;
+
+	const DEFAULT_INACTIVITY = DAY_IN_SECONDS;
 
 	/**
 	 * Storage.
@@ -116,14 +120,15 @@ final class Grants {
 	 * @param array $args {
 	 *     Grant fields.
 	 *
-	 *     @type string $request_id         From the signed link.
-	 *     @type string $run_ref            From the signed link.
+	 *     @type string $request_id         From a signed request link; empty for a grant made with support access.
+	 *     @type string $run_ref            From a signed request link; empty for a grant made with support access.
+	 *     @type string $support_id         Identifier of the support login this grant lives with, or empty.
 	 *     @type string $reference          From the signed link.
 	 *     @type string $actor_policy       bot, staff or any.
 	 *     @type array  $operations         Name => hash.
 	 *     @type string $key_id             Pinned key id.
 	 *     @type string $key_pub            Pinned key, hex.
-	 *     @type int    $duration_seconds   Length.
+	 *     @type int    $expires_at         Expiry time.
 	 *     @type int    $inactivity_seconds Inactivity limit.
 	 *     @type int    $created_by         User id.
 	 *     @type int    $call_cap           Optional.
@@ -137,12 +142,20 @@ final class Grants {
 		$now      = time();
 		$id       = Codec::random_id();
 		$call_cap = isset( $args['call_cap'] ) ? max( 1, (int) $args['call_cap'] ) : self::DEFAULT_CALL_CAP;
-		$duration = max( HOUR_IN_SECONDS, min( self::MAX_LIFETIME, (int) $args['duration_seconds'] ) );
-		$idle     = max( 15 * MINUTE_IN_SECONDS, min( 4 * HOUR_IN_SECONDS, (int) $args['inactivity_seconds'] ) );
+		$expires  = (int) $args['expires_at'];
+		$idle     = max( self::MIN_INACTIVITY, min( self::MAX_INACTIVITY, (int) $args['inactivity_seconds'] ) );
+
+		if ( $expires <= $now ) {
+			return new WP_Error( 'expired', __( 'Agent access would already be over.', 'trustedlogin' ) );
+		}
+
+		$request_id = (string) ( $args['request_id'] ?? '' );
+		$run_ref    = (string) ( $args['run_ref'] ?? '' );
 
 		$row = array(
 			'id'                 => $id,
-			'request_id'         => (string) $args['request_id'],
+			'request_id'         => '' === $request_id ? null : $request_id,
+			'support_id'         => (string) ( $args['support_id'] ?? '' ),
 			'status'             => 'active',
 			'epoch'              => 1,
 			'end_reason'         => '',
@@ -150,7 +163,7 @@ final class Grants {
 			'audience'           => Codec::site_audience(),
 			'created_by'         => (int) $args['created_by'],
 			'created_at'         => $now,
-			'expires_at'         => $now + $duration,
+			'expires_at'         => $expires,
 			'inactivity_seconds' => $idle,
 			'last_activity_at'   => $now,
 			'operations'         => (string) wp_json_encode( (object) $args['operations'] ),
@@ -167,7 +180,7 @@ final class Grants {
 			'denied_logged'      => 0,
 			'denied_count'       => 0,
 			'reference'          => substr( (string) $args['reference'], 0, 191 ),
-			'run_ref'            => (string) $args['run_ref'],
+			'run_ref'            => '' === $run_ref ? null : $run_ref,
 			'ended_at'           => 0,
 			'end_reported'       => 0,
 		);
@@ -197,10 +210,10 @@ final class Grants {
 			'grant',
 			'grant',
 			array(
-				'request_id'    => (string) $args['request_id'],
+				'request_id'    => $request_id,
 				'key_id'        => (string) $args['key_id'],
 				'actor_type'    => (string) $args['actor_policy'],
-				'run_id'        => (string) $args['run_ref'],
+				'run_id'        => $run_ref,
 				'body'          => (string) $row['operations'],
 				'result_status' => 'granted',
 			)
@@ -299,7 +312,8 @@ final class Grants {
 	}
 
 	/**
-	 * Extends a grant by its original length, never past 7 days from creation.
+	 * Extends a grant by its original length. Grants that live with a support
+	 * login follow its expiry instead, through {@see Grants::follow_support()}.
 	 *
 	 * @param string $id Grant.
 	 *
@@ -315,14 +329,14 @@ final class Grants {
 		}
 
 		$length     = max( HOUR_IN_SECONDS, (int) $row['expires_at'] - (int) $row['created_at'] );
-		$new_expiry = min( (int) $row['created_at'] + self::MAX_LIFETIME, max( time(), (int) $row['expires_at'] ) + $length );
+		$new_expiry = max( time(), (int) $row['expires_at'] ) + $length;
 
 		if ( $new_expiry <= (int) $row['expires_at'] ) {
 			return false;
 		}
 
 		$table   = $this->table();
-		$changed = $wpdb->query( $wpdb->prepare( "UPDATE {$table} SET expires_at = %d WHERE id = %s AND status IN ('active','paused') AND expires_at < %d AND created_at + %d >= %d", $new_expiry, $id, $new_expiry, self::MAX_LIFETIME, $new_expiry ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Conditional change.
+		$changed = $wpdb->query( $wpdb->prepare( "UPDATE {$table} SET expires_at = %d WHERE id = %s AND status IN ('active','paused') AND expires_at < %d", $new_expiry, $id, $new_expiry ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Conditional change.
 
 		if ( 1 !== $changed ) {
 			return false;
@@ -331,6 +345,64 @@ final class Grants {
 		$this->ledger->write( $id, 'extend', 'extend:' . $new_expiry, array( 'result_status' => (string) $new_expiry ) );
 
 		return $new_expiry;
+	}
+
+	/**
+	 * Sets the expiry of every open grant that lives with a support login to
+	 * that login's expiry.
+	 *
+	 * @param string $support_id Support login identifier.
+	 * @param int    $expires_at New expiry.
+	 *
+	 * @return int Grants changed.
+	 */
+	public function follow_support( string $support_id, int $expires_at ): int {
+		global $wpdb;
+
+		if ( '' === $support_id || $expires_at <= time() ) {
+			return 0;
+		}
+
+		$table   = $this->table();
+		$ids     = $wpdb->get_col( $wpdb->prepare( "SELECT id FROM {$table} WHERE support_id = %s AND status IN ('active','paused') AND expires_at <> %d", $support_id, $expires_at ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Agent table.
+		$changed = 0;
+
+		foreach ( (array) $ids as $id ) {
+			$done = $wpdb->query( $wpdb->prepare( "UPDATE {$table} SET expires_at = %d WHERE id = %s AND status IN ('active','paused')", $expires_at, $id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Conditional change.
+			if ( 1 === $done ) {
+				++$changed;
+				$this->ledger->write( (string) $id, 'extend', 'extend:' . $expires_at, array( 'result_status' => 'support access extended' ) );
+			}
+		}
+
+		return $changed;
+	}
+
+	/**
+	 * Ends every open grant that lives with a support login.
+	 *
+	 * @param string $support_id Support login identifier.
+	 *
+	 * @return int Grants ended.
+	 */
+	public function end_with_support( string $support_id ): int {
+		global $wpdb;
+
+		if ( '' === $support_id ) {
+			return 0;
+		}
+
+		$table = $this->table();
+		$ids   = $wpdb->get_col( $wpdb->prepare( "SELECT id FROM {$table} WHERE support_id = %s AND status IN ('active','paused')", $support_id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Agent table.
+		$ended = 0;
+
+		foreach ( (array) $ids as $id ) {
+			if ( $this->end( (string) $id, 'support access ended' ) ) {
+				++$ended;
+			}
+		}
+
+		return $ended;
 	}
 
 	/**

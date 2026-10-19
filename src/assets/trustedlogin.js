@@ -347,6 +347,18 @@
 			'debug_data_consent': $( '#tl-' + namespace + '-debug-data-consent:checked' ).length
 		};
 
+		// Agent access chosen on the Grant form, when the vendor offers it.
+		var $agent_option = $( '.tl-agent-option[data-tl-namespace="' + namespace + '"]' );
+		if ( $agent_option.length && $agent_option.find( 'input[name="tl_agent[enabled]"]' ).is( ':checked' ) ) {
+			data.tl_agent = {
+				'enabled':    1,
+				'operations': $agent_option.find( 'input[name="tl_agent[operations][]"]:checked' ).map( function () {
+					return this.value;
+				} ).get(),
+				'inactivity': $agent_option.find( 'select[name="tl_agent[inactivity]"]' ).val()
+			};
+		}
+
 		if ( cfg.create_ticket ) {
 			var $ticket_message = $( '#tl-' + namespace + '-ticket-message' );
 			if ( $ticket_message && $ticket_message.is( ':visible' ) && $ticket_message.val() ) {

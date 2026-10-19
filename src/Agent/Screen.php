@@ -20,9 +20,7 @@ if ( ! defined( 'ABSPATH' ) ) {
  */
 final class Screen {
 
-	const LENGTHS = array( 3600, 14400, 28800, 86400, 259200, 604800 );
-
-	const INACTIVITY = array( 900, 1800, 3600, 7200, 14400 );
+	const INACTIVITY = array( 3600, 14400, 28800, 86400, 259200, 604800 );
 
 	const LEGACY_PAGE_PREFIX = 'trustedlogin-agent-';
 
@@ -167,7 +165,7 @@ final class Screen {
 	 *
 	 * @return void
 	 */
-	private function flash( string $type, string $text ): void {
+	public function flash( string $type, string $text ): void {
 		set_transient(
 			$this->notice_key(),
 			array(
@@ -253,19 +251,15 @@ final class Screen {
 		$req        = isset( $_POST['tl_req'] ) ? sanitize_text_field( wp_unslash( $_POST['tl_req'] ) ) : '';
 		$sig        = isset( $_POST['tl_sig'] ) ? sanitize_text_field( wp_unslash( $_POST['tl_sig'] ) ) : '';
 		$ops        = isset( $_POST['operations'] ) ? array_map( 'sanitize_text_field', (array) wp_unslash( $_POST['operations'] ) ) : array();
-		$duration   = isset( $_POST['duration'] ) ? absint( $_POST['duration'] ) : DAY_IN_SECONDS;
-		$inactivity = isset( $_POST['inactivity'] ) ? absint( $_POST['inactivity'] ) : 1800;
+		$inactivity = isset( $_POST['inactivity'] ) ? absint( $_POST['inactivity'] ) : Grants::DEFAULT_INACTIVITY;
 		// phpcs:enable
 
-		if ( ! in_array( $duration, self::LENGTHS, true ) ) {
-			$duration = DAY_IN_SECONDS;
-		}
 		if ( ! in_array( $inactivity, self::INACTIVITY, true ) ) {
-			$inactivity = 1800;
+			$inactivity = Grants::DEFAULT_INACTIVITY;
 		}
 
 		$link = $this->verify_link( $req, $sig );
-		$row  = is_wp_error( $link ) ? $link : $this->agent->grant( $link, $ops, $duration, $inactivity );
+		$row  = is_wp_error( $link ) ? $link : $this->agent->grant( $link, $ops, $inactivity );
 
 		if ( is_wp_error( $row ) ) {
 			$this->flash( 'error', $row->get_error_message() );
@@ -383,7 +377,6 @@ final class Screen {
 		$this->prepare();
 
 		return '<div class="tl-agent tl-agent-' . esc_attr( $this->agent->ns() ) . '">'
-			. $this->style()
 			. $this->notices_html()
 			. $this->request_panel_html()
 			. $this->access_list_html( $human_rows, $revoke_all_url )
@@ -397,36 +390,6 @@ final class Screen {
 	 */
 	public function standalone_html(): string {
 		return '<div class="wrap"><h1>' . esc_html__( 'Support access', 'trustedlogin' ) . '</h1>' . $this->top_html( array(), '' ) . '</div>';
-	}
-
-	/**
-	 * Styles for the agent parts.
-	 *
-	 * @return string
-	 */
-	private function style(): string {
-		return '<style>
-.tl-agent{max-width:880px;margin:16px 0}
-.tl-agent .tl-agent-panel{background:#fff;border:1px solid #c3c4c7;border-left:4px solid #2271b1;padding:12px 16px;margin:0 0 16px}
-.tl-agent .tl-agent-panel h2{margin-top:4px}
-.tl-agent .tl-agent-ops{margin:8px 0 12px;padding:0;list-style:none}
-.tl-agent .tl-agent-ops li{margin:0 0 10px}
-.tl-agent .tl-agent-choosers label{display:inline-block;margin:0 16px 8px 0}
-.tl-agent .tl-agent-list{background:#fff;border:1px solid #c3c4c7;margin:0 0 16px}
-.tl-agent .tl-agent-list h2{margin:0;padding:12px 16px;border-bottom:1px solid #dcdcde;font-size:14px}
-.tl-agent .tl-agent-item{padding:12px 16px;border-bottom:1px solid #f0f0f1;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:flex-start}
-.tl-agent .tl-agent-item:last-child{border-bottom:0}
-.tl-agent .tl-agent-main{flex:1 1 280px;min-width:0}
-.tl-agent .tl-agent-actions{flex:0 1 auto;display:flex;flex-wrap:wrap;gap:6px}
-.tl-agent .tl-agent-actions form{margin:0}
-.tl-agent .tl-agent-badge{display:inline-block;font-size:11px;line-height:1.8;padding:0 8px;border-radius:10px;background:#f0f0f1;margin-right:6px;vertical-align:middle}
-.tl-agent .tl-agent-badge--agent{background:#e7f0f8;color:#135e96}
-.tl-agent .tl-agent-meta{color:#646970;margin-top:4px;overflow-wrap:anywhere}
-.tl-agent details{flex:1 1 100%}
-.tl-agent .tl-agent-log{width:100%;border-collapse:collapse;font-size:12px;display:block;overflow-x:auto}
-.tl-agent .tl-agent-log th,.tl-agent .tl-agent-log td{text-align:left;padding:4px 8px 4px 0;border-bottom:1px solid #f0f0f1;white-space:nowrap}
-.tl-agent .tl-agent-footer{padding:12px 16px;border-top:1px solid #dcdcde;background:#f6f7f7}
-</style>';
 	}
 
 	/**
@@ -513,16 +476,61 @@ final class Screen {
 		$html .= '<input type="hidden" name="tl_req" value="' . esc_attr( $req ) . '" />';
 		$html .= '<input type="hidden" name="tl_sig" value="' . esc_attr( $sig ) . '" />';
 
-		$html .= '<h3>' . esc_html__( 'Actions the agent may take (read only)', 'trustedlogin' ) . '</h3><ul class="tl-agent-ops">';
-		foreach ( $link['operations'] as $name ) {
+		$html .= '<h3>' . esc_html__( 'Actions the agent may take (read only)', 'trustedlogin' ) . '</h3>';
+		$html .= $this->operations_list( (array) $link['operations'], 'operations[]' );
+
+		$support = $this->agent->active_support();
+		$format  = get_option( 'date_format' ) . ' ' . get_option( 'time_format' );
+		$html   .= '<p>' . esc_html(
+			$support
+				/* translators: %s: date and time. */
+				? sprintf( __( 'Access lasts as long as support access, until %s, and ends when support access is revoked.', 'trustedlogin' ), wp_date( $format, $support['expires_at'] ) )
+				: __( 'Access lasts 24 hours.', 'trustedlogin' )
+		) . '</p>';
+		$html .= '<p class="tl-agent-choosers">' . $this->inactivity_select( 'inactivity' ) . '</p>';
+
+		/* translators: %s: vendor name. */
+		$html .= '<p class="description">' . esc_html( sprintf( __( 'The results of the actions you allow are sent to %1$s and read by the AI service it uses. Every request is recorded in the access list below, and %1$s keeps its own record. You can pause or end access there at any time.', 'trustedlogin' ), $vendor ) ) . '</p>';
+		$html .= '<p><button type="submit" class="button button-primary" name="tl_agent_grant">' . esc_html__( 'Grant AI agent access', 'trustedlogin' ) . '</button></p>';
+		$html .= '</form></div>';
+
+		return $html;
+	}
+
+	/**
+	 * The inactivity chooser.
+	 *
+	 * @param string $name Field name.
+	 *
+	 * @return string
+	 */
+	private function inactivity_select( string $name ): string {
+		$html = '<label>' . esc_html__( 'Pause the agent after no activity for', 'trustedlogin' ) . ' <select name="' . esc_attr( $name ) . '">';
+		foreach ( self::INACTIVITY as $seconds ) {
+			$html .= '<option value="' . esc_attr( (string) $seconds ) . '"' . selected( $seconds, Grants::DEFAULT_INACTIVITY, false ) . '>' . esc_html( human_time_diff( 0, $seconds ) ) . '</option>';
+		}
+		return $html . '</select></label>';
+	}
+
+	/**
+	 * Operation checkboxes. Sensitive operations start unchecked.
+	 *
+	 * @param string[] $names      Operation names.
+	 * @param string   $field_name Field name for the checkboxes.
+	 *
+	 * @return string
+	 */
+	private function operations_list( array $names, string $field_name ): string {
+		$html = '<ul class="tl-agent-ops">';
+		foreach ( $names as $name ) {
 			$op = $this->agent->registry()->get( $name );
 			if ( ! $op ) {
 				continue;
 			}
-			$html .= '<li><label><input type="checkbox" name="operations[]" value="' . esc_attr( $name ) . '"' . ( $op['sensitive'] ? '' : ' checked="checked"' ) . ' /> <strong>' . esc_html( $op['label'] ) . '</strong></label>';
+			$html .= '<li><label><input type="checkbox" name="' . esc_attr( $field_name ) . '" value="' . esc_attr( $name ) . '"' . ( $op['sensitive'] ? '' : ' checked="checked"' ) . ' /> <strong>' . esc_html( $op['label'] ) . '</strong></label>';
 			$html .= '<br /><span class="description">' . esc_html( $op['description'] ) . '</span>';
 			if ( $op['sensitive'] ) {
-				$html .= '<br /><span class="description" style="color:#b32d2e">' . esc_html( '' !== (string) $op['warning'] ? $op['warning'] : __( 'This action can return sensitive information. It is not selected unless you select it.', 'trustedlogin' ) ) . '</span>';
+				$html .= '<br /><span class="description tl-agent-warning">' . esc_html( '' !== (string) $op['warning'] ? $op['warning'] : __( 'This action can return sensitive information. It is not selected unless you select it.', 'trustedlogin' ) ) . '</span>';
 			}
 			foreach ( self::not_secret_reasons( $op['output_schema'] ) as $field => $why ) {
 				/* translators: 1: field name, 2: reason the vendor gives. */
@@ -530,27 +538,46 @@ final class Screen {
 			}
 			$html .= '</li>';
 		}
-		$html .= '</ul>';
+		return $html . '</ul>';
+	}
 
-		$default_length = (int) $link['duration_minutes'] * 60;
-		if ( ! in_array( $default_length, self::LENGTHS, true ) ) {
-			$default_length = DAY_IN_SECONDS;
+	/**
+	 * The "Also allow the AI agent" section of the Grant form. Empty for a
+	 * user without the grant capability.
+	 *
+	 * @return string
+	 */
+	public function grant_option_html(): string {
+		$this->prepare();
+
+		if ( ! current_user_can( $this->agent->grant_capability() ) || ! $this->agent->storage()->ready() ) {
+			return '';
 		}
 
-		$html .= '<p class="tl-agent-choosers"><label>' . esc_html__( 'Access lasts', 'trustedlogin' ) . ' <select name="duration">';
-		foreach ( self::LENGTHS as $seconds ) {
-			$html .= '<option value="' . esc_attr( (string) $seconds ) . '"' . selected( $seconds, $default_length, false ) . '>' . esc_html( human_time_diff( 0, $seconds ) ) . '</option>';
-		}
-		$html .= '</select></label><label>' . esc_html__( 'Pause after no activity for', 'trustedlogin' ) . ' <select name="inactivity">';
-		foreach ( self::INACTIVITY as $seconds ) {
-			$html .= '<option value="' . esc_attr( (string) $seconds ) . '"' . selected( $seconds, 1800, false ) . '>' . esc_html( human_time_diff( 0, $seconds ) ) . '</option>';
-		}
-		$html .= '</select></label></p>';
+		$names = array_keys( $this->agent->registry()->all() );
 
+		if ( ! $names ) {
+			return '';
+		}
+
+		$vendor  = (string) $this->agent->config()->get_setting( 'vendor/title', '' );
+		$checked = true === $this->agent->config()->get_setting( 'agent/default_on', false );
+		$ns      = $this->agent->ns();
+
+		$html = '<div class="tl-agent tl-agent-' . esc_attr( $ns ) . ' tl-agent-option" data-tl-namespace="' . esc_attr( $ns ) . '">';
 		/* translators: %s: vendor name. */
-		$html .= '<p class="description">' . esc_html( sprintf( __( 'The results of the actions you allow are sent to %1$s and read by the AI service it uses. Every request is recorded in the access list below, and %1$s keeps its own record. You can pause or end access there at any time.', 'trustedlogin' ), $vendor ) ) . '</p>';
-		$html .= '<p><button type="submit" class="button button-primary" name="tl_agent_grant">' . esc_html__( 'Grant AI agent access', 'trustedlogin' ) . '</button></p>';
-		$html .= '</form></div>';
+		$html .= '<label class="tl-agent-option__toggle"><input type="checkbox" name="tl_agent[enabled]" value="1"' . ( $checked ? ' checked="checked"' : '' ) . ' /> <strong>' . esc_html( sprintf( __( 'Also allow %s\'s AI agent to help', 'trustedlogin' ), $vendor ) ) . '</strong></label>';
+		$html .= '<div class="tl-agent-option__details">';
+		/* translators: %s: vendor name. */
+		$html .= '<p class="description">' . esc_html( sprintf( __( 'The agent can only run the read-only actions you allow below, for as long as support access lasts. The results are sent to %1$s and read by the AI service it uses. Every request is recorded on this page, and you can pause or end agent access at any time.', 'trustedlogin' ), $vendor ) ) . '</p>';
+
+		if ( ! $this->loopback_ok() ) {
+			$html .= '<p class="tl-agent-warning">' . esc_html__( 'This site could not reach its own agent address. A security plugin or a host rule may block agent requests. You can still allow it; requests from outside may work.', 'trustedlogin' ) . '</p>';
+		}
+
+		$html .= $this->operations_list( $names, 'tl_agent[operations][]' );
+		$html .= '<p class="tl-agent-choosers">' . $this->inactivity_select( 'tl_agent[inactivity]' ) . '</p>';
+		$html .= '</div></div>';
 
 		return $html;
 	}
@@ -634,6 +661,9 @@ final class Screen {
 			$html .= '<div class="tl-agent-meta">';
 			/* translators: %s: date and time. */
 			$html .= esc_html( sprintf( 'ended' === $status ? __( 'Ran until %s', 'trustedlogin' ) : __( 'Expires %s', 'trustedlogin' ), wp_date( $format, 'ended' === $status && (int) $row['ended_at'] ? (int) $row['ended_at'] : (int) $row['expires_at'] ) ) );
+			if ( 'ended' !== $status && '' !== (string) $row['support_id'] ) {
+				$html .= ' &middot; ' . esc_html__( 'Lasts as long as support access', 'trustedlogin' );
+			}
 			/* translators: 1: calls used, 2: call limit. */
 			$html .= ' &middot; ' . esc_html( sprintf( __( '%1$d of %2$d calls', 'trustedlogin' ), (int) $row['call_count'], (int) $row['call_cap'] ) );
 			$html .= '<br />' . esc_html( implode( ', ', is_array( $ops ) ? array_keys( $ops ) : array() ) ) . '</div></div>';
@@ -645,7 +675,8 @@ final class Screen {
 			if ( 'paused' === $status && $can_grant && (int) $row['expires_at'] > time() ) {
 				$actions['resume'] = __( 'Resume', 'trustedlogin' );
 			}
-			if ( 'ended' !== $status && $can_grant ) {
+			// A grant made with support access follows that access's expiry.
+			if ( 'ended' !== $status && $can_grant && '' === (string) $row['support_id'] ) {
 				$actions['extend'] = __( 'Extend', 'trustedlogin' );
 			}
 			if ( 'ended' !== $status && $can_stop ) {

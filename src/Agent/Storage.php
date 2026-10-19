@@ -22,7 +22,7 @@ if ( ! defined( 'ABSPATH' ) ) {
  */
 final class Storage {
 
-	const SCHEMA_VERSION = '2';
+	const SCHEMA_VERSION = '3';
 
 	const RETENTION_DAYS = 90;
 
@@ -177,7 +177,8 @@ final class Storage {
 		$sql = array(
 			"CREATE TABLE {$grants} (
   id char(32) NOT NULL,
-  request_id char(32) NOT NULL,
+  request_id char(32) NULL DEFAULT NULL,
+  support_id varchar(64) NOT NULL DEFAULT '',
   status varchar(10) NOT NULL DEFAULT 'active',
   epoch bigint(20) unsigned NOT NULL DEFAULT 1,
   end_reason varchar(64) NOT NULL DEFAULT '',
@@ -186,7 +187,7 @@ final class Storage {
   created_by bigint(20) unsigned NOT NULL DEFAULT 0,
   created_at bigint(20) unsigned NOT NULL DEFAULT 0,
   expires_at bigint(20) unsigned NOT NULL DEFAULT 0,
-  inactivity_seconds int(10) unsigned NOT NULL DEFAULT 1800,
+  inactivity_seconds int(10) unsigned NOT NULL DEFAULT 86400,
   last_activity_at bigint(20) unsigned NOT NULL DEFAULT 0,
   operations longtext NOT NULL,
   actor_policy varchar(10) NOT NULL DEFAULT 'bot',
@@ -202,11 +203,12 @@ final class Storage {
   denied_logged int(10) unsigned NOT NULL DEFAULT 0,
   denied_count bigint(20) unsigned NOT NULL DEFAULT 0,
   reference varchar(191) NOT NULL DEFAULT '',
-  run_ref char(32) NOT NULL DEFAULT '',
+  run_ref char(32) NULL DEFAULT NULL,
   ended_at bigint(20) unsigned NOT NULL DEFAULT 0,
   end_reported tinyint(1) unsigned NOT NULL DEFAULT 0,
   PRIMARY KEY  (id),
   UNIQUE KEY request_id (request_id),
+  KEY support_id (support_id),
   KEY status_expires (status,expires_at)
 ) ENGINE=InnoDB {$collate};",
 			"CREATE TABLE {$adm} (
@@ -259,6 +261,17 @@ final class Storage {
 		);
 
 		dbDelta( $sql );
+
+		// dbDelta() changes column types but not whether a column allows NULL.
+		$not_null = $wpdb->get_col( // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Schema introspection.
+			$wpdb->prepare(
+				"SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s AND COLUMN_NAME IN ('request_id','run_ref') AND IS_NULLABLE = 'NO'",
+				$grants
+			)
+		);
+		foreach ( (array) $not_null as $column ) {
+			$wpdb->query( "ALTER TABLE {$grants} MODIFY {$column} char(32) NULL DEFAULT NULL" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.DirectDatabaseQuery.SchemaChange -- Column names from the fixed list above.
+		}
 
 		// The key-refresh gate row exists before any request can race on it.
 		$wpdb->query( // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Gate row read and written only by direct SQL.

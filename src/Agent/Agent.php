@@ -12,6 +12,8 @@ use TrustedLogin\Cron;
 use TrustedLogin\Encryption;
 use TrustedLogin\Logging;
 use TrustedLogin\Remote;
+use TrustedLogin\SiteAccess;
+use TrustedLogin\SupportUser;
 use WP_Error;
 
 // Exit if accessed directly.
@@ -147,6 +149,10 @@ final class Agent {
 		add_action( 'rest_api_init', array( $this, 'rest_api_init' ) );
 		add_filter( 'map_meta_cap', array( $this, 'map_meta_cap' ), 10, 2 );
 		add_action( Cron::RECONCILE_HOOK, array( $this, 'cron' ), 2 );
+		add_action( 'trustedlogin/' . $this->ns() . '/access/created', array( $this, 'on_support_created' ) );
+		add_action( 'trustedlogin/' . $this->ns() . '/access/extended', array( $this, 'on_support_extended' ) );
+		add_action( 'delete_user', array( $this, 'on_user_deleted' ) );
+		add_action( 'wpmu_delete_user', array( $this, 'on_user_deleted' ) );
 
 		$this->screen->init();
 	}
@@ -424,27 +430,56 @@ final class Agent {
 	}
 
 	/**
-	 * Mints a grant from a verified link and the customer's choices, then
-	 * delivers it. A grant that cannot be delivered is ended.
+	 * The support login a new agent grant lives with: its identifier and
+	 * expiry, or null when there is no active support login.
 	 *
-	 * @param array    $link       Verified link payload.
-	 * @param string[] $operations Operations the customer ticked.
-	 * @param int      $duration   Seconds.
-	 * @param int      $inactivity Seconds.
-	 *
-	 * @return array|WP_Error Grant row.
+	 * @return array{id: string, expires_at: int}|null
 	 */
-	public function grant( array $link, array $operations, int $duration, int $inactivity ) {
-		$operations = array_values( array_intersect( $link['operations'], $operations ) );
+	public function active_support(): ?array {
+		$support_user = new SupportUser( $this->config, $this->logging );
+		$user         = $support_user->get_first();
 
-		if ( ! $operations ) {
-			return new WP_Error( 'no_operations', __( 'Choose at least one action to allow.', 'trustedlogin' ) );
+		if ( ! $user ) {
+			return null;
 		}
 
+		$id      = $support_user->get_user_identifier( $user );
+		$expires = (int) $support_user->get_expiration( $user );
+
+		if ( is_wp_error( $id ) || ! $id || $expires <= time() ) {
+			return null;
+		}
+
+		return array(
+			'id'         => (string) $id,
+			'expires_at' => $expires,
+		);
+	}
+
+	/**
+	 * The access key as the Grant Support Access page shows it.
+	 *
+	 * @return string Empty when it is not available.
+	 */
+	public function access_key(): string {
+		$key = ( new SiteAccess( $this->config, $this->logging ) )->get_access_key();
+
+		return is_string( $key ) ? $key : '';
+	}
+
+	/**
+	 * Validated operation list and their definitions for delivery.
+	 *
+	 * @param string[] $operations Requested names.
+	 *
+	 * @return array{0: array, 1: array}|WP_Error Map of name to hash, and definitions.
+	 */
+	private function operation_map( array $operations ) {
 		$map  = array();
 		$defs = array();
-		foreach ( $operations as $name ) {
-			$op = $this->registry->get( $name );
+
+		foreach ( array_values( array_unique( $operations ) ) as $name ) {
+			$op = $this->registry->get( (string) $name );
 			if ( ! $op ) {
 				return new WP_Error( 'unknown_operation', __( 'This site no longer offers one of the requested actions.', 'trustedlogin' ) );
 			}
@@ -459,16 +494,68 @@ final class Agent {
 			$defs[ $name ]     = $def;
 		}
 
+		if ( ! $map ) {
+			return new WP_Error( 'no_operations', __( 'Choose at least one action to allow.', 'trustedlogin' ) );
+		}
+
+		return array( $map, $defs );
+	}
+
+	/**
+	 * Fetches the vendor key list and returns the active key to pin.
+	 *
+	 * @return array{id: string, public_key: string}|WP_Error
+	 */
+	private function active_key() {
+		$key_list = $this->keys->fetch();
+
+		if ( is_wp_error( $key_list ) ) {
+			return new WP_Error( 'keys_unavailable', __( 'This site could not get the support team\'s signing key. Try again in a few minutes.', 'trustedlogin' ) );
+		}
+
+		foreach ( $key_list['keys'] as $id => $key ) {
+			if ( 'active' === $key['status'] ) {
+				return array(
+					'id'         => (string) $id,
+					'public_key' => (string) $key['public_key'],
+				);
+			}
+		}
+
+		return new WP_Error( 'no_active_key', __( 'The support team has no active signing key.', 'trustedlogin' ) );
+	}
+
+	/**
+	 * Mints a grant from a verified request link. It lives with the active
+	 * support login when there is one, otherwise it lasts 24 hours. A grant
+	 * that cannot be delivered is ended.
+	 *
+	 * @param array    $link       Verified link payload.
+	 * @param string[] $operations Operations the customer ticked.
+	 * @param int      $inactivity Seconds.
+	 *
+	 * @return array|WP_Error Grant row.
+	 */
+	public function grant( array $link, array $operations, int $inactivity ) {
+		$ops = $this->operation_map( array_intersect( $link['operations'], $operations ) );
+
+		if ( is_wp_error( $ops ) ) {
+			return $ops;
+		}
+
+		$support = $this->active_support();
+
 		$row = $this->grants->mint(
 			array(
 				'request_id'         => $link['request_id'],
 				'run_ref'            => $link['run_ref'],
+				'support_id'         => $support ? $support['id'] : '',
 				'reference'          => $link['reference'],
 				'actor_policy'       => $link['actor_type'],
-				'operations'         => $map,
+				'operations'         => $ops[0],
 				'key_id'             => $link['key_id'],
 				'key_pub'            => $link['key_pub'],
-				'duration_seconds'   => $duration,
+				'expires_at'         => $support ? $support['expires_at'] : time() + DAY_IN_SECONDS,
 				'inactivity_seconds' => $inactivity,
 				'created_by'         => get_current_user_id(),
 			)
@@ -478,7 +565,7 @@ final class Agent {
 			return $row;
 		}
 
-		$delivered = $this->deliver( $row, $defs );
+		$delivered = $this->deliver( $row, $ops[1], array() );
 
 		if ( is_wp_error( $delivered ) ) {
 			$this->grants->end( $row['id'], 'delivery failed' );
@@ -489,26 +576,169 @@ final class Agent {
 	}
 
 	/**
+	 * Mints the agent grant chosen on the Grant form, alongside the support
+	 * login just created, and delivers it keyed by the access key's hash.
+	 *
+	 * @param string[] $operations Operations the customer ticked.
+	 * @param int      $inactivity Seconds.
+	 *
+	 * @return array|WP_Error Grant row.
+	 */
+	public function grant_with_support( array $operations, int $inactivity ) {
+		$support = $this->active_support();
+
+		if ( ! $support ) {
+			return new WP_Error( 'no_support_access', __( 'Support access is not active.', 'trustedlogin' ) );
+		}
+
+		$access_key = $this->access_key();
+
+		if ( '' === $access_key ) {
+			return new WP_Error( 'no_access_key', __( 'The site access key is not available.', 'trustedlogin' ) );
+		}
+
+		$ops = $this->operation_map( $operations );
+
+		if ( is_wp_error( $ops ) ) {
+			return $ops;
+		}
+
+		$key = $this->active_key();
+
+		if ( is_wp_error( $key ) ) {
+			return $key;
+		}
+
+		$row = $this->grants->mint(
+			array(
+				'request_id'         => '',
+				'run_ref'            => '',
+				'support_id'         => $support['id'],
+				'reference'          => '',
+				'actor_policy'       => 'any',
+				'operations'         => $ops[0],
+				'key_id'             => $key['id'],
+				'key_pub'            => $key['public_key'],
+				'expires_at'         => $support['expires_at'],
+				'inactivity_seconds' => $inactivity,
+				'created_by'         => get_current_user_id(),
+			)
+		);
+
+		if ( is_wp_error( $row ) ) {
+			return $row;
+		}
+
+		$delivered = $this->deliver( $row, $ops[1], array( 'access_key_hash' => hash( 'sha256', $access_key ) ) );
+
+		if ( is_wp_error( $delivered ) ) {
+			$this->grants->end( $row['id'], 'delivery failed' );
+			return $delivered;
+		}
+
+		return $row;
+	}
+
+	/**
+	 * After support access is created from the Grant form, creates the agent
+	 * grant when the customer ticked the agent option.
+	 *
+	 * @return void
+	 */
+	public function on_support_created(): void {
+		// phpcs:disable WordPress.Security.NonceVerification.Missing -- The nonce is checked here.
+		if ( ! wp_doing_ajax() || empty( $_POST['tl_agent'] ) || ! is_array( $_POST['tl_agent'] ) ) {
+			return;
+		}
+
+		if ( ! check_ajax_referer( 'tl_nonce-' . get_current_user_id(), '_nonce', false ) || ! current_user_can( $this->grant_capability() ) ) {
+			return;
+		}
+
+		$fields = wp_unslash( $_POST['tl_agent'] ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Each field is sanitized below.
+		// phpcs:enable
+
+		if ( empty( $fields['enabled'] ) ) {
+			return;
+		}
+
+		$this->storage->install();
+		$this->registry->load();
+
+		$operations = isset( $fields['operations'] ) ? array_map( 'sanitize_key', (array) $fields['operations'] ) : array();
+		$inactivity = isset( $fields['inactivity'] ) ? absint( $fields['inactivity'] ) : Grants::DEFAULT_INACTIVITY;
+
+		if ( ! in_array( $inactivity, Screen::INACTIVITY, true ) ) {
+			$inactivity = Grants::DEFAULT_INACTIVITY;
+		}
+
+		$result = $this->storage->ready() ? $this->grant_with_support( $operations, $inactivity ) : new WP_Error( 'not_configured', $this->storage->unavailable_reason() );
+
+		if ( is_wp_error( $result ) ) {
+			$this->logging->log( 'Agent access was not created: ' . $result->get_error_code(), __METHOD__, 'error' );
+			/* translators: %s: the reason. */
+			$this->screen->flash( 'error', sprintf( __( 'Support access was granted, but AI agent access was not: %s', 'trustedlogin' ), $result->get_error_message() ) );
+		}
+	}
+
+	/**
+	 * Extending support access moves the agent grant to the same expiry.
+	 *
+	 * @return void
+	 */
+	public function on_support_extended(): void {
+		$support = $this->active_support();
+
+		if ( $support && $this->storage->ready() ) {
+			$this->grants->follow_support( $support['id'], $support['expires_at'] );
+		}
+	}
+
+	/**
+	 * Deleting a support login, by revoke, Revoke all, expiry, the sweep or
+	 * the Users screen, ends the agent grants that live with it.
+	 *
+	 * @param int $user_id User being deleted.
+	 *
+	 * @return void
+	 */
+	public function on_user_deleted( $user_id ): void {
+		if ( ! $this->storage->ready() ) {
+			return;
+		}
+
+		$id = ( new SupportUser( $this->config, $this->logging ) )->get_user_identifier( (int) $user_id );
+
+		if ( is_string( $id ) && '' !== $id ) {
+			$this->grants->end_with_support( $id );
+		}
+	}
+
+	/**
 	 * Seals the grant payload to the vendor's encryption key and delivers it.
 	 *
-	 * @param array $row  Grant row.
-	 * @param array $defs Operation definitions.
+	 * @param array $row   Grant row.
+	 * @param array $defs  Operation definitions.
+	 * @param array $extra Extra payload fields.
 	 *
 	 * @return true|WP_Error
 	 */
-	private function deliver( array $row, array $defs ) {
-		$payload = array(
-			'audience'           => $row['audience'],
-			'blog_id'            => (int) $row['blog_id'],
-			'expires_at'         => (int) $row['expires_at'],
-			'grant_id'           => $row['id'],
-			'inactivity_seconds' => (int) $row['inactivity_seconds'],
-			'key_id'             => $row['key_id'],
-			'ns'                 => $this->ns(),
-			'operations'         => (object) $defs,
-			'request_id'         => $row['request_id'],
-			'run_ref'            => $row['run_ref'],
-			'v'                  => 1,
+	private function deliver( array $row, array $defs, array $extra ) {
+		$payload = array_merge(
+			array(
+				'audience'           => $row['audience'],
+				'blog_id'            => (int) $row['blog_id'],
+				'expires_at'         => (int) $row['expires_at'],
+				'grant_id'           => $row['id'],
+				'inactivity_seconds' => (int) $row['inactivity_seconds'],
+				'key_id'             => $row['key_id'],
+				'ns'                 => $this->ns(),
+				'operations'         => (object) $defs,
+				'request_id'         => (string) $row['request_id'],
+				'run_ref'            => (string) $row['run_ref'],
+				'v'                  => 1,
+			),
+			$extra
 		);
 
 		$encryption = new Encryption( $this->config, $this->remote, $this->logging );
