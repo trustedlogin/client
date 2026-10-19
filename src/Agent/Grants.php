@@ -313,7 +313,7 @@ final class Grants {
 		}
 
 		$length     = max( HOUR_IN_SECONDS, (int) $row['expires_at'] - (int) $row['created_at'] );
-		$new_expiry = min( (int) $row['created_at'] + self::MAX_LIFETIME, time() + $length );
+		$new_expiry = min( (int) $row['created_at'] + self::MAX_LIFETIME, max( time(), (int) $row['expires_at'] ) + $length );
 
 		if ( $new_expiry <= (int) $row['expires_at'] ) {
 			return false;

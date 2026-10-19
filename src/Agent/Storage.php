@@ -519,6 +519,10 @@ final class Storage {
 			}
 		}
 
+		foreach ( array( 'agent_schema', 'agent_status', 'end_notices', 'keys', 'keyfetch' ) as $suffix ) {
+			delete_option( $this->option( $suffix ) );
+		}
+
 		$options = (int) $wpdb->query( // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Documented uninstall.
 			$wpdb->prepare(
 				"DELETE FROM {$wpdb->options} WHERE option_name LIKE %s",
