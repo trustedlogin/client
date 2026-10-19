@@ -4,7 +4,7 @@ set -u
 E2E="${TL_AGENT_E2E_DIR:-$HOME/Local/dev/tl-agent-e2e}"
 OFF="$E2E/customer/wp-content/mu-plugins/sdk-agent-off.php"
 C=(curl -sk --connect-to tl-customer.test:443:127.0.0.1:9443 -o /dev/null -w '%{http_code}')
-paths=("/" "/wp-admin/" "/wp-login.php" "/?rest_route=/" "/?rest_route=/wp/v2/posts" "/?rest_route=/wp/v2/users/me" "/wp-cron.php" "/wp-admin/admin.php?page=grant-acme-support-access")
+paths=("/" "/wp-admin/" "/wp-login.php" "/?rest_route=/" "/?rest_route=/wp/v2/posts" "/wp-json/" "/wp-json/wp/v2/posts" "/sample-page/" "/?rest_route=/wp/v2/users/me" "/wp-cron.php" "/wp-admin/admin.php?page=grant-acme-support-access")
 
 snapshot() {
 	for p in "${paths[@]}"; do

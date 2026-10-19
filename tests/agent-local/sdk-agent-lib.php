@@ -136,7 +136,7 @@ function sdk_agent_url() {
 }
 
 function sdk_agent_curl( array $signed ) {
-	$ch = curl_init( sdk_agent_url() );
+	$ch = curl_init( isset( $signed[2] ) ? $signed[2] : sdk_agent_url() );
 	curl_setopt_array(
 		$ch,
 		array(

@@ -40,6 +40,16 @@ sdk_agent_check( 'intent stores canonical string, signature and body', 0 === str
 $slots_held = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$agent->storage()->table('slots')} WHERE grant_id=%s AND holder<>''", $g['id'] ) );
 sdk_agent_check( 'slot freed after the call', 0 === $slots_held );
 
+// --- /wp-json/ form: same canonical route line as ?rest_route=.
+$pretty    = sdk_agent_sign( $g, $kp, 'tl-environment' );
+$pretty[2] = 'https://tl-customer.test/wp-json/trustedlogin/v1/acme-support/agent';
+list( $code, $json ) = sdk_agent_send( $pretty );
+sdk_agent_check( 'signed call through /wp-json/trustedlogin/v1/acme-support/agent succeeds', 200 === $code && true === $json['ok'], "$code " . wp_json_encode( $json ) );
+$canon = $wpdb->get_col( $wpdb->prepare( "SELECT canonical FROM {$agent->storage()->table('events')} WHERE grant_id=%s AND kind='intent' ORDER BY created_at", $g['id'] ) );
+$routes = array_map( function ( $c ) { return explode( "\n", $c )[3]; }, $canon );
+sdk_agent_check( 'both forms sign the same route line', 2 === count( $routes ) && array( '/trustedlogin/v1/acme-support/agent' ) === array_values( array_unique( $routes ) ), wp_json_encode( $routes ) );
+echo '      (route lines: ' . implode( ' | ', $routes ) . ")\n";
+
 // --- vendor operation.
 list( $code, $json ) = sdk_agent_send( sdk_agent_sign( $g, $kp, 'get-settings' ) );
 sdk_agent_check( 'vendor get-settings returns blogname and timezone_string only', 200 === $code && array( 'blogname', 'timezone_string' ) === array_keys( $json['result'] ), wp_json_encode( $json ) );
