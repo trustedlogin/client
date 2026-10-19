@@ -1,0 +1,266 @@
+<?php
+/**
+ * Route checks over real HTTP against the local customer site.
+ * Run: tests/agent-local/sdk-agent-run.sh
+ */
+require __DIR__ . '/sdk-agent-lib.php';
+
+use TrustedLogin\Agent\Codec;
+
+global $wpdb;
+
+$agent = sdk_agent();
+echo 'storage: ' . ( '' === $agent->storage()->install( true ) ? 'ready' : 'NOT READY' ) . "\n";
+sdk_agent_cleanup();
+
+$kp    = sdk_agent_keypair();
+$other = sdk_agent_keypair();
+sdk_agent_seed_keys( $kp );
+
+$all_ops = array( 'tl-environment', 'tl-plugins', 'tl-php-errors', 'get-settings', 'sdk-test-write', 'sdk-test-slow', 'sdk-test-mail' );
+
+// --- unsigned request writes nothing.
+$g = sdk_agent_mint( $kp, $all_ops );
+$before = sdk_agent_count( 'events', $g['id'] );
+list( $code, $json ) = sdk_agent_send( array( array( 'Content-Type: application/json' ), '{}' ) );
+sdk_agent_check( 'unsigned request refused as bad_request (400)', 400 === $code && 'bad_request' === $json['code'], "$code" );
+sdk_agent_check( 'unsigned request wrote no event', sdk_agent_count( 'events', $g['id'] ) === $before );
+
+// --- happy path.
+list( $code, $json ) = sdk_agent_send( sdk_agent_sign( $g, $kp, 'tl-environment' ) );
+sdk_agent_check( 'tl-environment call returns 200 with a result', 200 === $code && true === $json['ok'] && isset( $json['result']['wordpress_version'] ), "$code " . wp_json_encode( $json ) );
+$row = sdk_agent_grant_row( $g['id'] );
+sdk_agent_check( 'call charged once', 1 === (int) $row['call_count'] && 1 === (int) $row['adm_count'], wp_json_encode( array( $row['call_count'], $row['adm_count'] ) ) );
+$kinds = sdk_agent_kinds( $g['id'] );
+sdk_agent_check( 'intent and released outcome recorded', in_array( 'intent', $kinds, true ) && in_array( 'outcome(released)', $kinds, true ), implode( ',', $kinds ) );
+$outcome = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$agent->storage()->table('events')} WHERE grant_id=%s AND kind='outcome'", $g['id'] ), ARRAY_A );
+sdk_agent_check( 'outcome stores output hash and size', 64 === strlen( $outcome['output_hash'] ) && (int) $outcome['output_bytes'] > 0 );
+$intent = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$agent->storage()->table('events')} WHERE grant_id=%s AND kind='intent'", $g['id'] ), ARRAY_A );
+sdk_agent_check( 'intent stores canonical string, signature and body', 0 === strpos( $intent['canonical'], "TL-AGENT-1\nPOST\nhttps://tl-customer.test\n" ) && '' !== $intent['signature'] && false !== strpos( $intent['body'], 'tl-environment' ) );
+$slots_held = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$agent->storage()->table('slots')} WHERE grant_id=%s AND holder<>''", $g['id'] ) );
+sdk_agent_check( 'slot freed after the call', 0 === $slots_held );
+
+// --- vendor operation.
+list( $code, $json ) = sdk_agent_send( sdk_agent_sign( $g, $kp, 'get-settings' ) );
+sdk_agent_check( 'vendor get-settings returns blogname and timezone_string only', 200 === $code && array( 'blogname', 'timezone_string' ) === array_keys( $json['result'] ), wp_json_encode( $json ) );
+
+// --- tl-php-errors over HTTP.
+list( $code, $json ) = sdk_agent_send( sdk_agent_sign( $g, $kp, 'tl-php-errors', array( 'since_minutes' => 1440 ) ) );
+sdk_agent_check( 'tl-php-errors answers over HTTP', 200 === $code && isset( $json['result']['available'] ), "$code " . substr( wp_json_encode( $json ), 0, 300 ) );
+
+// --- bad signature: refused, nothing written.
+$snap = array( sdk_agent_count( 'events', $g['id'] ), sdk_agent_count( 'admissions', $g['id'] ), sdk_agent_grant_row( $g['id'] ) );
+list( $code, $json ) = sdk_agent_send( sdk_agent_sign( $g, $kp, 'tl-environment', array(), array( 'sign_with' => $other ) ) );
+$after = array( sdk_agent_count( 'events', $g['id'] ), sdk_agent_count( 'admissions', $g['id'] ), sdk_agent_grant_row( $g['id'] ) );
+sdk_agent_check( 'bad signature refused as unauthorized (401)', 401 === $code && 'unauthorized' === $json['code'], "$code" );
+sdk_agent_check( 'bad signature wrote nothing', $snap === $after );
+
+// --- body changed after signing.
+$signed    = sdk_agent_sign( $g, $kp, 'tl-environment' );
+$signed[1] = '{"operation":"tl-environment","input":{"x":1}}';
+list( $code ) = sdk_agent_send( $signed );
+sdk_agent_check( 'body changed after signing refused (401)', 401 === $code, "$code" );
+
+// --- stale timestamp.
+list( $code, $json ) = sdk_agent_send( sdk_agent_sign( $g, $kp, 'tl-environment', array(), array( 'ts' => time() - 120 ) ) );
+sdk_agent_check( 'stale timestamp refused (401)', 401 === $code, "$code" );
+
+// --- audience mismatch: grant made for another site.
+$g2 = sdk_agent_mint( $kp, $all_ops );
+sdk_agent_set( $g2['id'], array( 'audience' => 'https://staging.example.com' ) );
+$snap = sdk_agent_grant_row( $g2['id'] );
+list( $code ) = sdk_agent_send( sdk_agent_sign( $g2, $kp, 'tl-environment', array(), array( 'audience' => 'https://staging.example.com' ) ) );
+sdk_agent_check( 'audience mismatch refused (401) and grant unchanged', 401 === $code && sdk_agent_grant_row( $g2['id'] ) === $snap && 0 === sdk_agent_count( 'admissions', $g2['id'] ), "$code" );
+list( $code ) = sdk_agent_send( sdk_agent_sign( $g, $kp, 'tl-environment', array(), array( 'audience' => 'https://staging.example.com' ) ) );
+sdk_agent_check( 'signature over another audience refused (401)', 401 === $code, "$code" );
+
+// --- unknown grant.
+$fake = array( 'id' => Codec::random_id(), 'run_ref' => Codec::random_id() );
+list( $code ) = sdk_agent_send( sdk_agent_sign( $fake, $kp, 'tl-environment' ) );
+sdk_agent_check( 'unknown grant refused (401)', 401 === $code, "$code" );
+
+// --- replay.
+$signed = sdk_agent_sign( $g, $kp, 'tl-environment' );
+list( $c1 ) = sdk_agent_send( $signed );
+$charged_before = (int) sdk_agent_grant_row( $g['id'] )['call_count'];
+list( $c2, $j2 ) = sdk_agent_send( $signed );
+sdk_agent_check( 'first send of a request succeeds', 200 === $c1, "$c1" );
+sdk_agent_check( 'duplicate nonce refused as replay (409)', 409 === $c2 && 'replay' === $j2['code'], "$c2 " . wp_json_encode( $j2 ) );
+sdk_agent_check( 'replay was not charged', (int) sdk_agent_grant_row( $g['id'] )['call_count'] === $charged_before );
+sdk_agent_check( 'replay recorded a denied event', in_array( 'denied(replay)', sdk_agent_kinds( $g['id'] ), true ) );
+
+// --- operation checks.
+$g3 = sdk_agent_mint( $kp, array( 'tl-environment', 'tl-php-errors' ) );
+list( $code, $json ) = sdk_agent_send( sdk_agent_sign( $g3, $kp, 'get-settings' ) );
+sdk_agent_check( 'operation outside the grant refused as not_granted (403)', 403 === $code && 'not_granted' === $json['code'], "$code" );
+list( $code, $json ) = sdk_agent_send( sdk_agent_sign( $g3, $kp, 'no-such-op' ) );
+sdk_agent_check( 'unregistered operation refused as unknown_operation (400)', 400 === $code && 'unknown_operation' === $json['code'], "$code" );
+list( $code, $json ) = sdk_agent_send( sdk_agent_sign( $g3, $kp, 'tl-php-errors', array( 'since_minutes' => 5000 ) ) );
+sdk_agent_check( 'input outside its schema refused as invalid_input (400)', 400 === $code && 'invalid_input' === $json['code'], "$code" );
+list( $code, $json ) = sdk_agent_send( sdk_agent_sign( $g3, $kp, 'tl-environment', array(), array( 'actor' => array( 'connector_user' => 3, 'id' => '3', 'run' => $g3['run_ref'], 'type' => 'staff' ) ) ) );
+sdk_agent_check( 'staff actor on a bot grant refused as actor_not_allowed (403)', 403 === $code && 'actor_not_allowed' === $json['code'], "$code" );
+sdk_agent_set( $g3['id'], array( 'operations' => wp_json_encode( array( 'tl-environment' => str_repeat( 'a', 64 ), 'tl-php-errors' => 'x' ) ) ) );
+list( $code, $json ) = sdk_agent_send( sdk_agent_sign( $g3, $kp, 'tl-environment' ) );
+sdk_agent_check( 'changed operation hash refused as operation_changed (400)', 400 === $code && 'operation_changed' === $json['code'], "$code" );
+$aborted = sdk_agent_count( 'admissions', $g3['id'], "state='aborted' AND charged=0" );
+sdk_agent_check( 'refused operation checks leave aborted, uncharged admissions', 5 === $aborted && 0 === (int) sdk_agent_grant_row( $g3['id'] )['call_count'], "$aborted" );
+sdk_agent_check( 'each refusal recorded a denied event', 5 === count( array_filter( sdk_agent_kinds( $g3['id'] ), function ( $k ) { return 0 === strpos( $k, 'denied' ); } ) ), implode( ',', sdk_agent_kinds( $g3['id'] ) ) );
+
+// --- read-only guard.
+update_option( 'sdk_agent_canary', 'untouched', false );
+list( $code, $json ) = sdk_agent_send( sdk_agent_sign( $g, $kp, 'sdk-test-write' ) );
+wp_cache_delete( 'sdk_agent_canary', 'options' );
+$canary = $wpdb->get_var( "SELECT option_value FROM {$wpdb->options} WHERE option_name='sdk_agent_canary'" );
+sdk_agent_check( 'writing operation: write refused by the guard', 'untouched' === $canary, (string) $canary );
+sdk_agent_check( 'writing operation: result withheld (503)', 503 === $code && 'withheld' === $json['code'], "$code " . wp_json_encode( $json ) );
+sdk_agent_check( 'writing operation: outcome says guard', in_array( 'outcome(withheld:guard:sql)', sdk_agent_kinds( $g['id'] ), true ), implode( ',', sdk_agent_kinds( $g['id'] ) ) );
+list( $code, $json ) = sdk_agent_send( sdk_agent_sign( $g, $kp, 'sdk-test-mail' ) );
+sdk_agent_check( 'mail and HTTP refused inside an operation', 200 === $code && false === $json['result']['mail'] && true === $json['result']['http_blocked'], wp_json_encode( $json ) );
+delete_option( 'sdk_agent_canary' );
+
+// --- revoke during a slow operation.
+$g4  = sdk_agent_mint( $kp, $all_ops );
+$res = sdk_agent_send_many(
+	array( sdk_agent_sign( $g4, $kp, 'sdk-test-slow', array( 'seconds' => 3 ) ) ),
+	function () use ( $g4 ) {
+		sdk_agent()->grants()->end( $g4['id'], 'customer' );
+	},
+	1.0
+);
+sdk_agent_check( 'revoke during a slow operation: result withheld, answered ended (409)', 409 === $res[0][0] && 'ended' === $res[0][1]['code'], wp_json_encode( $res ) );
+$k4 = sdk_agent_kinds( $g4['id'] );
+sdk_agent_check( 'revoke during a slow operation: outcome withheld and end event', in_array( 'outcome(withheld:ended)', $k4, true ) && in_array( 'end(customer)', $k4, true ), implode( ',', $k4 ) );
+sdk_agent_check( 'revoke during a slow operation: admission withheld', 1 === sdk_agent_count( 'admissions', $g4['id'], "state='withheld'" ) );
+
+// --- pause and resume during a slow operation.
+$g5  = sdk_agent_mint( $kp, $all_ops );
+$res = sdk_agent_send_many(
+	array( sdk_agent_sign( $g5, $kp, 'sdk-test-slow', array( 'seconds' => 3 ) ) ),
+	function () use ( $g5 ) {
+		sdk_agent()->grants()->pause( $g5['id'], 'customer' );
+		sdk_agent()->grants()->resume( $g5['id'] );
+	},
+	1.0
+);
+sdk_agent_check( 'pause and resume during a slow operation: result withheld', 503 === $res[0][0] && 'withheld' === $res[0][1]['code'] && 'active' === sdk_agent_grant_row( $g5['id'] )['status'], wp_json_encode( $res ) );
+
+// --- two concurrent calls with one call left.
+$g6 = sdk_agent_mint( $kp, $all_ops, array( 'call_cap' => 3 ) );
+sdk_agent_set( $g6['id'], array( 'call_count' => 2 ) );
+$res = sdk_agent_send_many(
+	array(
+		sdk_agent_sign( $g6, $kp, 'sdk-test-slow', array( 'seconds' => 2 ) ),
+		sdk_agent_sign( $g6, $kp, 'sdk-test-slow', array( 'seconds' => 2 ) ),
+	)
+);
+$charged = sdk_agent_count( 'admissions', $g6['id'], 'charged=1' );
+$intents = sdk_agent_count( 'events', $g6['id'], "kind='intent'" );
+$codes   = array( $res[0][1]['code'] ?? 'ok', $res[1][1]['code'] ?? 'ok' );
+sort( $codes );
+sdk_agent_check( 'one call left, two concurrent: exactly one charged and run', 1 === $charged && 1 === $intents && 3 === (int) sdk_agent_grant_row( $g6['id'] )['call_count'], "charged=$charged intents=$intents" );
+sdk_agent_check( 'one call left, two concurrent: the other refused as cap_reached', in_array( 'cap_reached', $codes, true ), wp_json_encode( $res ) );
+sdk_agent_check( 'cap reached ends the grant', 'ended' === sdk_agent_grant_row( $g6['id'] )['status'] && 'call cap' === sdk_agent_grant_row( $g6['id'] )['end_reason'] );
+echo '      (codes: ' . implode( ', ', $codes ) . ")\n";
+
+// --- busy: both slots taken.
+$g7  = sdk_agent_mint( $kp, $all_ops );
+$res = sdk_agent_send_many(
+	array(
+		sdk_agent_sign( $g7, $kp, 'sdk-test-slow', array( 'seconds' => 2 ) ),
+		sdk_agent_sign( $g7, $kp, 'sdk-test-slow', array( 'seconds' => 2 ) ),
+		sdk_agent_sign( $g7, $kp, 'sdk-test-slow', array( 'seconds' => 2 ) ),
+	)
+);
+$codes = array_map( function ( $r ) { return $r[1]['code'] ?? 'ok'; }, $res );
+sort( $codes );
+sdk_agent_check( 'three concurrent calls on two slots: two run, one busy', array( 'busy', 'ok', 'ok' ) === $codes, implode( ',', $codes ) );
+sdk_agent_check( 'busy call not charged', 2 === (int) sdk_agent_grant_row( $g7['id'] )['call_count'] );
+
+// --- pause on inactivity.
+$g8 = sdk_agent_mint( $kp, $all_ops );
+sdk_agent_set( $g8['id'], array( 'last_activity_at' => time() - 1801 ) );
+list( $code, $json ) = sdk_agent_send( sdk_agent_sign( $g8, $kp, 'tl-environment' ) );
+$row = sdk_agent_grant_row( $g8['id'] );
+sdk_agent_check( 'call after the inactivity limit refused as paused (409)', 409 === $code && 'paused' === $json['code'], "$code" );
+sdk_agent_check( 'inactivity paused the grant, epoch increased', 'paused' === $row['status'] && 2 === (int) $row['epoch'] );
+$k8 = sdk_agent_kinds( $g8['id'] );
+sdk_agent_check( 'pause and denied events recorded', in_array( 'pause(inactivity)', $k8, true ) && in_array( 'denied(paused)', $k8, true ), implode( ',', $k8 ) );
+sdk_agent_check( 'resume works', sdk_agent()->grants()->resume( $g8['id'] ) );
+list( $code ) = sdk_agent_send( sdk_agent_sign( $g8, $kp, 'tl-environment' ) );
+sdk_agent_check( 'call after resume succeeds', 200 === $code, "$code" );
+
+// --- reservation refusals.
+$g9 = sdk_agent_mint( $kp, $all_ops );
+sdk_agent_set( $g9['id'], array( 'expires_at' => time() - 1 ) );
+list( $code, $json ) = sdk_agent_send( sdk_agent_sign( $g9, $kp, 'tl-environment' ) );
+sdk_agent_check( 'expired grant refused as ended and ended with reason expired', 409 === $code && 'expired' === sdk_agent_grant_row( $g9['id'] )['end_reason'], "$code" );
+
+$g10 = sdk_agent_mint( $kp, $all_ops );
+sdk_agent_set( $g10['id'], array( 'adm_slot' => (int) floor( time() / 60 ) * 1000 + 60 ) );
+list( $code, $json ) = sdk_agent_send( sdk_agent_sign( $g10, $kp, 'tl-environment' ) );
+sdk_agent_check( 'per-minute admission limit refused as rate_limited (429)', 429 === $code && 'rate_limited' === $json['code'], "$code" );
+
+$g11 = sdk_agent_mint( $kp, $all_ops );
+sdk_agent_set( $g11['id'], array( 'adm_count' => 6000, 'adm_cap' => 6000 ) );
+list( $code, $json ) = sdk_agent_send( sdk_agent_sign( $g11, $kp, 'tl-environment' ) );
+sdk_agent_check( 'used-up admission budget ends the grant (admission_limit, 429)', 429 === $code && 'admission_limit' === $json['code'] && 'admission limit' === sdk_agent_grant_row( $g11['id'] )['end_reason'], "$code" );
+
+// --- denial cap.
+$g12 = sdk_agent_mint( $kp, $all_ops );
+sdk_agent_set( $g12['id'], array( 'denied_logged' => 500 ) );
+list( $code ) = sdk_agent_send( sdk_agent_sign( $g12, $kp, 'no-such-op' ) );
+$row = sdk_agent_grant_row( $g12['id'] );
+sdk_agent_check( 'past 500 denied events, refusals are counted, not logged', 1 === (int) $row['denied_count'] && 0 === sdk_agent_count( 'events', $g12['id'], "kind='denied'" ) );
+
+// --- vendor end.
+$g13 = sdk_agent_mint( $kp, $all_ops );
+list( $code, $json ) = sdk_agent_send( sdk_agent_sign( $g13, $kp, 'end', array( 'reason' => 'ticket closed' ) ) );
+$row = sdk_agent_grant_row( $g13['id'] );
+sdk_agent_check( 'vendor end returns ended:true', 200 === $code && true === $json['result']['ended'], "$code " . wp_json_encode( $json ) );
+sdk_agent_check( 'vendor end ends the grant', 'ended' === $row['status'] && 'vendor end' === $row['end_reason'] );
+$k13 = sdk_agent_kinds( $g13['id'] );
+sdk_agent_check( 'vendor end records intent and end', in_array( 'intent', $k13, true ) && in_array( 'end(vendor end)', $k13, true ), implode( ',', $k13 ) );
+list( $code, $json ) = sdk_agent_send( sdk_agent_sign( $g13, $kp, 'tl-environment' ) );
+sdk_agent_check( 'call after end refused as ended (409) with a denied event', 409 === $code && 'ended' === $json['code'] && in_array( 'denied(ended)', sdk_agent_kinds( $g13['id'] ), true ), "$code" );
+list( $code, $json ) = sdk_agent_send( sdk_agent_sign( $g13, $kp, 'end', array( 'reason' => 'again' ) ) );
+sdk_agent_check( 'second vendor end answers ended (409)', 409 === $code && 'ended' === $json['code'], "$code" );
+
+// --- key status.
+$g14 = sdk_agent_mint( $kp, $all_ops );
+sdk_agent_seed_keys( $kp, 'retired' );
+list( $code ) = sdk_agent_send( sdk_agent_sign( $g14, $kp, 'tl-environment' ) );
+sdk_agent_check( 'retired key still accepted', 200 === $code, "$code" );
+sdk_agent_seed_keys( $kp, 'revoked' );
+list( $code ) = sdk_agent_send( sdk_agent_sign( $g14, $kp, 'tl-environment' ) );
+sdk_agent_check( 'revoked key refused (401) and grant ended', 401 === $code && 'vendor key revoked' === sdk_agent_grant_row( $g14['id'] )['end_reason'], "$code" );
+
+$g15 = sdk_agent_mint( $kp, $all_ops );
+sdk_agent_seed_keys( $other );
+list( $code ) = sdk_agent_send( sdk_agent_sign( $g15, $kp, 'tl-environment' ) );
+sdk_agent_check( 'key missing from the list counts as revoked', 401 === $code && 'vendor key revoked' === sdk_agent_grant_row( $g15['id'] )['end_reason'], "$code" );
+
+$g16 = sdk_agent_mint( $kp, $all_ops );
+sdk_agent_seed_keys( $kp, 'active', time() - 700 );
+$wpdb->update( $wpdb->options, array( 'option_value' => (string) time() ), array( 'option_name' => $agent->storage()->option( 'keyfetch' ) ) );
+list( $code ) = sdk_agent_send( sdk_agent_sign( $g16, $kp, 'tl-environment' ) );
+sdk_agent_check( 'key list older than 10 minutes with no refresh: refused (401), grant kept', 401 === $code && 'active' === sdk_agent_grant_row( $g16['id'] )['status'], "$code" );
+sdk_agent_seed_keys( $kp );
+
+// --- reconciler.
+$g17 = sdk_agent_mint( $kp, $all_ops );
+sdk_agent_set( $g17['id'], array( 'expires_at' => time() - 5 ) );
+$g18 = sdk_agent_mint( $kp, $all_ops );
+sdk_agent_set( $g18['id'], array( 'status' => 'ended', 'end_reason' => 'customer', 'ended_at' => time() ) );
+$agent->cron();
+sdk_agent_check( 'reconciler ends an expired grant with no traffic', 'expired' === sdk_agent_grant_row( $g17['id'] )['end_reason'] && in_array( 'end(expired)', sdk_agent_kinds( $g17['id'] ), true ) );
+sdk_agent_check( 'reconciler writes the missing end event', in_array( 'end(customer)', sdk_agent_kinds( $g18['id'] ), true ) );
+$queue = get_option( $agent->storage()->option( 'end_notices' ) );
+sdk_agent_check( 'end notices queued as unsent, end_reported stays 0', isset( $queue[ $g17['id'] ] ) && 'unsent' === $queue[ $g17['id'] ]['state'] && 0 === (int) sdk_agent_grant_row( $g17['id'] )['end_reported'] );
+
+// --- no running admission or held slot left behind.
+$running = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$agent->storage()->table('admissions')} WHERE state='running'" );
+$held    = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$agent->storage()->table('slots')} WHERE holder<>''" );
+sdk_agent_check( 'no running admissions or held slots remain', 0 === $running && 0 === $held, "running=$running held=$held" );
+
+echo 'cleaned up ' . sdk_agent_cleanup() . " test grants\n";
+sdk_agent_summary();
