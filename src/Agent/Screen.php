@@ -695,7 +695,7 @@ final class Screen {
 			}
 			$html .= '</tr></thead><tbody>';
 			foreach ( $this->agent->ledger()->for_grant( (string) $row['id'], 50 ) as $event ) {
-				$html .= '<tr><td>' . esc_html( wp_date( $format . ':s', (int) $event['created_at'] ) ) . '</td><td>' . esc_html( $event['kind'] ) . '</td><td>' . esc_html( $event['operation'] ) . '</td><td>' . esc_html( trim( $event['actor_type'] . ' ' . $event['actor_id'] ) ) . '</td><td>' . esc_html( $event['result_status'] ) . '</td></tr>';
+				$html .= '<tr><td>' . esc_html( wp_date( $format . ':s', (int) $event['created_at'] ) ) . '</td><td>' . esc_html( $event['kind'] ) . '</td><td>' . esc_html( $event['operation'] ) . '</td><td>' . esc_html( self::actor_label( $event ) ) . '</td><td>' . esc_html( $event['result_status'] ) . '</td></tr>';
 			}
 			$html .= '</tbody></table>';
 			if ( (int) $row['denied_count'] > 0 ) {
@@ -708,6 +708,24 @@ final class Screen {
 		$html .= $this->revoke_all_html( $revoke_all_url, (bool) $human_rows, $open > 0 && $can_stop );
 
 		return $html . '</div>';
+	}
+
+	/**
+	 * Who made a call, for the call log.
+	 *
+	 * @param array $event Event row.
+	 *
+	 * @return string Plain text; escape on output.
+	 */
+	public static function actor_label( array $event ): string {
+		$approved_by = isset( $event['actor_approved_by'] ) ? (string) $event['actor_approved_by'] : '';
+
+		if ( 'bot' === $event['actor_type'] && '' !== $approved_by ) {
+			/* translators: %s: name of the person at the vendor who approved the bot. */
+			return sprintf( __( 'Bot · approved by %s', 'trustedlogin' ), mb_substr( $approved_by, 0, 100 ) );
+		}
+
+		return trim( $event['actor_type'] . ' ' . $event['actor_id'] );
 	}
 
 	/**

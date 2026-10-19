@@ -752,18 +752,35 @@ final class Route {
 	 */
 	private function event_fields(): array {
 		return array(
-			'request_id'   => $this->ctx['request_id'],
-			'nonce_key'    => $this->ctx['nonce_key'],
-			'admission_id' => $this->ctx['admission_id'],
-			'operation'    => $this->ctx['operation'],
-			'actor_type'   => (string) $this->ctx['actor']['type'],
-			'actor_id'     => (string) $this->ctx['actor']['id'],
-			'run_id'       => (string) $this->ctx['actor']['run'],
-			'canonical'    => $this->ctx['canonical'],
-			'signature'    => $this->ctx['signature'],
-			'key_id'       => $this->ctx['key_id'],
-			'body'         => $this->ctx['body'],
+			'request_id'        => $this->ctx['request_id'],
+			'nonce_key'         => $this->ctx['nonce_key'],
+			'admission_id'      => $this->ctx['admission_id'],
+			'operation'         => $this->ctx['operation'],
+			'actor_type'        => (string) $this->ctx['actor']['type'],
+			'actor_id'          => (string) $this->ctx['actor']['id'],
+			'run_id'            => (string) $this->ctx['actor']['run'],
+			'actor_approved_by' => self::approved_by( $this->ctx['actor'] ),
+			'canonical'         => $this->ctx['canonical'],
+			'signature'         => $this->ctx['signature'],
+			'key_id'            => $this->ctx['key_id'],
+			'body'              => $this->ctx['body'],
 		);
+	}
+
+	/**
+	 * The vendor person who approved a bot, from its actor claim: at most
+	 * 100 characters of valid UTF-8, or empty. Claims without it are accepted.
+	 *
+	 * @param array $actor Actor claim.
+	 *
+	 * @return string
+	 */
+	public static function approved_by( array $actor ): string {
+		if ( ! isset( $actor['approved_by'] ) || ! is_string( $actor['approved_by'] ) ) {
+			return '';
+		}
+
+		return mb_substr( wp_check_invalid_utf8( $actor['approved_by'], true ), 0, 100 );
 	}
 
 	/**

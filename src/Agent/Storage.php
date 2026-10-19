@@ -22,7 +22,7 @@ if ( ! defined( 'ABSPATH' ) ) {
  */
 final class Storage {
 
-	const SCHEMA_VERSION = '3';
+	const SCHEMA_VERSION = '4';
 
 	const RETENTION_DAYS = 90;
 
@@ -246,6 +246,7 @@ final class Storage {
   actor_type varchar(10) NOT NULL DEFAULT '',
   actor_id varchar(64) NOT NULL DEFAULT '',
   run_id varchar(64) NOT NULL DEFAULT '',
+  actor_approved_by varchar(100) NOT NULL DEFAULT '',
   canonical text NULL,
   signature varchar(128) NOT NULL DEFAULT '',
   key_id varchar(16) NOT NULL DEFAULT '',

@@ -50,29 +50,30 @@ final class Ledger {
 
 		$row = array_merge(
 			array(
-				'id'            => Codec::random_id(),
-				'grant_id'      => $grant_id,
-				'kind'          => $kind,
-				'dedupe_key'    => $dedupe_key,
-				'request_id'    => '',
-				'nonce_key'     => '',
-				'admission_id'  => '',
-				'operation'     => '',
-				'actor_type'    => '',
-				'actor_id'      => '',
-				'run_id'        => '',
-				'canonical'     => '',
-				'signature'     => '',
-				'key_id'        => '',
-				'body'          => '',
-				'result_status' => '',
-				'output_bytes'  => 0,
-				'output_hash'   => '',
-				'created_at'    => time(),
+				'id'                => Codec::random_id(),
+				'grant_id'          => $grant_id,
+				'kind'              => $kind,
+				'dedupe_key'        => $dedupe_key,
+				'request_id'        => '',
+				'nonce_key'         => '',
+				'admission_id'      => '',
+				'operation'         => '',
+				'actor_type'        => '',
+				'actor_id'          => '',
+				'run_id'            => '',
+				'actor_approved_by' => '',
+				'canonical'         => '',
+				'signature'         => '',
+				'key_id'            => '',
+				'body'              => '',
+				'result_status'     => '',
+				'output_bytes'      => 0,
+				'output_hash'       => '',
+				'created_at'        => time(),
 			),
 			array_intersect_key(
 				$fields,
-				array_flip( array( 'request_id', 'nonce_key', 'admission_id', 'operation', 'actor_type', 'actor_id', 'run_id', 'canonical', 'signature', 'key_id', 'body', 'result_status', 'output_bytes', 'output_hash', 'created_at' ) )
+				array_flip( array( 'request_id', 'nonce_key', 'admission_id', 'operation', 'actor_type', 'actor_id', 'run_id', 'actor_approved_by', 'canonical', 'signature', 'key_id', 'body', 'result_status', 'output_bytes', 'output_hash', 'created_at' ) )
 			)
 		);
 
