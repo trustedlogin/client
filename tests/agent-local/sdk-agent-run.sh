@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs the local agent checks against the tl-agent-e2e customer site.
-# Usage: tests/agent-local/sdk-agent-run.sh [route|builtins|grant|regression|browser|all]
+# Usage: tests/agent-local/sdk-agent-run.sh [route|builtins|grant|support|regression|browser|all]
 set -u
 E2E="${TL_AGENT_E2E_DIR:-$HOME/Local/dev/tl-agent-e2e}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -22,9 +22,8 @@ run() {
 }
 
 browser() {
-	SAAS="$E2E/customer/wp-content/mu-plugins/sdk-agent-test-saas.php"
-	cp "$HERE/sdk-agent-test-saas.php" "$SAAS"
-	trap 'rm -f "$MU" "$MU_KEYS" "$SAAS"' EXIT
+	# Service API calls are answered by the site's tl-local-saas-stub.php mu-plugin.
+	[ -f "$E2E/customer/wp-content/mu-plugins/tl-local-saas-stub.php" ] || { echo "FAIL  tl-local-saas-stub.php is missing; refusing to run the support-login flow"; status=1; return; }
 	echo "=== sdk-agent-browser.mjs"
 	setup="$( cd "$E2E" && docker compose run --rm -T cli-customer wp eval-file "$IN_CONTAINER/sdk-agent-browser-setup.php" 2>/dev/null | tail -1 )"
 	link="$(php -r '$d=json_decode($argv[1],true); echo $d["legacy_url"];' "$setup")"
@@ -40,11 +39,13 @@ case "$which" in
 	route) run sdk-agent-route-test.php ;;
 	builtins) run sdk-agent-builtins-test.php ;;
 	grant) run sdk-agent-grant-test.php ;;
+	support) run sdk-agent-support-test.php ;;
 	regression) bash "$HERE/sdk-agent-regression.sh" || status=1 ;;
 	browser) browser ;;
 	all)
 		run sdk-agent-builtins-test.php
 		run sdk-agent-grant-test.php
+		run sdk-agent-support-test.php
 		run sdk-agent-route-test.php
 		bash "$HERE/sdk-agent-regression.sh" || status=1
 		browser

@@ -10,7 +10,7 @@ use TrustedLogin\Agent\Codec;
 $agent = sdk_agent();
 $agent->storage()->install( true );
 sdk_agent_cleanup();
-delete_option( 'sdk_agent_test_saas_calls' );
+delete_option( 'tl_local_saas_stub_calls' );
 
 $kp = sdk_agent_keypair();
 sdk_agent_seed_keys( $kp );

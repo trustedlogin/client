@@ -143,7 +143,7 @@ sdk_agent_check( 'request panel at the top of the page, before the support login
 sdk_agent_check( 'existing human Grant button still on the page', false !== strpos( $html, 'button-trustedlogin-acme-support' ) && false !== strpos( $html, 'Grant Acme Access' ) );
 sdk_agent_check( 'request panel lists every requested operation', false !== strpos( $html, 'Read the site environment' ) && false !== strpos( $html, 'Read Acme settings' ) && false !== strpos( $html, 'Read recent PHP errors' ) );
 sdk_agent_check( 'request panel: sensitive operation unchecked, with its warning', (bool) preg_match( '/value="tl-php-errors"\s*\/>/', $html ) && (bool) preg_match( '/value="tl-environment" checked="checked"/', $html ) && false !== strpos( $html, 'cleaning cannot be perfect' ) );
-sdk_agent_check( 'request panel shows reason, reference, length and inactivity choosers', false !== strpos( $html, 'settings page is blank' ) && false !== strpos( $html, 'SDK-AGENT-LINK' ) && false !== strpos( $html, 'name="duration"' ) && false !== strpos( $html, 'name="inactivity"' ) );
+sdk_agent_check( 'request panel shows reason, reference, how long it lasts and the inactivity chooser', false !== strpos( $html, 'settings page is blank' ) && false !== strpos( $html, 'SDK-AGENT-LINK' ) && false !== strpos( $html, 'Access lasts 24 hours.' ) && false === strpos( $html, 'name="duration"' ) && (bool) preg_match( '/name="inactivity".*value="86400" selected/s', $html ) && false !== strpos( $html, 'value="3600"' ) && false !== strpos( $html, 'value="604800"' ) );
 $loop = $agent->screen()->loopback_ok();
 sdk_agent_check( 'loopback self-test reaches the route', $loop );
 echo '      (loopback warning shown: ' . ( false !== strpos( $html, 'could not reach its own agent address' ) ? 'yes' : 'no' ) . ")\n";
@@ -153,13 +153,14 @@ sdk_agent_check( 'without a link there is no request panel', false === strpos( $
 // --- grant.
 $GLOBALS['sdk_key_fetches'] = 0;
 $link = Link::verify( $agent, $req, $sig, $agent->keys()->fetch(), time() );
-$row  = $agent->grant( $link, array( 'tl-environment', 'get-settings', 'not-requested' ), DAY_IN_SECONDS, 1800 );
+$row  = $agent->grant( $link, array( 'tl-environment', 'get-settings', 'not-requested' ), DAY_IN_SECONDS );
 sdk_agent_check( 'grant minted', is_array( $row ) && 'active' === $row['status'], is_wp_error( $row ) ? $row->get_error_message() : '' );
 $map = json_decode( $row['operations'], true );
 sdk_agent_check( 'grant holds only ticked, requested operations with their hashes', array( 'tl-environment', 'get-settings' ) === array_keys( $map ) && $map['get-settings'] === $agent->registry()->get( 'get-settings' )['hash'] );
 sdk_agent_check( 'grant pins the active key', $row['key_id'] === $kp['id'] && $row['key_pub'] === $kp['pub_hex'] );
 sdk_agent_check( 'grant has two slots and a grant event', 2 === sdk_agent_count( 'slots', $row['id'] ) && array( 'grant(granted)' ) === sdk_agent_kinds( $row['id'] ) );
 sdk_agent_check( 'grant audience is the normalized home URL', 'https://tl-customer.test' === $row['audience'] );
+sdk_agent_check( 'request-link grant without support access lasts 24 hours, with the chosen inactivity', abs( (int) $row['expires_at'] - (int) $row['created_at'] - DAY_IN_SECONDS ) <= 2 && 86400 === (int) $row['inactivity_seconds'] && '' === (string) $row['support_id'], wp_json_encode( array( $row['expires_at'] - $row['created_at'], $row['inactivity_seconds'], $row['support_id'] ) ) );
 
 $sealed = end( $capture->sent );
 $opened = sodium_crypto_box_seal_open( $sealed[1], $box );
@@ -172,13 +173,13 @@ echo '      payload: ' . substr( $opened, 0, 300 ) . "...\n";
 
 $again = Link::verify( $agent, $req, $sig, $agent->keys()->fetch(), time() );
 sdk_agent_check( 'link refused once its request id is used', is_wp_error( $again ) && 'request_used' === $again->get_error_code() );
-$dup = $agent->grant( $link, array( 'tl-environment' ), DAY_IN_SECONDS, 1800 );
+$dup = $agent->grant( $link, array( 'tl-environment' ), DAY_IN_SECONDS );
 sdk_agent_check( 'second grant for the same request id refused', is_wp_error( $dup ) );
 
 $capture->fail = true;
 list( $r3, $s3 ) = sdk_link( $kp );
 $l3 = Link::verify( $agent, $r3, $s3, $agent->keys()->fetch(), time() );
-$f3 = $agent->grant( $l3, array( 'tl-environment' ), DAY_IN_SECONDS, 1800 );
+$f3 = $agent->grant( $l3, array( 'tl-environment' ), DAY_IN_SECONDS );
 $g3 = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$agent->storage()->table('grants')} WHERE request_id = %s", $l3['request_id'] ), ARRAY_A );
 sdk_agent_check( 'delivery failure ends the grant', is_wp_error( $f3 ) && 'ended' === $g3['status'] && 'delivery failed' === $g3['end_reason'] );
 $capture->fail = false;
@@ -195,8 +196,7 @@ sdk_agent_check( 'extend moves the expiry', false !== $new_expiry && $new_expiry
 sdk_agent_set( $row['id'], array( 'created_at' => time() - 6 * DAY_IN_SECONDS - 12 * HOUR_IN_SECONDS, 'expires_at' => time() + HOUR_IN_SECONDS ) );
 $capped = $grants->extend( $row['id'] );
 $cur    = sdk_agent_grant_row( $row['id'] );
-sdk_agent_check( 'extend stops at 7 days from creation', (int) $cur['expires_at'] === (int) $cur['created_at'] + 7 * DAY_IN_SECONDS, wp_json_encode( array( $capped, $cur['expires_at'] - $cur['created_at'] ) ) );
-sdk_agent_check( 'extend at the 7-day limit changes nothing', false === $grants->extend( $row['id'] ) );
+sdk_agent_check( 'extend has no 7-day cap', false !== $capped && (int) $cur['expires_at'] > (int) $cur['created_at'] + 7 * DAY_IN_SECONDS, wp_json_encode( array( $capped, $cur['expires_at'] - $cur['created_at'] ) ) );
 sdk_agent_check( 'customer end', $grants->end( $row['id'], 'customer' ) && 'ended' === sdk_agent_grant_row( $row['id'] )['status'] );
 sdk_agent_check( 'ended is terminal: resume, pause and extend refused', ! $grants->resume( $row['id'] ) && ! $grants->pause( $row['id'], 'customer' ) && false === $grants->extend( $row['id'] ) && ! $grants->end( $row['id'], 'again' ) );
 $k = sdk_agent_kinds( $row['id'] );

@@ -228,7 +228,7 @@ sdk_agent_check( 'busy call not charged', 2 === (int) sdk_agent_grant_row( $g7['
 
 // --- pause on inactivity.
 $g8 = sdk_agent_mint( $kp, $all_ops );
-sdk_agent_set( $g8['id'], array( 'last_activity_at' => time() - 1801 ) );
+sdk_agent_set( $g8['id'], array( 'last_activity_at' => time() - (int) $g8['inactivity_seconds'] - 1 ) );
 list( $code, $json ) = sdk_agent_send( sdk_agent_sign( $g8, $kp, 'tl-environment' ) );
 $row = sdk_agent_grant_row( $g8['id'] );
 sdk_agent_check( 'call after the inactivity limit refused as paused (409)', 409 === $code && 'paused' === $json['code'], "$code" );

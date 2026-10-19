@@ -15,7 +15,6 @@ sdk_agent_check( 'agent grant from the browser link exists and is ended', is_arr
 sdk_agent_check( 'no support users remain', array() === $support, wp_json_encode( $support ) );
 echo '      grant: ' . wp_json_encode( $row ) . "\n";
 echo '      end events: ' . implode( ',', sdk_agent_kinds( $row['id'] ) ) . "\n";
-echo '      local service stub answered: ' . wp_json_encode( get_option( 'sdk_agent_test_saas_calls' ) ) . "\n";
-delete_option( 'sdk_agent_test_saas_calls' );
+echo '      local service stub answered: ' . wp_json_encode( wp_list_pluck( (array) get_option( 'tl_local_saas_stub_calls' ), 'path' ) ) . "\n";
 echo 'cleaned up ' . sdk_agent_cleanup() . " test grants\n";
 sdk_agent_summary();

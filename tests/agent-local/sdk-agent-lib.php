@@ -88,8 +88,8 @@ function sdk_agent_mint( array $kp, array $ops, array $extra = array() ) {
 				'operations'         => $map,
 				'key_id'             => $kp['id'],
 				'key_pub'            => $kp['pub_hex'],
-				'duration_seconds'   => 3600,
-				'inactivity_seconds' => 1800,
+				'expires_at'         => time() + 3600,
+				'inactivity_seconds' => 3600,
 				'created_by'         => 1,
 			),
 			$extra
