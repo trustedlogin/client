@@ -114,6 +114,8 @@ final class Grants {
 	 * Creates a grant, its two slots and its `grant` event.
 	 *
 	 * @param array $args {
+	 *     Grant fields.
+	 *
 	 *     @type string $request_id         From the signed link.
 	 *     @type string $run_ref            From the signed link.
 	 *     @type string $reference          From the signed link.

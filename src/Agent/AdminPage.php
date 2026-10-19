@@ -207,7 +207,15 @@ final class AdminPage {
 			return;
 		}
 
-		wp_safe_redirect( add_query_arg( array( 'page' => $this->slug(), 'granted' => $row['id'] ), admin_url( 'admin.php' ) ) );
+		wp_safe_redirect(
+			add_query_arg(
+				array(
+					'page'    => $this->slug(),
+					'granted' => $row['id'],
+				),
+				admin_url( 'admin.php' )
+			)
+		);
 		exit;
 	}
 
@@ -375,7 +383,7 @@ final class AdminPage {
 		}
 		echo '</select></label></p>';
 
-		echo '<p class="description">' . esc_html( sprintf( /* translators: %s: vendor. */ __( 'The results of the actions you allow are sent to %s and read by the AI service it uses. Every request is recorded on this screen, and %s keeps its own record. You can pause or end access here at any time.', 'trustedlogin' ), $vendor, $vendor ) ) . '</p>';
+		echo '<p class="description">' . esc_html( sprintf( /* translators: %s: vendor. */ __( 'The results of the actions you allow are sent to %1$s and read by the AI service it uses. Every request is recorded on this screen, and %2$s keeps its own record. You can pause or end access here at any time.', 'trustedlogin' ), $vendor, $vendor ) ) . '</p>';
 
 		submit_button( __( 'Grant agent access', 'trustedlogin' ) );
 		echo '</form></div>';

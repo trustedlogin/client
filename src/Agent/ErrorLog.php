@@ -47,6 +47,8 @@ final class ErrorLog {
 	 * Constructor.
 	 *
 	 * @param array $env {
+	 *     Settings that decide which file is read.
+	 *
 	 *     @type mixed        $wp_debug_log  Value of WP_DEBUG_LOG, or null when undefined.
 	 *     @type string|false $ini_cfg       php.ini error_log (get_cfg_var).
 	 *     @type string|false $ini_runtime   Runtime error_log (ini_get).

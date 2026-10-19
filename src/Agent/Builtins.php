@@ -81,7 +81,7 @@ final class Builtins {
 	 *
 	 * @return bool
 	 */
-	public function permission( Grant $grant ): bool {
+	public function permission( Grant $grant ): bool { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.Found -- Operation callable signature.
 		return true;
 	}
 
@@ -127,9 +127,9 @@ final class Builtins {
 			'type'                 => 'object',
 			'additionalProperties' => false,
 			'properties'           => array(
-				'wordpress_version' => $str,
-				'php_version'       => $str,
-				'database'          => array(
+				'wordpress_version'   => $str,
+				'php_version'         => $str,
+				'database'            => array(
 					'type'                 => 'object',
 					'additionalProperties' => false,
 					'properties'           => array(
@@ -140,10 +140,10 @@ final class Builtins {
 						'version' => $str,
 					),
 				),
-				'multisite'         => $bool,
-				'locale'            => $str,
-				'timezone'          => $str,
-				'debug'             => array(
+				'multisite'           => $bool,
+				'locale'              => $str,
+				'timezone'            => $str,
+				'debug'               => array(
 					'type'                 => 'object',
 					'additionalProperties' => false,
 					'properties'           => array(
@@ -154,7 +154,7 @@ final class Builtins {
 						'environment_type' => $str,
 					),
 				),
-				'limits'            => array(
+				'limits'              => array(
 					'type'                 => 'object',
 					'additionalProperties' => false,
 					'properties'           => array(
@@ -166,19 +166,19 @@ final class Builtins {
 						'max_input_vars'      => $str,
 					),
 				),
-				'https'             => array(
+				'https'               => array(
 					'type'                 => 'object',
 					'additionalProperties' => false,
 					'properties'           => array(
-						'is_ssl'         => $bool,
+						'is_ssl'          => $bool,
 						'home_uses_https' => $bool,
 					),
 				),
-				'permalinks'        => array(
+				'permalinks'          => array(
 					'type'                 => 'object',
 					'additionalProperties' => false,
 					'properties'           => array(
-						'plain'           => $bool,
+						'plain'          => $bool,
 						'trailing_slash' => $bool,
 					),
 				),
@@ -321,7 +321,7 @@ final class Builtins {
 	 *
 	 * @return array
 	 */
-	public function plugins( Grant $grant ): array {
+	public function plugins( Grant $grant ): array { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.Found -- Operation callable signature.
 		if ( ! function_exists( 'get_plugins' ) ) {
 			require_once ABSPATH . 'wp-admin/includes/plugin.php';
 		}

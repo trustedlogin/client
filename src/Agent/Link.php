@@ -28,12 +28,12 @@ final class Link {
 	 * @param Agent  $agent Module.
 	 * @param string $req   `tl_req` value.
 	 * @param string $sig   `tl_sig` value.
-	 * @param array  $list  Fresh key list.
+	 * @param array  $key_list  Fresh key list.
 	 * @param int    $now   Time.
 	 *
 	 * @return array|WP_Error Payload plus `key_pub`.
 	 */
-	public static function verify( Agent $agent, string $req, string $sig, array $list, int $now ) {
+	public static function verify( Agent $agent, string $req, string $sig, array $key_list, int $now ) {
 		$invalid = new WP_Error( 'link_invalid', __( 'This access request link is not valid. Ask the support team for a new one.', 'trustedlogin' ) );
 
 		$payload_json = Codec::b64url_decode( $req );
@@ -49,7 +49,7 @@ final class Link {
 			return $invalid;
 		}
 
-		$key = $list['keys'][ $payload['key_id'] ] ?? null;
+		$key = $key_list['keys'][ $payload['key_id'] ] ?? null;
 
 		if ( ! $key || 'active' !== $key['status'] ) {
 			return $invalid;

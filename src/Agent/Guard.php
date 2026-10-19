@@ -201,7 +201,7 @@ final class Guard {
 	 *
 	 * @return \WP_Error
 	 */
-	public function refuse_http( $preempt, $args = array(), $url = '' ) {
+	public function refuse_http( $preempt, $args = array(), $url = '' ) { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter -- Filter signature.
 		$this->refused[] = 'http';
 
 		return new \WP_Error( 'trustedlogin_agent_no_http', 'Outbound requests are not allowed during an agent operation.' );

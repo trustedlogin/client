@@ -126,9 +126,9 @@ final class Registry {
 			return $result;
 		}
 
-		$result['name']             = $name;
-		$result['builtin']          = $builtin;
-		$result['hash']             = self::hash( $name, $result['input_schema'], $result['output_schema'] );
+		$result['name']            = $name;
+		$result['builtin']         = $builtin;
+		$result['hash']            = self::hash( $name, $result['input_schema'], $result['output_schema'] );
 		$this->operations[ $name ] = $result;
 
 		return true;
@@ -217,7 +217,7 @@ final class Registry {
 	 * @return string Empty when valid.
 	 */
 	private static function check_output_schema( array $schema, string $path ): string {
-		$type = $schema['type'] ?? '';
+		$type  = $schema['type'] ?? '';
 		$types = (array) $type;
 
 		if ( in_array( 'object', $types, true ) ) {
@@ -264,7 +264,7 @@ final class Registry {
 	 * @return string
 	 */
 	public static function hash( string $name, array $input, array $output ): string {
-		$doc               = new \stdClass();
+		$doc                = new \stdClass();
 		$doc->input_schema  = Codec::schema_value( $input );
 		$doc->name          = $name;
 		$doc->output_schema = Codec::schema_value( $output );

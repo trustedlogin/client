@@ -38,6 +38,8 @@ final class Registrar {
 	 *
 	 * @param string $name Name: 1 to 64 of a-z, 0-9, -. `end` and `tl-*` are reserved.
 	 * @param array  $args {
+	 *     Operation definition.
+	 *
 	 *     @type string   $label            Shown on the grant screen.
 	 *     @type string   $description      Shown on the grant screen.
 	 *     @type array    $input_schema     JSON schema of the input object.

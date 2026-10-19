@@ -76,7 +76,13 @@ final class Ledger {
 			)
 		);
 
-		foreach ( array( 'actor_type' => 10, 'actor_id' => 64, 'run_id' => 64, 'result_status' => 64, 'operation' => 64 ) as $column => $max ) {
+		foreach ( array(
+			'actor_type'    => 10,
+			'actor_id'      => 64,
+			'run_id'        => 64,
+			'result_status' => 64,
+			'operation'     => 64,
+		) as $column => $max ) {
 			$row[ $column ] = substr( (string) $row[ $column ], 0, $max );
 		}
 

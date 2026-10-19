@@ -158,15 +158,15 @@ final class Keys {
 			return new WP_Error( 'key_list_status', 'The vendor key list could not be fetched.' );
 		}
 
-		$list = self::parse( (string) wp_remote_retrieve_body( $response ), time() );
+		$key_list = self::parse( (string) wp_remote_retrieve_body( $response ), time() );
 
-		if ( is_wp_error( $list ) ) {
-			return $list;
+		if ( is_wp_error( $key_list ) ) {
+			return $key_list;
 		}
 
-		$this->store( $list );
+		$this->store( $key_list );
 
-		return $list;
+		return $key_list;
 	}
 
 	/**
@@ -220,18 +220,18 @@ final class Keys {
 	/**
 	 * Writes the cache row.
 	 *
-	 * @param array $list Parsed list.
+	 * @param array $key_list Parsed list.
 	 *
 	 * @return void
 	 */
-	public function store( array $list ): void {
+	public function store( array $key_list ): void {
 		global $wpdb;
 
 		$wpdb->query( // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Cache row read and written only by direct SQL.
 			$wpdb->prepare(
 				"INSERT INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, %s, 'no') ON DUPLICATE KEY UPDATE option_value = VALUES(option_value)",
 				$this->storage->option( 'keys' ),
-				wp_json_encode( $list )
+				wp_json_encode( $key_list )
 			)
 		);
 	}
@@ -252,42 +252,42 @@ final class Keys {
 			return null;
 		}
 
-		$list = json_decode( $raw, true );
+		$key_list = json_decode( $raw, true );
 
-		if ( ! is_array( $list ) || ! isset( $list['generated_at'], $list['keys'] ) || ! is_array( $list['keys'] ) ) {
+		if ( ! is_array( $key_list ) || ! isset( $key_list['generated_at'], $key_list['keys'] ) || ! is_array( $key_list['keys'] ) ) {
 			return null;
 		}
 
-		return $list;
+		return $key_list;
 	}
 
 	/**
 	 * Whether key statuses in a list may still be trusted.
 	 *
-	 * @param array|null $list List.
+	 * @param array|null $key_list List.
 	 * @param int        $now  Current time.
 	 *
 	 * @return bool
 	 */
-	public static function trusted( ?array $list, int $now ): bool {
-		return is_array( $list ) && $now <= (int) $list['generated_at'] + self::TRUST_SECONDS + self::CLOCK_TOLERANCE;
+	public static function trusted( ?array $key_list, int $now ): bool {
+		return is_array( $key_list ) && $now <= (int) $key_list['generated_at'] + self::TRUST_SECONDS + self::CLOCK_TOLERANCE;
 	}
 
 	/**
 	 * Status of a pinned key in a list: active, retired, revoked or missing.
 	 *
-	 * @param array  $list    List.
+	 * @param array  $key_list    List.
 	 * @param string $key_id  Key id.
 	 * @param string $key_pub Hex public key.
 	 *
 	 * @return string
 	 */
-	public static function status( array $list, string $key_id, string $key_pub ): string {
-		if ( ! isset( $list['keys'][ $key_id ] ) || ! hash_equals( (string) $list['keys'][ $key_id ]['public_key'], $key_pub ) ) {
+	public static function status( array $key_list, string $key_id, string $key_pub ): string {
+		if ( ! isset( $key_list['keys'][ $key_id ] ) || ! hash_equals( (string) $key_list['keys'][ $key_id ]['public_key'], $key_pub ) ) {
 			return 'missing';
 		}
 
-		return (string) $list['keys'][ $key_id ]['status'];
+		return (string) $key_list['keys'][ $key_id ]['status'];
 	}
 
 	/**
@@ -321,17 +321,17 @@ final class Keys {
 	 * @return array|null
 	 */
 	public function for_call( int $now ): ?array {
-		$list = $this->cached();
+		$key_list = $this->cached();
 
-		$stale = ! is_array( $list ) || $now - (int) $list['generated_at'] >= self::REFRESH_AGE;
+		$stale = ! is_array( $key_list ) || $now - (int) $key_list['generated_at'] >= self::REFRESH_AGE;
 
 		if ( $stale && $this->claim_refresh( $now ) ) {
 			$fresh = $this->fetch();
 			if ( ! is_wp_error( $fresh ) ) {
-				$list = $fresh;
+				$key_list = $fresh;
 			}
 		}
 
-		return self::trusted( $list, $now ) ? $list : null;
+		return self::trusted( $key_list, $now ) ? $key_list : null;
 	}
 }

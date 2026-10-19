@@ -48,6 +48,7 @@
   "scripts": {
     "format": "vendor/bin/phpcbf --standard=.phpcs.xml.dist --report-summary --report-source",
     "lint": "vendor/bin/phpcs --standard=.phpcs.xml.dist",
+    "lint:agent-compat": "vendor/bin/phpcs --standard=PHPCompatibilityWP --runtime-set testVersion 7.2- src/Agent",
     "phpstan": [
       "vendor/bin/phpstan analyse --memory-limit=2048M"
     ],

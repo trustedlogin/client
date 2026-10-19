@@ -454,13 +454,13 @@ final class Agent {
 			}
 			$map[ $name ] = $op['hash'];
 
-			$def                = new \stdClass();
-			$def->description   = (string) $op['description'];
-			$def->hash          = $op['hash'];
-			$def->input_schema  = Codec::schema_value( $op['input_schema'] );
-			$def->label         = (string) $op['label'];
-			$def->sensitive     = (bool) $op['sensitive'];
-			$defs[ $name ]      = $def;
+			$def               = new \stdClass();
+			$def->description  = (string) $op['description'];
+			$def->hash         = $op['hash'];
+			$def->input_schema = Codec::schema_value( $op['input_schema'] );
+			$def->label        = (string) $op['label'];
+			$def->sensitive    = (bool) $op['sensitive'];
+			$defs[ $name ]     = $def;
 		}
 
 		$row = $this->grants->mint(

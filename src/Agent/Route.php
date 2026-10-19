@@ -239,7 +239,7 @@ final class Route {
 		// 3. Audience and site, from this site's own state.
 		$audience = Codec::site_audience();
 
-		if ( ! hash_equals( (string) $grant['audience'], $audience ) || (int) $grant['blog_id'] !== get_current_blog_id() ) {
+		if ( ! hash_equals( (string) $grant['audience'], $audience ) || get_current_blog_id() !== (int) $grant['blog_id'] ) {
 			return $this->refuse( 'unauthorized' );
 		}
 
@@ -308,7 +308,7 @@ final class Route {
 
 		// 6. Vendor end skips admission.
 		if ( 'end' === $operation ) {
-			return $this->vendor_end( $decoded );
+			return $this->vendor_end();
 		}
 
 		$response = $this->admit( $grant, $now );
@@ -717,11 +717,9 @@ final class Route {
 	/**
 	 * Vendor `end`: intent event, then the End statement.
 	 *
-	 * @param object $decoded Body.
-	 *
 	 * @return WP_REST_Response
 	 */
-	private function vendor_end( $decoded ): WP_REST_Response {
+	private function vendor_end(): WP_REST_Response {
 		$grant_id = $this->ctx['grant_id'];
 
 		$this->agent->ledger()->write( $grant_id, 'intent', 'intent:end', $this->event_fields() );
