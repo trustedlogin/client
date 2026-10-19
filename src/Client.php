@@ -183,6 +183,11 @@ final class Client {
 		// The agent module needs PHP 7.2; its files are not loaded below that.
 		if ( self::agent_supported() ) {
 			$this->agent = new Agent\Agent( $this->config, $this->logging, $this->remote );
+
+			if ( $this->agent->enabled() ) {
+				$form->set_agent_screen( $this->agent->screen() );
+				$this->admin->set_agent_screen( $this->agent->screen() );
+			}
 		}
 
 		if ( $init ) {

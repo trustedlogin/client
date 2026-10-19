@@ -92,11 +92,11 @@ final class Agent {
 	private $route;
 
 	/**
-	 * Admin screen.
+	 * Agent parts of the Grant Support Access page.
 	 *
-	 * @var AdminPage
+	 * @var Screen
 	 */
-	private $admin;
+	private $screen;
 
 	/**
 	 * Whether this request already ran request-time maintenance.
@@ -122,7 +122,7 @@ final class Agent {
 		$this->ledger   = new Ledger( $this->storage );
 		$this->grants   = new Grants( $this->storage, $this->ledger );
 		$this->route    = new Route( $this );
-		$this->admin    = new AdminPage( $this );
+		$this->screen   = new Screen( $this );
 	}
 
 	/**
@@ -148,7 +148,7 @@ final class Agent {
 		add_filter( 'map_meta_cap', array( $this, 'map_meta_cap' ), 10, 2 );
 		add_action( Cron::RECONCILE_HOOK, array( $this, 'cron' ), 2 );
 
-		$this->admin->init();
+		$this->screen->init();
 	}
 
 	/**
@@ -222,6 +222,15 @@ final class Agent {
 	 */
 	public function grants(): Grants {
 		return $this->grants;
+	}
+
+	/**
+	 * Agent parts of the Grant Support Access page.
+	 *
+	 * @return Screen
+	 */
+	public function screen(): Screen {
+		return $this->screen;
 	}
 
 	/**

@@ -101,6 +101,13 @@ final class Form {
 	private static $support_users = array();
 
 	/**
+	 * Agent parts of this page, when agent access is enabled.
+	 *
+	 * @var \TrustedLogin\Agent\Screen|null
+	 */
+	private $agent_screen = null;
+
+	/**
 	 * Form constructor.
 	 *
 	 * @param Config      $config Config object.
@@ -481,6 +488,19 @@ final class Form {
 	}
 
 	/**
+	 * Adds the agent request panel and the shared access list to this page.
+	 *
+	 * @since 1.12.0
+	 *
+	 * @param \TrustedLogin\Agent\Screen $screen Agent parts of the page.
+	 *
+	 * @return void
+	 */
+	public function set_agent_screen( $screen ) {
+		$this->agent_screen = $screen;
+	}
+
+	/**
 	 * Outputs the TrustedLogin authorization screen
 	 *
 	 * @since 1.0.0
@@ -732,6 +752,13 @@ final class Form {
 		// support team's site is unreachable. On failure, the grant
 		// button is replaced by a greyed-out version with a Contact +
 		// Retry pair, inside the normal auth template (no template fork).
+		// The login-screen popup shows support logins only.
+		$agent_screen = $this->is_login_screen() ? null : $this->agent_screen;
+
+		if ( $agent_screen && ! current_user_can( 'create_users' ) ) {
+			return $agent_screen->standalone_html();
+		}
+
 		$preflight_error = null;
 		if ( ! $this->get_support_users() ) {
 			$preflight_error = $this->get_preflight_error();
@@ -810,7 +837,64 @@ final class Form {
 		 */
 		$auth_screen_template = apply_filters( 'trustedlogin/' . $this->config->ns() . '/template/auth', $auth_screen_template );
 
-		return $this->prepare_output( $auth_screen_template, $content );
+		if ( ! $agent_screen ) {
+			return $this->prepare_output( $auth_screen_template, $content );
+		}
+
+		// Support logins move into the shared access list above the form.
+		$content['auth_header'] = '';
+
+		return $agent_screen->top_html( $this->get_access_rows(), $this->get_revoke_all_url() ) . $this->prepare_output( $auth_screen_template, $content );
+	}
+
+	/**
+	 * Support logins as rows of the shared access list.
+	 *
+	 * @since 1.12.0
+	 *
+	 * @return array[] Each row: title, meta, expires, actions (HTML).
+	 */
+	private function get_access_rows() {
+		$rows = array();
+
+		foreach ( $this->get_support_users() as $support_user ) {
+			$creator_id = get_user_option( $this->support_user->created_by_meta_key, $support_user->ID ); // @phpstan-ignore-line
+			$creator    = $creator_id ? get_user_by( 'id', $creator_id ) : false;
+			// translators: %d is the ID of the user who created the support session. The user can't be found; only the User ID is known.
+			$creator_name = ( $creator && $creator->exists() ) ? $creator->display_name : sprintf( __( 'Unknown (User #%d)', 'trustedlogin' ), $creator_id );
+
+			$revoke_url = $this->support_user->get_revoke_url( $support_user );
+
+			$actions = $this->generate_button( 'size=normal&class=button&tag=button', false );
+			if ( $revoke_url ) {
+				$actions .= sprintf( '<a href="%1$s" class="button button-link-delete tl-client-revoke-button">%2$s</a>', esc_url( $revoke_url ), esc_html__( 'Revoke Access', 'trustedlogin' ) );
+			}
+
+			$rows[] = array(
+				'title'   => $support_user->display_name,
+				// translators: %1$s is how long ago access was created, %2$s the display name of the user who granted it.
+				'meta'    => sprintf( __( 'Created %1$s ago by %2$s', 'trustedlogin' ), human_time_diff( strtotime( $support_user->user_registered ) ), $creator_name ),
+				'expires' => (int) $this->support_user->get_expiration( $support_user ),
+				'actions' => $actions,
+			);
+		}
+
+		return $rows;
+	}
+
+	/**
+	 * URL that revokes every support login, for users who may delete users.
+	 *
+	 * @since 1.12.0
+	 *
+	 * @return string Empty when the user may not revoke support logins.
+	 */
+	private function get_revoke_all_url() {
+		if ( ! current_user_can( 'delete_users' ) ) {
+			return '';
+		}
+
+		return (string) $this->support_user->get_revoke_url( 'all' );
 	}
 
 	/**

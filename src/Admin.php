@@ -51,6 +51,13 @@ final class Admin {
 	private $form;
 
 	/**
+	 * Agent parts of the Grant Support Access page, when agent access is enabled.
+	 *
+	 * @var \TrustedLogin\Agent\Screen|null
+	 */
+	private $agent_screen = null;
+
+	/**
 	 * Admin constructor.
 	 *
 	 * @param Config      $config Config object.
@@ -318,7 +325,7 @@ final class Admin {
 			add_menu_page(
 				$menu_title,
 				$menu_title,
-				'create_users',
+				$this->get_menu_capability(),
 				$menu_slug,
 				array( $this->form, 'print_auth_screen' ),
 				$this->config->get_setting( 'menu/icon_url', '' ),
@@ -332,11 +339,40 @@ final class Admin {
 			$parent_slug,
 			$menu_title,
 			$menu_title,
-			'create_users',
+			$this->get_menu_capability(),
 			$menu_slug,
 			array( $this->form, 'print_auth_screen' ),
 			$menu_position
 		);
+	}
+
+	/**
+	 * Adds the agent parts to the Grant Support Access page.
+	 *
+	 * @since 1.12.0
+	 *
+	 * @param \TrustedLogin\Agent\Screen $screen Agent parts of the page.
+	 *
+	 * @return void
+	 */
+	public function set_agent_screen( $screen ) {
+		$this->agent_screen = $screen;
+	}
+
+	/**
+	 * Capability for the Grant Support Access menu entry: `create_users`, or
+	 * the agent capability the user has when agent access is enabled.
+	 *
+	 * @since 1.12.0
+	 *
+	 * @return string
+	 */
+	private function get_menu_capability() {
+		if ( current_user_can( 'create_users' ) || ! $this->agent_screen || ! $this->agent_screen->can_view() ) {
+			return 'create_users';
+		}
+
+		return $this->agent_screen->view_capability();
 	}
 
 	/**

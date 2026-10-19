@@ -1,0 +1,727 @@
+<?php
+/**
+ * Agent parts of the Grant Support Access page.
+ *
+ * @package TrustedLogin\Client
+ */
+
+namespace TrustedLogin\Agent;
+
+use WP_Error;
+
+// Exit if accessed directly.
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+/**
+ * Renders the agent request panel and the shared access list on the SDK's
+ * Grant Support Access page, and handles the agent form posts from it.
+ */
+final class Screen {
+
+	const LENGTHS = array( 3600, 14400, 28800, 86400, 259200, 604800 );
+
+	const INACTIVITY = array( 900, 1800, 3600, 7200, 14400 );
+
+	const LEGACY_PAGE_PREFIX = 'trustedlogin-agent-';
+
+	/**
+	 * Module.
+	 *
+	 * @var Agent
+	 */
+	private $agent;
+
+	/**
+	 * Whether prepare() ran in this request.
+	 *
+	 * @var bool
+	 */
+	private $prepared = false;
+
+	/**
+	 * Constructor.
+	 *
+	 * @param Agent $agent Module.
+	 */
+	public function __construct( Agent $agent ) {
+		$this->agent = $agent;
+	}
+
+	/**
+	 * Adds hooks.
+	 *
+	 * @return void
+	 */
+	public function init(): void {
+		// The old page slug has no menu entry, so WordPress refuses it while
+		// building the menu, before admin_init.
+		add_action( 'admin_page_access_denied', array( $this, 'redirect_legacy_page' ), 1 );
+		add_action( 'admin_init', array( $this, 'handle_post' ) );
+		add_action( 'trustedlogin/' . $this->agent->ns() . '/access/revoke', array( $this, 'on_revoke' ), 5 );
+	}
+
+	/**
+	 * Slug of the Grant Support Access page.
+	 *
+	 * @return string
+	 */
+	public function page_slug(): string {
+		$ns = $this->agent->ns();
+
+		/** This filter is documented in src/Admin.php */
+		return (string) apply_filters( 'trustedlogin/' . $ns . '/admin/menu/menu_slug', 'grant-' . $ns . '-access' );
+	}
+
+	/**
+	 * URL of the Grant Support Access page.
+	 *
+	 * @param array $args Query args to add.
+	 *
+	 * @return string
+	 */
+	public function page_url( array $args = array() ): string {
+		$parent = $this->agent->config()->get_setting( 'menu/slug', null );
+		$base   = ( is_string( $parent ) && '.php' === substr( $parent, -4 ) ) ? $parent : 'admin.php';
+
+		return add_query_arg( array_merge( array( 'page' => $this->page_slug() ), $args ), admin_url( $base ) );
+	}
+
+	/**
+	 * Sends the old agent screen address to the Grant Support Access page,
+	 * keeping its query arguments.
+	 *
+	 * @return void
+	 */
+	public function redirect_legacy_page(): void {
+		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- Redirect only; nothing is changed.
+		if ( ! isset( $_GET['page'] ) || self::LEGACY_PAGE_PREFIX . $this->agent->ns() !== sanitize_text_field( wp_unslash( $_GET['page'] ) ) ) {
+			return;
+		}
+
+		$args = array();
+		foreach ( array( 'tl_req', 'tl_sig' ) as $key ) {
+			if ( isset( $_GET[ $key ] ) ) {
+				$args[ $key ] = sanitize_text_field( wp_unslash( $_GET[ $key ] ) );
+			}
+		}
+		// phpcs:enable
+
+		wp_safe_redirect( $this->page_url( $args ) );
+		exit;
+	}
+
+	/**
+	 * Whether the current user may see agent access on the page.
+	 *
+	 * @return bool
+	 */
+	public function can_view(): bool {
+		return $this->agent->current_user_can_stop();
+	}
+
+	/**
+	 * Capability for the menu entry when the user cannot create users.
+	 *
+	 * @return string
+	 */
+	public function view_capability(): string {
+		return current_user_can( $this->agent->grant_capability() ) ? $this->agent->grant_capability() : 'manage_options';
+	}
+
+	/**
+	 * Creates tables when needed, loads operations and runs maintenance.
+	 *
+	 * @return void
+	 */
+	public function prepare(): void {
+		if ( $this->prepared ) {
+			return;
+		}
+		$this->prepared = true;
+
+		if ( ! $this->can_view() ) {
+			return;
+		}
+
+		$this->agent->storage()->install();
+		$this->agent->registry()->load();
+		$this->agent->cron();
+	}
+
+	/**
+	 * Notice key for the current user.
+	 *
+	 * @return string
+	 */
+	private function notice_key(): string {
+		return 'tl_agent_notice_' . md5( $this->agent->ns() . '|' . get_current_user_id() );
+	}
+
+	/**
+	 * Stores a notice for the next page view.
+	 *
+	 * @param string $type success or error.
+	 * @param string $text Text.
+	 *
+	 * @return void
+	 */
+	private function flash( string $type, string $text ): void {
+		set_transient(
+			$this->notice_key(),
+			array(
+				'type' => $type,
+				'text' => $text,
+			),
+			120
+		);
+	}
+
+	/**
+	 * Handles agent form posts made from the page.
+	 *
+	 * @return void
+	 */
+	public function handle_post(): void {
+		// phpcs:disable WordPress.Security.NonceVerification.Missing -- Nonces are checked per action below.
+		if ( empty( $_POST['tl_agent_ns'] ) || $this->agent->ns() !== sanitize_text_field( wp_unslash( $_POST['tl_agent_ns'] ) ) || empty( $_POST['tl_agent_action'] ) ) {
+			return;
+		}
+
+		$action   = sanitize_key( wp_unslash( $_POST['tl_agent_action'] ) );
+		$grant_id = isset( $_POST['grant_id'] ) ? sanitize_key( wp_unslash( $_POST['grant_id'] ) ) : '';
+		// phpcs:enable
+
+		$this->prepare();
+
+		if ( 'grant' === $action ) {
+			$this->handle_grant();
+			return;
+		}
+
+		check_admin_referer( 'tl_agent_' . $action . '_' . $grant_id );
+
+		$grants = $this->agent->grants();
+		$done   = false;
+
+		switch ( $action ) {
+			case 'pause':
+				$done = $this->agent->current_user_can_stop() && $grants->pause( $grant_id, 'customer' );
+				break;
+			case 'end':
+				$done = $this->agent->current_user_can_stop() && $grants->end( $grant_id, 'customer' );
+				break;
+			case 'end_all':
+				$done = $this->agent->current_user_can_stop() && $this->end_all() >= 0;
+				break;
+			case 'resume':
+				$done = current_user_can( $this->agent->grant_capability() ) && $grants->resume( $grant_id );
+				break;
+			case 'extend':
+				$done = current_user_can( $this->agent->grant_capability() ) && false !== $grants->extend( $grant_id );
+				break;
+		}
+
+		if ( $done && in_array( $action, array( 'end', 'end_all' ), true ) ) {
+			$this->agent->queue_end_notices();
+		}
+
+		if ( $done ) {
+			$this->flash( 'success', 'end_all' === $action ? __( 'Agent access ended.', 'trustedlogin' ) : __( 'Done.', 'trustedlogin' ) );
+		} else {
+			$this->flash( 'error', __( 'That change could not be made. The grant may have changed in the meantime.', 'trustedlogin' ) );
+		}
+
+		wp_safe_redirect( $this->page_url() );
+		exit;
+	}
+
+	/**
+	 * Handles the Grant button of the request panel.
+	 *
+	 * @return void
+	 */
+	private function handle_grant(): void {
+		check_admin_referer( 'tl_agent_grant_' . $this->agent->ns() );
+
+		if ( ! current_user_can( $this->agent->grant_capability() ) ) {
+			wp_die( esc_html__( 'You do not have permission to grant agent access.', 'trustedlogin' ), 403 );
+		}
+
+		// phpcs:disable WordPress.Security.NonceVerification.Missing -- Checked above.
+		$req        = isset( $_POST['tl_req'] ) ? sanitize_text_field( wp_unslash( $_POST['tl_req'] ) ) : '';
+		$sig        = isset( $_POST['tl_sig'] ) ? sanitize_text_field( wp_unslash( $_POST['tl_sig'] ) ) : '';
+		$ops        = isset( $_POST['operations'] ) ? array_map( 'sanitize_text_field', (array) wp_unslash( $_POST['operations'] ) ) : array();
+		$duration   = isset( $_POST['duration'] ) ? absint( $_POST['duration'] ) : DAY_IN_SECONDS;
+		$inactivity = isset( $_POST['inactivity'] ) ? absint( $_POST['inactivity'] ) : 1800;
+		// phpcs:enable
+
+		if ( ! in_array( $duration, self::LENGTHS, true ) ) {
+			$duration = DAY_IN_SECONDS;
+		}
+		if ( ! in_array( $inactivity, self::INACTIVITY, true ) ) {
+			$inactivity = 1800;
+		}
+
+		$link = $this->verify_link( $req, $sig );
+		$row  = is_wp_error( $link ) ? $link : $this->agent->grant( $link, $ops, $duration, $inactivity );
+
+		if ( is_wp_error( $row ) ) {
+			$this->flash( 'error', $row->get_error_message() );
+			wp_safe_redirect(
+				$this->page_url(
+					array(
+						'tl_req' => $req,
+						'tl_sig' => $sig,
+					)
+				)
+			);
+			exit;
+		}
+
+		$this->flash( 'success', __( 'Agent access granted.', 'trustedlogin' ) );
+		wp_safe_redirect( $this->page_url() );
+		exit;
+	}
+
+	/**
+	 * Ends every active or paused agent grant on this site.
+	 *
+	 * @return int Grants ended.
+	 */
+	public function end_all(): int {
+		global $wpdb;
+
+		$table = $this->agent->storage()->table( 'grants' );
+		$ids   = $wpdb->get_col( $wpdb->prepare( "SELECT id FROM {$table} WHERE status IN ('active','paused') AND blog_id = %d", get_current_blog_id() ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Agent table.
+
+		$ended = 0;
+		foreach ( (array) $ids as $id ) {
+			if ( $this->agent->grants()->end( (string) $id, 'customer' ) ) {
+				++$ended;
+			}
+		}
+
+		return $ended;
+	}
+
+	/**
+	 * Revoking all support access also ends every agent grant, when the
+	 * user may stop agent access.
+	 *
+	 * @param string $identifier Support user identifier, or "all".
+	 *
+	 * @return void
+	 */
+	public function on_revoke( $identifier ): void {
+		if ( 'all' !== $identifier || ! is_user_logged_in() || ! $this->agent->current_user_can_stop() || ! $this->agent->storage()->ready() ) {
+			return;
+		}
+
+		if ( $this->end_all() > 0 ) {
+			$this->agent->queue_end_notices();
+		}
+	}
+
+	/**
+	 * Fetches the key list and verifies a link.
+	 *
+	 * @param string $req Payload.
+	 * @param string $sig Signature.
+	 *
+	 * @return array|WP_Error
+	 */
+	private function verify_link( string $req, string $sig ) {
+		$key_list = $this->agent->keys()->fetch();
+
+		if ( is_wp_error( $key_list ) ) {
+			return new WP_Error( 'keys_unavailable', __( 'This site could not check the request with the support team\'s server. Try again in a few minutes.', 'trustedlogin' ) );
+		}
+
+		return Link::verify( $this->agent, $req, $sig, $key_list, time() );
+	}
+
+	/**
+	 * Sends an unsigned request to the agent route on this site. The route
+	 * refuses it as `bad_request` before reading any grant.
+	 *
+	 * @return bool Whether the route answered.
+	 */
+	public function loopback_ok(): bool {
+		$url = add_query_arg( array( 'rest_route' => $this->agent->route()->route() ), home_url( '/' ) );
+
+		$response = wp_remote_post(
+			$url,
+			array(
+				'timeout'     => 5,
+				'redirection' => 0,
+				'headers'     => array( 'Content-Type' => 'application/json' ),
+				'body'        => '{}',
+			)
+		);
+
+		if ( is_wp_error( $response ) || 400 !== (int) wp_remote_retrieve_response_code( $response ) ) {
+			return false;
+		}
+
+		$data = json_decode( (string) wp_remote_retrieve_body( $response ), true );
+
+		return is_array( $data ) && isset( $data['code'] ) && 'bad_request' === $data['code'] && false === $data['ok'];
+	}
+
+	/**
+	 * Everything the agent module adds above the support access screen:
+	 * notices, the request panel and the shared access list.
+	 *
+	 * @param array  $human_rows     Support login rows: title, meta, expires, actions (HTML).
+	 * @param string $revoke_all_url Revoke-all URL for support logins, or empty.
+	 *
+	 * @return string
+	 */
+	public function top_html( array $human_rows, string $revoke_all_url ): string {
+		$this->prepare();
+
+		return '<div class="tl-agent tl-agent-' . esc_attr( $this->agent->ns() ) . '">'
+			. $this->style()
+			. $this->notices_html()
+			. $this->request_panel_html()
+			. $this->access_list_html( $human_rows, $revoke_all_url )
+			. '</div>';
+	}
+
+	/**
+	 * Page body for a user who can see agent access but cannot create users.
+	 *
+	 * @return string
+	 */
+	public function standalone_html(): string {
+		return '<div class="wrap"><h1>' . esc_html__( 'Support access', 'trustedlogin' ) . '</h1>' . $this->top_html( array(), '' ) . '</div>';
+	}
+
+	/**
+	 * Styles for the agent parts.
+	 *
+	 * @return string
+	 */
+	private function style(): string {
+		return '<style>
+.tl-agent{max-width:880px;margin:16px 0}
+.tl-agent .tl-agent-panel{background:#fff;border:1px solid #c3c4c7;border-left:4px solid #2271b1;padding:12px 16px;margin:0 0 16px}
+.tl-agent .tl-agent-panel h2{margin-top:4px}
+.tl-agent .tl-agent-ops{margin:8px 0 12px;padding:0;list-style:none}
+.tl-agent .tl-agent-ops li{margin:0 0 10px}
+.tl-agent .tl-agent-choosers label{display:inline-block;margin:0 16px 8px 0}
+.tl-agent .tl-agent-list{background:#fff;border:1px solid #c3c4c7;margin:0 0 16px}
+.tl-agent .tl-agent-list h2{margin:0;padding:12px 16px;border-bottom:1px solid #dcdcde;font-size:14px}
+.tl-agent .tl-agent-item{padding:12px 16px;border-bottom:1px solid #f0f0f1;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:flex-start}
+.tl-agent .tl-agent-item:last-child{border-bottom:0}
+.tl-agent .tl-agent-main{flex:1 1 280px;min-width:0}
+.tl-agent .tl-agent-actions{flex:0 1 auto;display:flex;flex-wrap:wrap;gap:6px}
+.tl-agent .tl-agent-actions form{margin:0}
+.tl-agent .tl-agent-badge{display:inline-block;font-size:11px;line-height:1.8;padding:0 8px;border-radius:10px;background:#f0f0f1;margin-right:6px;vertical-align:middle}
+.tl-agent .tl-agent-badge--agent{background:#e7f0f8;color:#135e96}
+.tl-agent .tl-agent-meta{color:#646970;margin-top:4px;overflow-wrap:anywhere}
+.tl-agent details{flex:1 1 100%}
+.tl-agent .tl-agent-log{width:100%;border-collapse:collapse;font-size:12px;display:block;overflow-x:auto}
+.tl-agent .tl-agent-log th,.tl-agent .tl-agent-log td{text-align:left;padding:4px 8px 4px 0;border-bottom:1px solid #f0f0f1;white-space:nowrap}
+.tl-agent .tl-agent-footer{padding:12px 16px;border-top:1px solid #dcdcde;background:#f6f7f7}
+</style>';
+	}
+
+	/**
+	 * Stored notice, shown once.
+	 *
+	 * @return string
+	 */
+	private function notices_html(): string {
+		$out    = '';
+		$notice = get_transient( $this->notice_key() );
+
+		if ( is_array( $notice ) ) {
+			delete_transient( $this->notice_key() );
+			$out .= sprintf( '<div class="notice notice-%s inline"><p>%s</p></div>', esc_attr( $notice['type'] ), esc_html( $notice['text'] ) );
+		}
+
+		if ( $this->can_view() ) {
+			$reason = $this->agent->storage()->unavailable_reason();
+			if ( '' !== $reason ) {
+				$out .= '<div class="notice notice-warning inline"><p>' . esc_html__( 'Agent access is not available on this site.', 'trustedlogin' ) . ' ' . esc_html( $reason ) . '</p></div>';
+			}
+		}
+
+		return $out;
+	}
+
+	/**
+	 * The request panel for a signed link in the URL.
+	 *
+	 * @return string
+	 */
+	public function request_panel_html(): string {
+		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- Display of a signed link; the signature is checked.
+		$req = isset( $_GET['tl_req'] ) ? sanitize_text_field( wp_unslash( $_GET['tl_req'] ) ) : '';
+		$sig = isset( $_GET['tl_sig'] ) ? sanitize_text_field( wp_unslash( $_GET['tl_sig'] ) ) : '';
+		// phpcs:enable
+
+		if ( '' === $req ) {
+			return '';
+		}
+
+		if ( ! current_user_can( $this->agent->grant_capability() ) ) {
+			return '<div class="notice notice-error inline"><p>' . esc_html__( 'You do not have permission to grant agent access.', 'trustedlogin' ) . '</p></div>';
+		}
+
+		if ( ! $this->agent->storage()->ready() ) {
+			return '';
+		}
+
+		$link = $this->verify_link( $req, $sig );
+
+		if ( is_wp_error( $link ) ) {
+			return '<div class="notice notice-error inline tl-agent-link-error"><p>' . esc_html( $link->get_error_message() ) . '</p></div>';
+		}
+
+		$vendor = (string) $this->agent->config()->get_setting( 'vendor/title', '' );
+		$actor  = array(
+			'bot'   => __( 'an automated support agent (AI)', 'trustedlogin' ),
+			'staff' => __( 'a support team member using an AI agent', 'trustedlogin' ),
+			'any'   => __( 'a support team member or an automated support agent (AI)', 'trustedlogin' ),
+		);
+
+		$html = '<div class="tl-agent-panel" id="tl-agent-request">';
+		/* translators: %s: vendor name. */
+		$html .= '<h2>' . esc_html( sprintf( __( '%s is asking for AI agent access', 'trustedlogin' ), $vendor ) ) . '</h2>';
+
+		if ( ! $this->loopback_ok() ) {
+			$html .= '<div class="notice notice-warning inline"><p>' . esc_html__( 'This site could not reach its own agent address. A security plugin or a host rule may block agent requests. You can still grant access; requests from outside may work.', 'trustedlogin' ) . '</p></div>';
+		}
+
+		/* translators: 1: who will use the access, 2: vendor name. */
+		$html .= '<p>' . esc_html( sprintf( __( 'Who will use it: %1$s, on behalf of %2$s.', 'trustedlogin' ), $actor[ $link['actor_type'] ], $vendor ) ) . '</p>';
+		$html .= '<p><strong>' . esc_html__( 'Reason:', 'trustedlogin' ) . '</strong> ' . esc_html( $link['reason'] ) . '<br />';
+		$html .= '<strong>' . esc_html__( 'Support reference:', 'trustedlogin' ) . '</strong> ' . esc_html( $link['reference'] );
+		if ( isset( $link['vendor_website'] ) && is_string( $link['vendor_website'] ) ) {
+			$html .= '<br /><strong>' . esc_html__( 'Requested from:', 'trustedlogin' ) . '</strong> ' . esc_html( $link['vendor_website'] );
+		}
+		$html .= '</p>';
+
+		$html .= '<form method="post" action="' . esc_url( $this->page_url() ) . '">';
+		$html .= wp_nonce_field( 'tl_agent_grant_' . $this->agent->ns(), '_wpnonce', true, false );
+		$html .= '<input type="hidden" name="tl_agent_ns" value="' . esc_attr( $this->agent->ns() ) . '" />';
+		$html .= '<input type="hidden" name="tl_agent_action" value="grant" />';
+		$html .= '<input type="hidden" name="tl_req" value="' . esc_attr( $req ) . '" />';
+		$html .= '<input type="hidden" name="tl_sig" value="' . esc_attr( $sig ) . '" />';
+
+		$html .= '<h3>' . esc_html__( 'Actions the agent may take (read only)', 'trustedlogin' ) . '</h3><ul class="tl-agent-ops">';
+		foreach ( $link['operations'] as $name ) {
+			$op = $this->agent->registry()->get( $name );
+			if ( ! $op ) {
+				continue;
+			}
+			$html .= '<li><label><input type="checkbox" name="operations[]" value="' . esc_attr( $name ) . '"' . ( $op['sensitive'] ? '' : ' checked="checked"' ) . ' /> <strong>' . esc_html( $op['label'] ) . '</strong></label>';
+			$html .= '<br /><span class="description">' . esc_html( $op['description'] ) . '</span>';
+			if ( $op['sensitive'] ) {
+				$html .= '<br /><span class="description" style="color:#b32d2e">' . esc_html( '' !== (string) $op['warning'] ? $op['warning'] : __( 'This action can return sensitive information. It is not selected unless you select it.', 'trustedlogin' ) ) . '</span>';
+			}
+			foreach ( self::not_secret_reasons( $op['output_schema'] ) as $field => $why ) {
+				/* translators: 1: field name, 2: reason the vendor gives. */
+				$html .= '<br /><span class="description">' . esc_html( sprintf( __( 'Returns %1$s: %2$s', 'trustedlogin' ), $field, $why ) ) . '</span>';
+			}
+			$html .= '</li>';
+		}
+		$html .= '</ul>';
+
+		$default_length = (int) $link['duration_minutes'] * 60;
+		if ( ! in_array( $default_length, self::LENGTHS, true ) ) {
+			$default_length = DAY_IN_SECONDS;
+		}
+
+		$html .= '<p class="tl-agent-choosers"><label>' . esc_html__( 'Access lasts', 'trustedlogin' ) . ' <select name="duration">';
+		foreach ( self::LENGTHS as $seconds ) {
+			$html .= '<option value="' . esc_attr( (string) $seconds ) . '"' . selected( $seconds, $default_length, false ) . '>' . esc_html( human_time_diff( 0, $seconds ) ) . '</option>';
+		}
+		$html .= '</select></label><label>' . esc_html__( 'Pause after no activity for', 'trustedlogin' ) . ' <select name="inactivity">';
+		foreach ( self::INACTIVITY as $seconds ) {
+			$html .= '<option value="' . esc_attr( (string) $seconds ) . '"' . selected( $seconds, 1800, false ) . '>' . esc_html( human_time_diff( 0, $seconds ) ) . '</option>';
+		}
+		$html .= '</select></label></p>';
+
+		/* translators: %s: vendor name. */
+		$html .= '<p class="description">' . esc_html( sprintf( __( 'The results of the actions you allow are sent to %1$s and read by the AI service it uses. Every request is recorded in the access list below, and %1$s keeps its own record. You can pause or end access there at any time.', 'trustedlogin' ), $vendor ) ) . '</p>';
+		$html .= '<p><button type="submit" class="button button-primary" name="tl_agent_grant">' . esc_html__( 'Grant AI agent access', 'trustedlogin' ) . '</button></p>';
+		$html .= '</form></div>';
+
+		return $html;
+	}
+
+	/**
+	 * Fields marked as not secret, with the vendor's reason.
+	 *
+	 * @param array  $schema Output schema.
+	 * @param string $path   Path.
+	 *
+	 * @return array
+	 */
+	private static function not_secret_reasons( array $schema, string $path = '' ): array {
+		$out = array();
+		foreach ( (array) ( $schema['properties'] ?? array() ) as $prop => $prop_schema ) {
+			$name = '' === $path ? (string) $prop : $path . '.' . $prop;
+			if ( ! empty( $prop_schema['x-tl-not-secret'] ) && isset( $prop_schema['x-tl-not-secret-reason'] ) ) {
+				$out[ $name ] = (string) $prop_schema['x-tl-not-secret-reason'];
+			}
+			$out = array_merge( $out, self::not_secret_reasons( (array) $prop_schema, $name ) );
+		}
+		if ( isset( $schema['items'] ) && is_array( $schema['items'] ) ) {
+			$out = array_merge( $out, self::not_secret_reasons( $schema['items'], $path . '[]' ) );
+		}
+		return $out;
+	}
+
+	/**
+	 * One list of every access to the site: support logins and agent grants.
+	 *
+	 * @param array  $human_rows     Support login rows.
+	 * @param string $revoke_all_url Revoke-all URL for support logins, or empty.
+	 *
+	 * @return string
+	 */
+	public function access_list_html( array $human_rows, string $revoke_all_url ): string {
+		$grants = ( $this->can_view() && $this->agent->storage()->ready() ) ? $this->agent->grants()->all( 50 ) : array();
+		$format = get_option( 'date_format' ) . ' ' . get_option( 'time_format' );
+
+		if ( ! $human_rows && ! $grants ) {
+			return '';
+		}
+
+		$html = '<div class="tl-agent-list" id="tl-agent-access-list"><h2>' . esc_html__( 'Access to this site', 'trustedlogin' ) . '</h2>';
+
+		foreach ( $human_rows as $row ) {
+			$html .= '<div class="tl-agent-item" data-access="support-login"><div class="tl-agent-main">';
+			$html .= '<span class="tl-agent-badge">' . esc_html__( 'Support login', 'trustedlogin' ) . '</span><strong>' . esc_html( $row['title'] ) . '</strong>';
+			$html .= '<div class="tl-agent-meta">' . esc_html( $row['meta'] );
+			if ( ! empty( $row['expires'] ) ) {
+				/* translators: %s: date and time. */
+				$html .= ' &middot; ' . esc_html( sprintf( __( 'Expires %s', 'trustedlogin' ), wp_date( $format, (int) $row['expires'] ) ) );
+			}
+			$html .= '</div></div><div class="tl-agent-actions">' . $row['actions'] . '</div></div>';
+		}
+
+		$can_grant = current_user_can( $this->agent->grant_capability() );
+		$can_stop  = $this->agent->current_user_can_stop();
+		$open      = 0;
+
+		foreach ( $grants as $row ) {
+			$status = (string) $row['status'];
+			if ( 'ended' !== $status ) {
+				++$open;
+			}
+
+			$label = array(
+				'active' => __( 'Active', 'trustedlogin' ),
+				'paused' => __( 'Paused', 'trustedlogin' ),
+				'ended'  => __( 'Ended', 'trustedlogin' ),
+			);
+			$state = $label[ $status ] ?? $status;
+			if ( 'ended' === $status && '' !== $row['end_reason'] ) {
+				$state .= ' (' . $row['end_reason'] . ')';
+			}
+
+			$ops = json_decode( (string) $row['operations'], true );
+
+			$html .= '<div class="tl-agent-item" data-access="agent" data-grant="' . esc_attr( $row['id'] ) . '" data-status="' . esc_attr( $status ) . '"><div class="tl-agent-main">';
+			$html .= '<span class="tl-agent-badge tl-agent-badge--agent">' . esc_html__( 'AI agent', 'trustedlogin' ) . '</span><strong>' . esc_html( '' !== $row['reference'] ? $row['reference'] : __( 'Agent access', 'trustedlogin' ) ) . '</strong> &middot; <span class="tl-agent-status">' . esc_html( $state ) . '</span>';
+			$html .= '<div class="tl-agent-meta">';
+			/* translators: %s: date and time. */
+			$html .= esc_html( sprintf( 'ended' === $status ? __( 'Ran until %s', 'trustedlogin' ) : __( 'Expires %s', 'trustedlogin' ), wp_date( $format, 'ended' === $status && (int) $row['ended_at'] ? (int) $row['ended_at'] : (int) $row['expires_at'] ) ) );
+			/* translators: 1: calls used, 2: call limit. */
+			$html .= ' &middot; ' . esc_html( sprintf( __( '%1$d of %2$d calls', 'trustedlogin' ), (int) $row['call_count'], (int) $row['call_cap'] ) );
+			$html .= '<br />' . esc_html( implode( ', ', is_array( $ops ) ? array_keys( $ops ) : array() ) ) . '</div></div>';
+
+			$actions = array();
+			if ( 'active' === $status && $can_stop ) {
+				$actions['pause'] = __( 'Pause', 'trustedlogin' );
+			}
+			if ( 'paused' === $status && $can_grant && (int) $row['expires_at'] > time() ) {
+				$actions['resume'] = __( 'Resume', 'trustedlogin' );
+			}
+			if ( 'ended' !== $status && $can_grant ) {
+				$actions['extend'] = __( 'Extend', 'trustedlogin' );
+			}
+			if ( 'ended' !== $status && $can_stop ) {
+				$actions['end'] = __( 'End', 'trustedlogin' );
+			}
+
+			$html .= '<div class="tl-agent-actions">';
+			foreach ( $actions as $action => $text ) {
+				$html .= $this->action_form( $action, (string) $row['id'], $text, 'end' === $action ? 'button button-link-delete' : 'button' );
+			}
+			$html .= '</div>';
+
+			$html .= '<details><summary>' . esc_html__( 'Call log', 'trustedlogin' ) . '</summary><table class="tl-agent-log"><thead><tr>';
+			foreach ( array( __( 'Time', 'trustedlogin' ), __( 'Event', 'trustedlogin' ), __( 'Action', 'trustedlogin' ), __( 'Actor', 'trustedlogin' ), __( 'Result', 'trustedlogin' ) ) as $heading ) {
+				$html .= '<th>' . esc_html( $heading ) . '</th>';
+			}
+			$html .= '</tr></thead><tbody>';
+			foreach ( $this->agent->ledger()->for_grant( (string) $row['id'], 50 ) as $event ) {
+				$html .= '<tr><td>' . esc_html( wp_date( $format . ':s', (int) $event['created_at'] ) ) . '</td><td>' . esc_html( $event['kind'] ) . '</td><td>' . esc_html( $event['operation'] ) . '</td><td>' . esc_html( trim( $event['actor_type'] . ' ' . $event['actor_id'] ) ) . '</td><td>' . esc_html( $event['result_status'] ) . '</td></tr>';
+			}
+			$html .= '</tbody></table>';
+			if ( (int) $row['denied_count'] > 0 ) {
+				/* translators: %d: count. */
+				$html .= '<p>' . esc_html( sprintf( __( '%d more refused requests were counted but not listed.', 'trustedlogin' ), (int) $row['denied_count'] ) ) . '</p>';
+			}
+			$html .= '</details></div>';
+		}
+
+		$html .= $this->revoke_all_html( $revoke_all_url, (bool) $human_rows, $open > 0 && $can_stop );
+
+		return $html . '</div>';
+	}
+
+	/**
+	 * The Revoke all control. Revoking all support logins also ends every
+	 * agent grant through {@see Screen::on_revoke()}; a user who cannot
+	 * revoke support logins gets a control that ends agent access only.
+	 *
+	 * @param string $revoke_all_url Revoke-all URL for support logins, or empty.
+	 * @param bool   $has_humans     Whether support logins exist.
+	 * @param bool   $has_agents     Whether open agent grants exist that the user may end.
+	 *
+	 * @return string
+	 */
+	private function revoke_all_html( string $revoke_all_url, bool $has_humans, bool $has_agents ): string {
+		if ( ! $has_humans && ! $has_agents ) {
+			return '';
+		}
+
+		if ( '' !== $revoke_all_url ) {
+			return '<div class="tl-agent-footer"><a class="button button-link-delete tl-agent-revoke-all" href="' . esc_url( $revoke_all_url ) . '">' . esc_html__( 'Revoke all access', 'trustedlogin' ) . '</a></div>';
+		}
+
+		if ( $has_agents ) {
+			return '<div class="tl-agent-footer">' . $this->action_form( 'end_all', '', __( 'End all agent access', 'trustedlogin' ), 'button button-link-delete tl-agent-revoke-all' ) . '</div>';
+		}
+
+		return '';
+	}
+
+	/**
+	 * A one-button form for a grant action.
+	 *
+	 * @param string $action   Action.
+	 * @param string $grant_id Grant id, or empty.
+	 * @param string $text     Button text.
+	 * @param string $classes  Button classes.
+	 *
+	 * @return string
+	 */
+	private function action_form( string $action, string $grant_id, string $text, string $classes ): string {
+		return '<form method="post" action="' . esc_url( $this->page_url() ) . '">'
+			. wp_nonce_field( 'tl_agent_' . $action . '_' . $grant_id, '_wpnonce', true, false )
+			. '<input type="hidden" name="tl_agent_ns" value="' . esc_attr( $this->agent->ns() ) . '" />'
+			. '<input type="hidden" name="tl_agent_action" value="' . esc_attr( $action ) . '" />'
+			. '<input type="hidden" name="grant_id" value="' . esc_attr( $grant_id ) . '" />'
+			. '<button type="submit" class="' . esc_attr( $classes ) . '" name="tl_agent_' . esc_attr( $action ) . '">' . esc_html( $text ) . '</button></form>';
+	}
+}
