@@ -369,10 +369,14 @@ final class Route {
 		// phpcs:disable WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Single-statement conditional writes on agent tables.
 		$wpdb->query( $wpdb->prepare( "UPDATE {$adm} SET slot = %d WHERE id = %s AND state = 'running'", $slot, $this->ctx['admission_id'] ) );
 
+		// The charge statement leaves the call_count it wrote in a session
+		// variable, so this call knows whether its own charge used the last call.
+		$wpdb->query( 'SET @tl_agent_call_count = NULL' );
+
 		$suppress = $wpdb->suppress_errors( true );
 		$charged  = $wpdb->query(
 			$wpdb->prepare(
-				"UPDATE {$grants} g JOIN {$adm} a ON a.grant_id = g.id SET g.call_count = g.call_count + 1, g.rate_slot = IF( FLOOR( g.rate_slot / 1000 ) = %d, g.rate_slot + 1, %d * 1000 + 1 ), a.charged = 1 WHERE a.id = %s AND a.charged = 0 AND a.state = 'running' AND g.status = 'active' AND g.epoch = a.epoch AND g.call_count < g.call_cap AND ( FLOOR( g.rate_slot / 1000 ) <> %d OR MOD( g.rate_slot, 1000 ) < %d )",
+				"UPDATE {$grants} g JOIN {$adm} a ON a.grant_id = g.id SET g.call_count = ( @tl_agent_call_count := g.call_count + 1 ), g.rate_slot = IF( FLOOR( g.rate_slot / 1000 ) = %d, g.rate_slot + 1, %d * 1000 + 1 ), a.charged = 1 WHERE a.id = %s AND a.charged = 0 AND a.state = 'running' AND g.status = 'active' AND g.epoch = a.epoch AND g.call_count < g.call_cap AND ( FLOOR( g.rate_slot / 1000 ) <> %d OR MOD( g.rate_slot, 1000 ) < %d )",
 				$minute,
 				$minute,
 				$this->ctx['admission_id'],
@@ -392,7 +396,6 @@ final class Route {
 				$code = 'paused';
 			} elseif ( (int) $after['call_count'] >= (int) $after['call_cap'] ) {
 				$code = 'cap_reached';
-				$this->agent->grants()->end( $grant['id'], 'call cap', 'call_count >= call_cap', array(), $this->ctx['request_id'] );
 			} elseif ( (int) $after['epoch'] !== (int) $grant['epoch'] ) {
 				$code = 'ended';
 			}
@@ -400,6 +403,9 @@ final class Route {
 			$this->abort_admission();
 			return $this->deny( $code );
 		}
+
+		$charged_count = $wpdb->get_var( 'SELECT @tl_agent_call_count' );
+		$used_last     = null !== $charged_count && (int) $charged_count >= (int) $grant['call_cap'];
 
 		// 10. Activity.
 		$wpdb->query( $wpdb->prepare( "UPDATE {$grants} SET last_activity_at = GREATEST( last_activity_at, %d ) WHERE id = %s AND epoch = %d AND status = 'active'", $now, $grant['id'], (int) $this->ctx['epoch'] ) );
@@ -443,6 +449,12 @@ final class Route {
 				)
 			)
 		);
+
+		// The call that used the last call ends the grant, after its own
+		// release, so no other call's refusal can withhold its result.
+		if ( $used_last ) {
+			$this->agent->grants()->end( $grant['id'], 'call cap', 'call_count >= call_cap', array(), $this->ctx['request_id'] );
+		}
 
 		// 15. Free the slot.
 		$this->free_slot();

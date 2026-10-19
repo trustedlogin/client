@@ -22,7 +22,7 @@ if ( ! defined( 'ABSPATH' ) ) {
  */
 final class Storage {
 
-	const SCHEMA_VERSION = '1';
+	const SCHEMA_VERSION = '2';
 
 	const RETENTION_DAYS = 90;
 
@@ -409,9 +409,11 @@ final class Storage {
 				$wpdb->prepare( "UPDATE {$slots} SET holder = %s, claimed_at = %d WHERE grant_id = %s AND slot = 1 AND holder = ''", $aid, $now, $gid )
 			);
 
-			$charge = "UPDATE {$grants} g JOIN {$adm} a ON a.grant_id = g.id SET g.call_count = g.call_count + 1, g.rate_slot = IF( FLOOR( g.rate_slot / 1000 ) = %d, g.rate_slot + 1, %d * 1000 + 1 ), a.charged = 1 WHERE a.id = %s AND a.charged = 0 AND a.state = 'running' AND g.status = 'active' AND g.epoch = a.epoch AND g.call_count < g.call_cap AND ( FLOOR( g.rate_slot / 1000 ) <> %d OR MOD( g.rate_slot, 1000 ) < %d )";
+			$charge = "UPDATE {$grants} g JOIN {$adm} a ON a.grant_id = g.id SET g.call_count = ( @tl_agent_call_count := g.call_count + 1 ), g.rate_slot = IF( FLOOR( g.rate_slot / 1000 ) = %d, g.rate_slot + 1, %d * 1000 + 1 ), a.charged = 1 WHERE a.id = %s AND a.charged = 0 AND a.state = 'running' AND g.status = 'active' AND g.epoch = a.epoch AND g.call_count < g.call_cap AND ( FLOOR( g.rate_slot / 1000 ) <> %d OR MOD( g.rate_slot, 1000 ) < %d )";
 
+			$wpdb->query( 'SET @tl_agent_call_count = NULL' );
 			$ok = $ok && 2 === $wpdb->query( $wpdb->prepare( $charge, $min, $min, $aid, $min, 60 ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Prepared here.
+			$ok = $ok && '1' === (string) $wpdb->get_var( 'SELECT @tl_agent_call_count' );
 			$ok = $ok && 0 === $wpdb->query( $wpdb->prepare( $charge, $min, $min, $aid, $min, 60 ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Prepared here.
 
 			$ok = $ok && 1 === $wpdb->query(

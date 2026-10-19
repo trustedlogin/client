@@ -337,8 +337,8 @@ final class Agent {
 		}
 		$this->maintained = true;
 
-		$this->grants->reconcile( 50 );
 		$this->storage->purge( 100 );
+		$this->grants->reconcile( 50 );
 	}
 
 	/**
@@ -352,8 +352,8 @@ final class Agent {
 			return;
 		}
 
-		$this->grants->reconcile( 50 );
 		$this->storage->purge( 100 );
+		$this->grants->reconcile( 50 );
 		$this->queue_end_notices();
 	}
 

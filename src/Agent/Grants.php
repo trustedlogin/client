@@ -359,7 +359,8 @@ final class Grants {
 	}
 
 	/**
-	 * Ends overdue grants and gives ended grants without an `end` event one.
+	 * Ends overdue grants and grants whose calls are used up with no call
+	 * still running, and gives ended grants without an `end` event one.
 	 *
 	 * @param int $limit Grants per pass.
 	 *
@@ -370,6 +371,7 @@ final class Grants {
 
 		$table  = $this->table();
 		$events = $this->storage->table( 'events' );
+		$adm    = $this->storage->table( 'admissions' );
 		$now    = time();
 
 		// phpcs:disable WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Agent tables.
@@ -377,6 +379,13 @@ final class Grants {
 
 		foreach ( $overdue as $id ) {
 			$this->end( $id, 'expired', 'expires_at <= %d', array( $now ) );
+		}
+
+		// A grant whose last call was charged by a worker that never finished.
+		$capped = $wpdb->get_col( $wpdb->prepare( "SELECT g.id FROM {$table} g WHERE g.status IN ('active','paused') AND g.call_count >= g.call_cap AND NOT EXISTS ( SELECT 1 FROM {$adm} a WHERE a.grant_id = g.id AND a.state = 'running' ) LIMIT %d", $limit ) );
+
+		foreach ( $capped as $id ) {
+			$this->end( $id, 'call cap', 'call_count >= call_cap' );
 		}
 
 		$missing = $wpdb->get_col( $wpdb->prepare( "SELECT g.id FROM {$table} g LEFT JOIN {$events} e ON e.grant_id = g.id AND e.dedupe_key = 'end' WHERE g.status = 'ended' AND e.id IS NULL LIMIT %d", $limit ) );
