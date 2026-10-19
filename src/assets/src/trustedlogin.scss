@@ -3,6 +3,8 @@
 @import "auth";
 @import "buttons";
 @import "global";
+@import "agent";
 
 @include trustedlogin-auth( $namespace );
 @include trustedlogin-button( $namespace );
+@include trustedlogin-agent( $namespace );

@@ -1,0 +1,166 @@
+/**
+ * Agent access parts of the Grant Support Access page: the request panel,
+ * the "Also allow the AI agent" option on the Grant form, and the shared
+ * access list.
+ */
+@mixin trustedlogin-agent( $namespace ) {
+	.tl-agent-#{$namespace} {
+		max-width: 880px;
+		margin: 16px auto;
+		text-align: left;
+		box-sizing: border-box;
+
+		*,
+		*::before,
+		*::after {
+			box-sizing: border-box;
+		}
+
+		.tl-agent-panel {
+			background: #fff;
+			border: 1px solid #c3c4c7;
+			border-left: 4px solid #2271b1;
+			padding: 12px 16px;
+			margin: 0 0 16px;
+
+			h2 {
+				margin-top: 4px;
+			}
+		}
+
+		.tl-agent-ops {
+			margin: 8px 0 12px;
+			padding: 0;
+			list-style: none;
+
+			li {
+				margin: 0 0 10px;
+			}
+		}
+
+		.tl-agent-warning {
+			color: #b32d2e;
+		}
+
+		.tl-agent-choosers label {
+			display: inline-block;
+			margin: 0 16px 8px 0;
+		}
+
+		.tl-agent-choosers select {
+			max-width: 100%;
+		}
+
+		.tl-agent-list {
+			background: #fff;
+			border: 1px solid #c3c4c7;
+			margin: 0 0 16px;
+
+			h2 {
+				margin: 0;
+				padding: 12px 16px;
+				border-bottom: 1px solid #dcdcde;
+				font-size: 14px;
+			}
+		}
+
+		.tl-agent-item {
+			padding: 12px 16px;
+			border-bottom: 1px solid #f0f0f1;
+			display: flex;
+			flex-wrap: wrap;
+			gap: 8px 16px;
+			align-items: flex-start;
+
+			&:last-child {
+				border-bottom: 0;
+			}
+		}
+
+		.tl-agent-main {
+			flex: 1 1 280px;
+			min-width: 0;
+		}
+
+		.tl-agent-actions {
+			flex: 0 1 auto;
+			display: flex;
+			flex-wrap: wrap;
+			gap: 6px;
+
+			form {
+				margin: 0;
+			}
+		}
+
+		.tl-agent-badge {
+			display: inline-block;
+			font-size: 11px;
+			line-height: 1.8;
+			padding: 0 8px;
+			border-radius: 10px;
+			background: #f0f0f1;
+			margin-right: 6px;
+			vertical-align: middle;
+		}
+
+		.tl-agent-badge--agent {
+			background: #e7f0f8;
+			color: #135e96;
+		}
+
+		.tl-agent-meta {
+			color: #646970;
+			margin-top: 4px;
+			overflow-wrap: anywhere;
+		}
+
+		details {
+			flex: 1 1 100%;
+			min-width: 0;
+		}
+
+		.tl-agent-log {
+			width: 100%;
+			border-collapse: collapse;
+			font-size: 12px;
+			display: block;
+			overflow-x: auto;
+
+			th,
+			td {
+				text-align: left;
+				padding: 4px 8px 4px 0;
+				border-bottom: 1px solid #f0f0f1;
+				white-space: nowrap;
+			}
+		}
+
+		.tl-agent-footer {
+			padding: 12px 16px;
+			border-top: 1px solid #dcdcde;
+			background: #f6f7f7;
+		}
+
+		&.tl-agent-option {
+			margin: 16px 0;
+			padding: 12px 16px;
+			border: 1px solid #c3c4c7;
+			border-radius: 4px;
+			background: #f6f7f7;
+
+			.tl-agent-option__toggle {
+				display: block;
+				font-size: 1.05em;
+			}
+
+			.tl-agent-option__details {
+				margin-top: 8px;
+			}
+
+			&:not(:has(.tl-agent-option__toggle input:checked)) .tl-agent-option__details {
+				display: none;
+			}
+		}
+	}
+}
