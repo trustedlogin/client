@@ -69,6 +69,26 @@ wp_cache_delete( 'sdk_agent_test_key_served', 'options' );
 $served_after = (int) $wpdb->get_var( "SELECT option_value FROM {$wpdb->options} WHERE option_name='sdk_agent_test_key_served'" );
 sdk_agent_check( 'key refresh during the run returns the test list', 200 === $code && $served_after === $served_before + 1 && time() - (int) $cache['generated_at'] < 30 && array( $kp['id'] ) === array_keys( $cache['keys'] ) && 'active' === sdk_agent_grant_row( $gk['id'] )['status'], wp_json_encode( array( $code, $served_before, $served_after, array_keys( (array) $cache['keys'] ) ) ) );
 
+// --- bot actor claim with vendor approval keys.
+$approver = 'Dana <script>alert(1)</script> ' . str_repeat( 'x', 120 );
+$approved = array(
+	'approved_by'    => $approver,
+	'approved_until' => time() + 3600,
+	'connector_user' => 12,
+	'id'             => 'bot-1',
+	'run'            => $g['run_ref'],
+	'type'           => 'bot',
+);
+list( $code, $json ) = sdk_agent_send( sdk_agent_sign( $g, $kp, 'tl-environment', array(), array( 'actor' => $approved ) ) );
+sdk_agent_check( 'signed call with approved_by and approved_until is accepted', 200 === $code && true === $json['ok'], "$code" );
+$rec = $wpdb->get_row( $wpdb->prepare( "SELECT actor_approved_by, canonical FROM {$agent->storage()->table('events')} WHERE grant_id=%s AND kind='intent' AND actor_approved_by <> '' ORDER BY created_at DESC LIMIT 1", $g['id'] ), ARRAY_A );
+sdk_agent_check( 'approver recorded, cut to 100 characters, claim kept in the signed string', is_array( $rec ) && mb_substr( $approver, 0, 100 ) === $rec['actor_approved_by'] && false !== strpos( $rec['canonical'], \TrustedLogin\Agent\Codec::b64url_encode( \TrustedLogin\Agent\Codec::canonical_json( $approved ) ) ), wp_json_encode( $rec ) );
+wp_set_current_user( 1 );
+$log_html = $agent->screen()->access_list_html( array(), '' );
+wp_set_current_user( 0 );
+sdk_agent_check( 'call log shows "Bot · approved by" with the name escaped', false !== strpos( $log_html, 'Bot · approved by Dana &lt;script&gt;alert(1)&lt;/script&gt;' ) && false === strpos( $log_html, '<script>alert(1)' ) );
+sdk_agent_check( 'calls without the approval keys still show the bot id', false !== strpos( $log_html, '<td>bot bot-1</td>' ) );
+
 // --- vendor operation.
 list( $code, $json ) = sdk_agent_send( sdk_agent_sign( $g, $kp, 'get-settings' ) );
 sdk_agent_check( 'vendor get-settings returns blogname and timezone_string only', 200 === $code && array( 'blogname', 'timezone_string' ) === array_keys( $json['result'] ), wp_json_encode( $json ) );
