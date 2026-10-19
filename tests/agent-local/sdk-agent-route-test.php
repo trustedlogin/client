@@ -157,10 +157,31 @@ $charged = sdk_agent_count( 'admissions', $g6['id'], 'charged=1' );
 $intents = sdk_agent_count( 'events', $g6['id'], "kind='intent'" );
 $codes   = array( $res[0][1]['code'] ?? 'ok', $res[1][1]['code'] ?? 'ok' );
 sort( $codes );
+$winner  = 200 === $res[0][0] ? $res[0] : $res[1];
 sdk_agent_check( 'one call left, two concurrent: exactly one charged and run', 1 === $charged && 1 === $intents && 3 === (int) sdk_agent_grant_row( $g6['id'] )['call_count'], "charged=$charged intents=$intents" );
-sdk_agent_check( 'one call left, two concurrent: the other refused as cap_reached', in_array( 'cap_reached', $codes, true ), wp_json_encode( $res ) );
-sdk_agent_check( 'cap reached ends the grant', 'ended' === sdk_agent_grant_row( $g6['id'] )['status'] && 'call cap' === sdk_agent_grant_row( $g6['id'] )['end_reason'] );
+sdk_agent_check( 'one call left, two concurrent: winner gets its result (200), loser cap_reached', array( 'cap_reached', 'ok' ) === $codes && 2 === $winner[1]['result']['slept'], wp_json_encode( $res ) );
+$row6 = sdk_agent_grant_row( $g6['id'] );
+sdk_agent_check( 'the call that used the last call ended the grant (call cap)', 'ended' === $row6['status'] && 'call cap' === $row6['end_reason'] );
+$k6 = sdk_agent_kinds( $g6['id'] );
+sdk_agent_check( 'released outcome recorded before the end event', array_search( 'outcome(released)', $k6, true ) !== false && in_array( 'end(call cap)', $k6, true ) && in_array( 'denied(cap_reached)', $k6, true ), implode( ',', $k6 ) );
 echo '      (codes: ' . implode( ', ', $codes ) . ")\n";
+
+// --- single call that uses the last call ends the grant itself.
+$g6b = sdk_agent_mint( $kp, $all_ops, array( 'call_cap' => 1 ) );
+list( $code ) = sdk_agent_send( sdk_agent_sign( $g6b, $kp, 'tl-environment' ) );
+sdk_agent_check( 'last call: 200, then grant ended with reason call cap', 200 === $code && 'call cap' === sdk_agent_grant_row( $g6b['id'] )['end_reason'], "$code" );
+
+// --- last-charge worker killed: admission left running.
+$g6c = sdk_agent_mint( $kp, $all_ops, array( 'call_cap' => 1 ) );
+sdk_agent_set( $g6c['id'], array( 'call_count' => 1 ) );
+$dead = Codec::random_id();
+$wpdb->insert( $agent->storage()->table( 'admissions' ), array( 'id' => $dead, 'grant_id' => $g6c['id'], 'nonce_key' => 'test:' . $dead, 'epoch' => 1, 'operation' => 'sdk-test-slow', 'admitted_at' => time() - 60, 'deadline_at' => time() - 45, 'slot' => 1, 'charged' => 1, 'state' => 'running' ) );
+$agent->grants()->reconcile();
+sdk_agent_check( 'used-up grant with a running admission inside its window is not ended', 'active' === sdk_agent_grant_row( $g6c['id'] )['status'] );
+$wpdb->update( $agent->storage()->table( 'admissions' ), array( 'admitted_at' => time() - 720, 'deadline_at' => time() - 705 ), array( 'id' => $dead ) );
+$agent->cron();
+$row6c = sdk_agent_grant_row( $g6c['id'] );
+sdk_agent_check( 'killed last-charge worker: cleanup aborts it and the reconciler ends the grant (call cap)', 'ended' === $row6c['status'] && 'call cap' === $row6c['end_reason'] && 1 === sdk_agent_count( 'admissions', $g6c['id'], "state='aborted'" ), wp_json_encode( array( $row6c['status'], $row6c['end_reason'] ) ) );
 
 // --- busy: both slots taken.
 $g7  = sdk_agent_mint( $kp, $all_ops );
