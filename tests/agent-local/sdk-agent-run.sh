@@ -26,6 +26,20 @@ case "$which" in
 	builtins) run sdk-agent-builtins-test.php ;;
 	grant) run sdk-agent-grant-test.php ;;
 	regression) bash "$HERE/sdk-agent-regression.sh" || status=1 ;;
+	browser)
+		SAAS="$E2E/customer/wp-content/mu-plugins/sdk-agent-test-saas.php"
+		cp "$HERE/sdk-agent-test-saas.php" "$SAAS"
+		trap 'rm -f "$MU" "$MU_KEYS" "$SAAS"' EXIT
+		echo "=== sdk-agent-browser.mjs"
+		setup="$( cd "$E2E" && docker compose run --rm -T cli-customer wp eval-file "$IN_CONTAINER/sdk-agent-browser-setup.php" 2>/dev/null | tail -1 )"
+		link="$(php -r '$d=json_decode($argv[1],true); echo $d["legacy_url"];' "$setup")"
+		rid="$(php -r '$d=json_decode($argv[1],true); echo $d["request_id"];' "$setup")"
+		[ -n "$link" ] || { echo "FAIL  browser setup: $setup"; exit 1; }
+		node "$HERE/sdk-agent-browser.mjs" "$link" "$E2E/artifacts/merged-screen" || status=1
+		echo "=== sdk-agent-browser-verify.php"
+		( cd "$E2E" && docker compose run --rm -T -e SDK_AGENT_REQUEST_ID="$rid" cli-customer wp eval-file "$IN_CONTAINER/sdk-agent-browser-verify.php" ) 2>&1 | grep -v ' Container '
+		[ "${PIPESTATUS[0]}" -eq 0 ] || status=1
+		;;
 	all)
 		run sdk-agent-builtins-test.php
 		run sdk-agent-grant-test.php
