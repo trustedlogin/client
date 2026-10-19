@@ -126,6 +126,9 @@ final class Config {
 		// dashboard instead — the SDK fetches it from SaaS at grant time and
 		// caches it in `wp_options` under {@see Config::WEBHOOK_URL_OPTION_KEY_TEMPLATE}.
 		// Removed in 2.0.
+		'agent'            => array(
+			'enabled' => false,
+		),
 		'webhook'          => array(
 			'url'           => null, // @deprecated 1.10.0 — register via SaaS dashboard.
 			'debug_data'    => false,

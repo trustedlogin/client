@@ -1,0 +1,446 @@
+<?php
+/**
+ * Operations registry.
+ *
+ * @package TrustedLogin\Client
+ */
+
+namespace TrustedLogin\Agent;
+
+use WP_Error;
+
+// Exit if accessed directly.
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+/**
+ * Holds the operations agents can call in one namespace. Vendors add
+ * operations through the registrar passed to
+ * `trustedlogin/{ns}/agent/register_operations`.
+ */
+final class Registry {
+
+	const MAX_DEADLINE = 15;
+
+	const CREDENTIAL_NAMES = array( 'password', 'secret', 'token', 'api_key', 'private_key' );
+
+	/**
+	 * Namespace.
+	 *
+	 * @var string
+	 */
+	private $ns;
+
+	/**
+	 * Operations by name.
+	 *
+	 * @var array
+	 */
+	private $operations = array();
+
+	/**
+	 * Registration errors by name.
+	 *
+	 * @var WP_Error[]
+	 */
+	private $errors = array();
+
+	/**
+	 * Whether the registration hook has fired.
+	 *
+	 * @var bool
+	 */
+	private $loaded = false;
+
+	/**
+	 * Built-in operations.
+	 *
+	 * @var Builtins
+	 */
+	private $builtins;
+
+	/**
+	 * Constructor.
+	 *
+	 * @param string   $ns       Namespace.
+	 * @param Builtins $builtins Built-in operations.
+	 */
+	public function __construct( string $ns, Builtins $builtins ) {
+		$this->ns       = $ns;
+		$this->builtins = $builtins;
+	}
+
+	/**
+	 * Fires the registration hook once per request.
+	 *
+	 * @return void
+	 */
+	public function load(): void {
+		if ( $this->loaded ) {
+			return;
+		}
+
+		$this->loaded = true;
+
+		$all_builtins = $this->builtins->definitions();
+
+		/**
+		 * Filters which built-in operations are offered. Only a subset of the
+		 * names passed in is used; other names are ignored.
+		 *
+		 * @param string[] $names Built-in operation names.
+		 */
+		$kept = apply_filters( 'trustedlogin/' . $this->ns . '/agent/builtin_operations', array_keys( $all_builtins ) );
+		$kept = is_array( $kept ) ? array_values( array_intersect( array_keys( $all_builtins ), $kept ) ) : array();
+
+		foreach ( $kept as $name ) {
+			$this->register( $name, $all_builtins[ $name ], true );
+		}
+
+		/**
+		 * Registers vendor operations for agents.
+		 *
+		 * @param Registrar $registrar Call `add( $name, $args )`.
+		 */
+		do_action( 'trustedlogin/' . $this->ns . '/agent/register_operations', new Registrar( $this ) );
+	}
+
+	/**
+	 * Adds an operation.
+	 *
+	 * @param string $name    Name.
+	 * @param array  $args    Arguments.
+	 * @param bool   $builtin Whether the SDK registers it.
+	 *
+	 * @return true|WP_Error
+	 */
+	public function register( string $name, array $args, bool $builtin = false ) {
+		$result = $this->validate( $name, $args, $builtin );
+
+		if ( is_wp_error( $result ) ) {
+			$this->errors[ $name ] = $result;
+			if ( function_exists( '_doing_it_wrong' ) && ! $builtin ) {
+				_doing_it_wrong( __METHOD__, esc_html( $name . ': ' . $result->get_error_message() ), '1.12.0' );
+			}
+			return $result;
+		}
+
+		$result['name']             = $name;
+		$result['builtin']          = $builtin;
+		$result['hash']             = self::hash( $name, $result['input_schema'], $result['output_schema'] );
+		$this->operations[ $name ] = $result;
+
+		return true;
+	}
+
+	/**
+	 * Validates registration arguments and fills defaults.
+	 *
+	 * @param string $name    Name.
+	 * @param array  $args    Arguments.
+	 * @param bool   $builtin Whether the SDK registers it.
+	 *
+	 * @return array|WP_Error
+	 */
+	private function validate( string $name, array $args, bool $builtin ) {
+		if ( ! preg_match( '/^[a-z0-9-]{1,64}$/', $name ) ) {
+			return new WP_Error( 'invalid_name', 'Operation names are 1 to 64 characters of a-z, 0-9 and -.' );
+		}
+
+		if ( ! $builtin && ( 'end' === $name || 0 === strpos( $name, 'tl-' ) ) ) {
+			return new WP_Error( 'reserved_name', 'This operation name is reserved.' );
+		}
+
+		if ( isset( $this->operations[ $name ] ) ) {
+			return new WP_Error( 'duplicate_name', 'An operation with this name is already registered.' );
+		}
+
+		$args = wp_parse_args(
+			$args,
+			array(
+				'label'            => '',
+				'description'      => '',
+				'input_schema'     => array(),
+				'output_schema'    => array(),
+				'permission'       => null,
+				'execute'          => null,
+				'deadline_seconds' => 10,
+				'max_output_bytes' => 65536,
+				'sensitive'        => false,
+				'warning'          => '',
+			)
+		);
+
+		if ( '' === (string) $args['label'] ) {
+			return new WP_Error( 'missing_label', 'Operations need a label.' );
+		}
+
+		if ( ! is_callable( $args['permission'] ) || ! is_callable( $args['execute'] ) ) {
+			return new WP_Error( 'missing_callable', 'Operations need permission and execute callables.' );
+		}
+
+		if ( ! is_array( $args['input_schema'] ) || ( array() !== $args['input_schema'] && 'object' !== ( $args['input_schema']['type'] ?? '' ) ) ) {
+			return new WP_Error( 'invalid_input_schema', 'The input schema must describe an object.' );
+		}
+
+		if ( ! is_array( $args['output_schema'] ) || 'object' !== ( $args['output_schema']['type'] ?? '' ) ) {
+			return new WP_Error( 'invalid_output_schema', 'The output schema must describe an object.' );
+		}
+
+		$schema_error = self::check_output_schema( $args['output_schema'], 'output' );
+
+		if ( $schema_error ) {
+			return new WP_Error( 'invalid_output_schema', $schema_error );
+		}
+
+		$deadline = (int) $args['deadline_seconds'];
+
+		if ( $deadline < 1 || $deadline > self::MAX_DEADLINE ) {
+			return new WP_Error( 'invalid_deadline', 'deadline_seconds must be between 1 and 15.' );
+		}
+
+		$args['deadline_seconds'] = $deadline;
+		$args['max_output_bytes'] = max( 1, min( 1048576, (int) $args['max_output_bytes'] ) );
+		$args['sensitive']        = (bool) $args['sensitive'];
+
+		return $args;
+	}
+
+	/**
+	 * Checks that every object closes its properties and that no property is
+	 * named like a credential unless marked as not secret with a reason.
+	 *
+	 * @param array  $schema Schema.
+	 * @param string $path   Path for messages.
+	 *
+	 * @return string Empty when valid.
+	 */
+	private static function check_output_schema( array $schema, string $path ): string {
+		$type = $schema['type'] ?? '';
+		$types = (array) $type;
+
+		if ( in_array( 'object', $types, true ) ) {
+			if ( ! array_key_exists( 'additionalProperties', $schema ) || false !== $schema['additionalProperties'] ) {
+				return sprintf( '%s must set additionalProperties to false.', $path );
+			}
+
+			foreach ( (array) ( $schema['properties'] ?? array() ) as $prop => $prop_schema ) {
+				if ( ! is_array( $prop_schema ) ) {
+					return sprintf( '%s.%s is not a schema.', $path, $prop );
+				}
+
+				$lower = strtolower( (string) $prop );
+				foreach ( self::CREDENTIAL_NAMES as $credential ) {
+					if ( false !== strpos( $lower, $credential ) ) {
+						$marked = ! empty( $prop_schema['x-tl-not-secret'] ) && is_string( $prop_schema['x-tl-not-secret-reason'] ?? null ) && '' !== trim( $prop_schema['x-tl-not-secret-reason'] );
+						if ( ! $marked ) {
+							return sprintf( '%s.%s is named like a credential. Mark it with x-tl-not-secret and x-tl-not-secret-reason if it holds no secret.', $path, $prop );
+						}
+					}
+				}
+
+				$error = self::check_output_schema( $prop_schema, $path . '.' . $prop );
+				if ( $error ) {
+					return $error;
+				}
+			}
+		}
+
+		if ( in_array( 'array', $types, true ) && isset( $schema['items'] ) && is_array( $schema['items'] ) ) {
+			return self::check_output_schema( $schema['items'], $path . '[]' );
+		}
+
+		return '';
+	}
+
+	/**
+	 * Hash of an operation's identity: SHA-256 of canonical JSON of name and schemas.
+	 *
+	 * @param string $name   Name.
+	 * @param array  $input  Input schema.
+	 * @param array  $output Output schema.
+	 *
+	 * @return string
+	 */
+	public static function hash( string $name, array $input, array $output ): string {
+		$doc               = new \stdClass();
+		$doc->input_schema  = Codec::schema_value( $input );
+		$doc->name          = $name;
+		$doc->output_schema = Codec::schema_value( $output );
+
+		return hash( 'sha256', Codec::canonical_json( $doc ) );
+	}
+
+	/**
+	 * A registered operation.
+	 *
+	 * @param string $name Name.
+	 *
+	 * @return array|null
+	 */
+	public function get( string $name ): ?array {
+		$this->load();
+
+		return $this->operations[ $name ] ?? null;
+	}
+
+	/**
+	 * All registered operations.
+	 *
+	 * @return array
+	 */
+	public function all(): array {
+		$this->load();
+
+		return $this->operations;
+	}
+
+	/**
+	 * Registration errors by name.
+	 *
+	 * @return WP_Error[]
+	 */
+	public function errors(): array {
+		$this->load();
+
+		return $this->errors;
+	}
+
+	/**
+	 * Validates input against an operation's schema and returns it with
+	 * defaults filled and undeclared fields removed.
+	 *
+	 * @param array $op    Operation.
+	 * @param mixed $input Decoded input (an array from a JSON object).
+	 *
+	 * @return array|WP_Error
+	 */
+	public static function prepare_input( array $op, $input ) {
+		if ( ! is_array( $input ) ) {
+			return new WP_Error( 'invalid_input', 'Input must be an object.' );
+		}
+
+		$schema = $op['input_schema'];
+
+		if ( array() === $schema ) {
+			return array();
+		}
+
+		foreach ( (array) ( $schema['properties'] ?? array() ) as $prop => $prop_schema ) {
+			if ( ! array_key_exists( $prop, $input ) && is_array( $prop_schema ) && array_key_exists( 'default', $prop_schema ) ) {
+				$input[ $prop ] = $prop_schema['default'];
+			}
+		}
+
+		$valid = rest_validate_value_from_schema( $input, $schema, 'input' );
+
+		if ( is_wp_error( $valid ) ) {
+			return new WP_Error( 'invalid_input', $valid->get_error_message() );
+		}
+
+		return self::prune( $input, $schema );
+	}
+
+	/**
+	 * Validates, prunes, encodes and size-checks an operation result.
+	 *
+	 * @param array $op     Operation.
+	 * @param mixed $result Result.
+	 *
+	 * @return array|WP_Error { value: array, json: string }
+	 */
+	public static function prepare_output( array $op, $result ) {
+		if ( is_wp_error( $result ) ) {
+			return $result;
+		}
+
+		if ( ! is_array( $result ) ) {
+			return new WP_Error( 'invalid_output', 'The operation did not return an object.' );
+		}
+
+		$valid = rest_validate_value_from_schema( $result, $op['output_schema'], 'output' );
+
+		if ( is_wp_error( $valid ) ) {
+			return new WP_Error( 'invalid_output', 'The operation output does not match its schema.' );
+		}
+
+		$value = self::prune( $result, $op['output_schema'] );
+		$json  = Codec::canonical_json( self::objectify( $value, $op['output_schema'] ) );
+
+		if ( strlen( $json ) > (int) $op['max_output_bytes'] ) {
+			return new WP_Error( 'output_too_large', 'The operation output is larger than its size cap.' );
+		}
+
+		return array(
+			'value' => self::objectify( $value, $op['output_schema'] ),
+			'json'  => $json,
+		);
+	}
+
+	/**
+	 * Keeps only declared properties at every level.
+	 *
+	 * @param mixed $value  Value.
+	 * @param array $schema Schema.
+	 *
+	 * @return mixed
+	 */
+	public static function prune( $value, array $schema ) {
+		$types = (array) ( $schema['type'] ?? array() );
+
+		if ( is_array( $value ) && in_array( 'object', $types, true ) && ! Codec::is_list( $value ) || ( is_array( $value ) && array() === $value && in_array( 'object', $types, true ) ) ) {
+			$out = array();
+			foreach ( (array) ( $schema['properties'] ?? array() ) as $prop => $prop_schema ) {
+				if ( array_key_exists( $prop, $value ) ) {
+					$out[ $prop ] = self::prune( $value[ $prop ], (array) $prop_schema );
+				}
+			}
+			return $out;
+		}
+
+		if ( is_array( $value ) && in_array( 'array', $types, true ) ) {
+			$items = isset( $schema['items'] ) && is_array( $schema['items'] ) ? $schema['items'] : array();
+			$out   = array();
+			foreach ( array_values( $value ) as $item ) {
+				$out[] = $items ? self::prune( $item, $items ) : $item;
+			}
+			return $out;
+		}
+
+		return $value;
+	}
+
+	/**
+	 * Turns arrays that the schema says are objects into stdClass, so an
+	 * empty object encodes as `{}`.
+	 *
+	 * @param mixed $value  Value.
+	 * @param array $schema Schema.
+	 *
+	 * @return mixed
+	 */
+	private static function objectify( $value, array $schema ) {
+		$types = (array) ( $schema['type'] ?? array() );
+
+		if ( is_array( $value ) && in_array( 'object', $types, true ) && ( ! Codec::is_list( $value ) || array() === $value ) ) {
+			$out = new \stdClass();
+			foreach ( $value as $prop => $item ) {
+				$out->{$prop} = self::objectify( $item, (array) ( $schema['properties'][ $prop ] ?? array() ) );
+			}
+			return $out;
+		}
+
+		if ( is_array( $value ) && in_array( 'array', $types, true ) ) {
+			$items = isset( $schema['items'] ) && is_array( $schema['items'] ) ? $schema['items'] : array();
+			return array_map(
+				function ( $item ) use ( $items ) {
+					return self::objectify( $item, $items );
+				},
+				$value
+			);
+		}
+
+		return $value;
+	}
+}

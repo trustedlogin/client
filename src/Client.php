@@ -118,6 +118,13 @@ final class Client {
 	 */
 	private $site_access;
 
+	/**
+	 * Agent access module, when the site can run it.
+	 *
+	 * @var \TrustedLogin\Agent\Agent|null $agent
+	 */
+	private $agent;
+
 
 	/**
 	 * TrustedLogin constructor.
@@ -173,6 +180,11 @@ final class Client {
 
 		$this->ajax = new Ajax( $this->config, $this->logging, $this );
 
+		// The agent module needs PHP 7.2; its files are not loaded below that.
+		if ( self::agent_supported() ) {
+			$this->agent = new Agent\Agent( $this->config, $this->logging, $this->remote );
+		}
+
 		if ( $init ) {
 			$this->init();
 		}
@@ -223,6 +235,37 @@ final class Client {
 		$this->remote->init();
 		$this->cron->init();
 		$this->ajax->init();
+
+		if ( $this->agent ) {
+			$this->agent->init();
+		}
+	}
+
+	/**
+	 * Whether this site can run agent access: PHP 7.2+, WordPress 5.7+ and Ed25519.
+	 *
+	 * @since 1.12.0
+	 *
+	 * @return bool
+	 */
+	public static function agent_supported() {
+		global $wp_version;
+
+		return defined( 'PHP_VERSION_ID' ) && PHP_VERSION_ID >= 70200
+			&& function_exists( 'sodium_crypto_sign_verify_detached' )
+			&& isset( $wp_version ) && version_compare( $wp_version, '5.7', '>=' );
+	}
+
+	/**
+	 * The agent access module. Its `uninstall()` drops the agent tables; call
+	 * it from the vendor plugin's `uninstall.php`.
+	 *
+	 * @since 1.12.0
+	 *
+	 * @return \TrustedLogin\Agent\Agent|null Null when the site cannot run agent access.
+	 */
+	public function agent() {
+		return $this->agent;
 	}
 
 	/**
