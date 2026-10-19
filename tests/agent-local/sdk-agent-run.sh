@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs the local agent checks against the tl-agent-e2e customer site.
-# Usage: tests/agent-local/sdk-agent-run.sh [route|builtins|grant|regression|all]
+# Usage: tests/agent-local/sdk-agent-run.sh [route|builtins|grant|regression|browser|all]
 set -u
 E2E="${TL_AGENT_E2E_DIR:-$HOME/Local/dev/tl-agent-e2e}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -21,30 +21,33 @@ run() {
 	[ "$rc" -eq 0 ] || status=1
 }
 
+browser() {
+	SAAS="$E2E/customer/wp-content/mu-plugins/sdk-agent-test-saas.php"
+	cp "$HERE/sdk-agent-test-saas.php" "$SAAS"
+	trap 'rm -f "$MU" "$MU_KEYS" "$SAAS"' EXIT
+	echo "=== sdk-agent-browser.mjs"
+	setup="$( cd "$E2E" && docker compose run --rm -T cli-customer wp eval-file "$IN_CONTAINER/sdk-agent-browser-setup.php" 2>/dev/null | tail -1 )"
+	link="$(php -r '$d=json_decode($argv[1],true); echo $d["legacy_url"];' "$setup")"
+	rid="$(php -r '$d=json_decode($argv[1],true); echo $d["request_id"];' "$setup")"
+	[ -n "$link" ] || { echo "FAIL  browser setup: $setup"; exit 1; }
+	node "$HERE/sdk-agent-browser.mjs" "$link" "$E2E/artifacts/merged-screen" || status=1
+	echo "=== sdk-agent-browser-verify.php"
+	( cd "$E2E" && docker compose run --rm -T -e SDK_AGENT_REQUEST_ID="$rid" cli-customer wp eval-file "$IN_CONTAINER/sdk-agent-browser-verify.php" ) 2>&1 | grep -v ' Container '
+	[ "${PIPESTATUS[0]}" -eq 0 ] || status=1
+}
+
 case "$which" in
 	route) run sdk-agent-route-test.php ;;
 	builtins) run sdk-agent-builtins-test.php ;;
 	grant) run sdk-agent-grant-test.php ;;
 	regression) bash "$HERE/sdk-agent-regression.sh" || status=1 ;;
-	browser)
-		SAAS="$E2E/customer/wp-content/mu-plugins/sdk-agent-test-saas.php"
-		cp "$HERE/sdk-agent-test-saas.php" "$SAAS"
-		trap 'rm -f "$MU" "$MU_KEYS" "$SAAS"' EXIT
-		echo "=== sdk-agent-browser.mjs"
-		setup="$( cd "$E2E" && docker compose run --rm -T cli-customer wp eval-file "$IN_CONTAINER/sdk-agent-browser-setup.php" 2>/dev/null | tail -1 )"
-		link="$(php -r '$d=json_decode($argv[1],true); echo $d["legacy_url"];' "$setup")"
-		rid="$(php -r '$d=json_decode($argv[1],true); echo $d["request_id"];' "$setup")"
-		[ -n "$link" ] || { echo "FAIL  browser setup: $setup"; exit 1; }
-		node "$HERE/sdk-agent-browser.mjs" "$link" "$E2E/artifacts/merged-screen" || status=1
-		echo "=== sdk-agent-browser-verify.php"
-		( cd "$E2E" && docker compose run --rm -T -e SDK_AGENT_REQUEST_ID="$rid" cli-customer wp eval-file "$IN_CONTAINER/sdk-agent-browser-verify.php" ) 2>&1 | grep -v ' Container '
-		[ "${PIPESTATUS[0]}" -eq 0 ] || status=1
-		;;
+	browser) browser ;;
 	all)
 		run sdk-agent-builtins-test.php
 		run sdk-agent-grant-test.php
 		run sdk-agent-route-test.php
 		bash "$HERE/sdk-agent-regression.sh" || status=1
+		browser
 		;;
 esac
 exit $status
