@@ -802,8 +802,11 @@ final class Form {
 
 		$ns = $this->config->ns();
 
+		// translators: %s is replaced with the name of the software developer (e.g. "Acme Widgets").
+		$access_summary = sprintf( esc_html__( 'This will allow %s to:', 'trustedlogin' ), '<strong>{{name}}</strong>' );
+
 		$output_template = '
-				<p><span class="dashicons dashicons-info-outline dashicons--small"></span> This will allow <strong>{{name}}</strong> to:</p>
+				<p><span class="dashicons dashicons-info-outline dashicons--small"></span> ' . $access_summary . '</p>
 				<div class="tl-{{ns}}-auth__roles">
 					<h2>
 						<span class="dashicons dashicons-admin-users dashicons--large"></span>{{roles_summary}}
@@ -1037,7 +1040,7 @@ final class Form {
 				'<a href="%1$s" title="%2$s" target="_blank" rel="noreferrer noopener"><img src="%3$s" alt="%4$s" /></a>',
 				esc_url( $this->config->get_setting( 'vendor/website' ) ),
 				// translators: %s is replaced with the name of the software developer (e.g. "Acme Widgets").
-				sprintf( 'Visit the %s website (opens in a new tab)', $this->config->get_setting( 'vendor/title' ) ),
+				sprintf( esc_attr__( 'Visit the %s website (opens in a new tab)', 'trustedlogin' ), esc_attr( $this->config->get_setting( 'vendor/title' ) ) ),
 				esc_attr( $this->config->get_setting( 'vendor/logo_url' ) ),
 				esc_attr( $this->config->get_setting( 'vendor/title' ) )
 			);
@@ -1070,7 +1073,7 @@ final class Form {
 		$footer_links = array(
 			esc_html__( 'Learn about TrustedLogin', 'trustedlogin' )                    => self::ABOUT_TL_URL,
 			// translators: %s is replaced with the name of the software developer (e.g. "Acme Widgets").
-			sprintf( 'Visit %s support', $this->config->get_setting( 'vendor/title' ) ) => $support_url,
+			sprintf( __( 'Visit %s support', 'trustedlogin' ), $this->config->get_setting( 'vendor/title' ) ) => $support_url,
 		);
 
 		/**
