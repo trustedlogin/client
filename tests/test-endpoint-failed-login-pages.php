@@ -1,6 +1,7 @@
 <?php
 /**
- * Where the agent goes after a support login fails.
+ * What the agent sees after a support login fails: the redirect back to the
+ * vendor's site, and the page shown when there is nowhere to send them.
  *
  * @package TrustedLogin\Client
  */
@@ -99,5 +100,31 @@ class EndpointFailedLoginPagesTest extends WP_UnitTestCase {
 		$this->call_private( 'redirect_to_trusted_url', array( self::VENDOR_URL . '?tl_attempt=lpat_x' ) );
 
 		$this->assertSame( 'FALLBACK', wp_validate_redirect( self::VENDOR_URL, 'FALLBACK' ) );
+	}
+
+	/**
+	 * The page shown when the agent can't be sent back states what happened in
+	 * its body. wp_die() shows its title argument only in the browser tab.
+	 */
+	public function test_standalone_failure_page_shows_its_heading_in_the_body() {
+		$handler = static function () {
+			return static function ( $message ) {
+				throw new \WPDieException( is_string( $message ) ? $message : '' );
+			};
+		};
+
+		add_filter( 'wp_die_handler', $handler, PHP_INT_MAX );
+
+		try {
+			$this->call_private( 'render_standalone_failure_page' );
+			$this->fail( 'render_standalone_failure_page() must end in wp_die()' );
+		} catch ( \WPDieException $e ) {
+			$body = $e->getMessage();
+		} finally {
+			remove_filter( 'wp_die_handler', $handler, PHP_INT_MAX );
+		}
+
+		$this->assertStringContainsString( '<h1>Support login could not complete</h1>', $body );
+		$this->assertStringContainsString( '<p>Return to your support tool to try again.</p>', $body );
 	}
 }

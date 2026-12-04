@@ -428,8 +428,9 @@ class Endpoint {
 		$heading = __( 'Support login could not complete', 'trustedlogin' );
 		$body    = __( 'Return to your support tool to try again.', 'trustedlogin' );
 
+		// wp_die() shows its title only in the browser tab, so the heading also goes in the body.
 		wp_die(
-			'<p>' . esc_html( $body ) . '</p>',
+			'<h1>' . esc_html( $heading ) . '</h1><p>' . esc_html( $body ) . '</p>',
 			esc_html( $heading ),
 			array(
 				// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- self:: constant; not output.
