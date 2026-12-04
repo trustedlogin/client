@@ -1476,7 +1476,8 @@ final class Form {
 			'debug'         => $this->logging->is_enabled(),
 			'selector'      => '.button-trustedlogin-' . $this->config->ns(),
 			'reference_id'  => Client::get_reference_id(),
-			'query_string'  => esc_url(
+			// The JS assigns this to location.href, so it must not be HTML-escaped: esc_url() turns `&` into `&#038;` and drops every argument after the first.
+			'query_string'  => esc_url_raw(
 				remove_query_arg(
 					array(
 						Endpoint::REVOKE_SUPPORT_QUERY_PARAM,

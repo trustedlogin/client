@@ -250,4 +250,35 @@ class FormNamespaceIsolationTest extends WP_UnitTestCase {
 			'namespace B payload must NOT leak namespace A identifiers'
 		);
 	}
+
+	/**
+	 * After a grant, the JS reloads `query_string` to show the access key. An
+	 * HTML-escaped `&#038;` turns every argument after the first into a URL
+	 * fragment, so the grant link reloads to the WordPress login form.
+	 */
+	public function test_reload_address_keeps_every_query_argument() {
+		$request_uri = '/wp-login.php?action=trustedlogin&ns=' . self::NS_A . '&ref=12345';
+
+		$original_uri           = $_SERVER['REQUEST_URI'] ?? null;
+		$_SERVER['REQUEST_URI'] = $request_uri;
+
+		$this->form_a->register_assets();
+		$this->form_a->generate_button( array( 'tag' => 'button' ), false );
+
+		$_SERVER['REQUEST_URI'] = $original_uri;
+
+		$before  = wp_scripts()->get_data( 'trustedlogin-' . self::NS_A, 'before' );
+		$payload = is_array( $before ) ? implode( "\n", array_filter( $before, 'is_string' ) ) : (string) $before;
+
+		$prefix = sprintf( 'window.trustedLogin[%s] = ', wp_json_encode( self::NS_A ) );
+		$start  = strpos( $payload, $prefix );
+
+		$this->assertNotFalse( $start, 'fixture: the namespace payload must be present' );
+
+		$json     = rtrim( substr( $payload, $start + strlen( $prefix ) ), "; \n" );
+		$settings = json_decode( $json, true );
+
+		$this->assertIsArray( $settings, 'the payload must be valid JSON' );
+		$this->assertSame( $request_uri, $settings['query_string'] );
+	}
 }
