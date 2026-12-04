@@ -377,7 +377,7 @@ class Endpoint {
 		if ( ! is_wp_error( $attempt ) && ! empty( $attempt['id'] ) && '' !== $referer ) {
 			// Happy path — attempt recorded AND referer trusted.
 			// add_query_arg URL-encodes values; do not double-encode.
-			wp_safe_redirect( add_query_arg( 'tl_attempt', $attempt['id'], $referer ) );
+			$this->redirect_to_trusted_url( add_query_arg( 'tl_attempt', $attempt['id'], $referer ) );
 
 			exit();
 		}
@@ -385,6 +385,35 @@ class Endpoint {
 		$this->render_standalone_failure_page();
 
 		exit();
+	}
+
+	/**
+	 * Redirects to the vendor's site, which wp_safe_redirect() alone refuses
+	 * (it falls back to admin_url() for any host but this site's).
+	 *
+	 * Pass only a URL from {@see resolve_safe_referer()}: its host comes from
+	 * the vendor's configured URLs, never from the request.
+	 *
+	 * @param string $url Trusted URL to send the agent back to.
+	 *
+	 * @return bool Whether the redirect was sent.
+	 */
+	private function redirect_to_trusted_url( $url ) {
+		$host = wp_parse_url( $url, PHP_URL_HOST );
+
+		$allow_host = function ( $hosts ) use ( $host ) {
+			$hosts[] = $host;
+
+			return $hosts;
+		};
+
+		add_filter( 'allowed_redirect_hosts', $allow_host );
+
+		$redirected = wp_safe_redirect( $url );
+
+		remove_filter( 'allowed_redirect_hosts', $allow_host );
+
+		return $redirected;
 	}
 
 	/**
