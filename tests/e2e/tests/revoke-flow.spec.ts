@@ -63,7 +63,7 @@ test.afterAll( () => {
 
 test( 'retry cron event drains the pending-SaaS-revoke queue when fired by wp-cron', async () => {
 	// Seed the queue, then pull the scheduled event into the past so
-	// `wp cron event run --due-now` fires it on the next invocation.
+	// `wp cron event run <hook>` fires it.
 	// This exercises the full cron path: option write →
 	// wp_schedule_single_event → Cron::init action wiring → handler
 	// runs → SaaS DELETE → queue cleared.
@@ -91,7 +91,9 @@ test( 'retry cron event drains the pending-SaaS-revoke queue when fired by wp-cr
 	expect( seedOut, 'queue should hold one entry and the cron event should be due' )
 		.toMatch( /queued=1 \| now_due=yes/ );
 
-	wpCommand( 'cron event run --due-now' );
+	// Only this hook: --due-now also runs every other due event (update checks, auto-updates), and one of those
+	// failing on a fresh install stops the run before this one.
+	const ran = wpCommand( `cron event run trustedlogin/${ NS }/site/retry_revoke` );
 
 	const after = wpCli(
 		'wp-cli-client',
@@ -99,6 +101,6 @@ test( 'retry cron event drains the pending-SaaS-revoke queue when fired by wp-cr
 		'check queue after cron fire',
 	);
 
-	expect( after, 'after the retry cron fired against a healthy SaaS, the queue must be empty' )
+	expect( after, `after the retry cron fired against a healthy SaaS, the queue must be empty (cron run: ${ ran })` )
 		.toMatch( /^(deleted|size=0)$/ );
 } );
