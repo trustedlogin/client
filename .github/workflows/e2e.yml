@@ -15,7 +15,8 @@ on:
 jobs:
   e2e:
     name: Playwright (Docker)
-    runs-on: ubuntu-latest
+    # Playwright 1.59 has no Chromium build for ubuntu-latest (26.04); move this when the lock file's Playwright supports it.
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     # Hoist to job level so both the cache-key SHA resolution and
     # bootstrap-vendor.sh see the same branch — otherwise the cache
