@@ -1,3 +1,11 @@
+## develop
+
+#### 🐛 Fixed
+
+- After a customer granted access from a support link, the page showed the WordPress login form instead of the access key.
+- When a support login failed, the support agent landed on the customer's login form instead of back on your site, so they never saw why it failed.
+- The page shown when a site refuses a support login showed its heading only in the browser tab.
+
 ## 1.11.0 (September 24, 2026)
 
 Support access now ends on time even if your plugin is inactive at expiry; a new `Client::uninstall()` removes TrustedLogin access and options when your plugin is deleted. This release restores fields sent to webhooks defined in the TrustedLogin dashboard, and adds additional safeguards to ensure each plugin's support users are separate on sites running more than one TrustedLogin integration.
