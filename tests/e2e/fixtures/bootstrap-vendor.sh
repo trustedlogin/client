@@ -138,25 +138,54 @@ fi
 # mounts into an empty <div> and relies on wpbuild/admin-page-trustedlogin-
 # settings.js produced by `yarn build:js`. Without the build, the settings
 # page renders a blank container. Also build the Tailwind CSS bundle.
-CONNECTOR_BUILD_MARKER="fixtures/trustedlogin-connector/wpbuild/admin-page-trustedlogin-settings.js"
-CONNECTOR_APP_MARKER="fixtures/trustedlogin-connector/build/index.html"
-if [[ ! -f "$CONNECTOR_BUILD_MARKER" || ! -f "$CONNECTOR_APP_MARKER" || "$REFRESH_PLUGINS" == "true" ]]; then
-    bold "  yarn install + build:js + build:css + build:app inside trustedlogin-connector (~2-3 min)"
-    # `build:js`  → wpbuild/ (React settings page)
-    # `build:css` → src/trustedlogin-dist.css (Tailwind bundle)
-    # `build:app` → build/index.html (ReturnScreen template + static assets)
-    #              Without build:app, the Access Key Login page aborts with
-    #              "A required template was not found" when redirectData
-    #              triggers the return-screen path.
+#
+# Connector branches that have packages/grant-access run the Gravity Forms
+# field on assets/grant-access/trustedlogin-grant.min.js, built by
+# `yarn build:grant-access`. Without that file the field does nothing.
+# Branches that still have `build:app` also need build/index.html.
+CONNECTOR_DIR="fixtures/trustedlogin-connector"
+CONNECTOR_BUILD_MARKER="$CONNECTOR_DIR/wpbuild/admin-page-trustedlogin-settings.js"
+CONNECTOR_GRANT_MARKER="$CONNECTOR_DIR/assets/grant-access/trustedlogin-grant.min.js"
+
+connector_has_script() {
+    node -e "process.exit( require( process.argv[1] ).scripts[ process.argv[2] ] ? 0 : 1 )" \
+        "$(pwd)/$CONNECTOR_DIR/package.json" "$1" 2>/dev/null \
+        || grep -q "\"$1\":" "$CONNECTOR_DIR/package.json"
+}
+
+CONNECTOR_NEEDS_BUILD=false
+[[ ! -f "$CONNECTOR_BUILD_MARKER" || "$REFRESH_PLUGINS" == "true" ]] && CONNECTOR_NEEDS_BUILD=true
+if connector_has_script build:grant-access && [[ ! -f "$CONNECTOR_GRANT_MARKER" ]]; then
+    CONNECTOR_NEEDS_BUILD=true
+fi
+if connector_has_script build:app && [[ ! -f "$CONNECTOR_DIR/build/index.html" ]]; then
+    CONNECTOR_NEEDS_BUILD=true
+fi
+
+if [[ "$CONNECTOR_NEEDS_BUILD" == "true" ]]; then
+    CONNECTOR_BUILD_CMD="yarn install --frozen-lockfile --silent && yarn build:js && yarn build:css"
+    # `build:app` → build/index.html (ReturnScreen template), on branches that have it.
+    if connector_has_script build:app; then
+        CONNECTOR_BUILD_CMD="$CONNECTOR_BUILD_CMD && yarn build:app"
+    fi
+    # `build:grant-access` → the library the Gravity Forms field runs on.
+    if connector_has_script build:grant-access; then
+        CONNECTOR_BUILD_CMD="$CONNECTOR_BUILD_CMD && yarn build:grant-access"
+    fi
+    bold "  Building trustedlogin-connector: $CONNECTOR_BUILD_CMD (~2-3 min)"
     docker run --rm \
-        -v "$(pwd)/fixtures/trustedlogin-connector:/app" -w /app \
+        -v "$(pwd)/$CONNECTOR_DIR:/app" -w /app \
         -e npm_config_cache=/tmp/npm-cache \
         -e CI=true \
         -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0='*' \
-        node:20 sh -c "yarn install --frozen-lockfile --silent && yarn build:js && yarn build:css && yarn build:app" \
+        node:20 sh -c "$CONNECTOR_BUILD_CMD" \
         || warn "  Connector build failed — settings page may render empty"
 else
-    bold "  Connector admin bundle + return-screen template already built"
+    bold "  Connector admin bundle already built"
+fi
+
+if connector_has_script build:grant-access && [[ ! -f "$CONNECTOR_GRANT_MARKER" ]]; then
+    fatal "Connector build did not produce $CONNECTOR_GRANT_MARKER; the Gravity Forms TrustedLogin field would not work."
 fi
 
 bold "Staging gravityforms"
