@@ -5,6 +5,8 @@
 - After a customer granted access from a support link, the page showed the WordPress login form instead of the access key.
 - When a support login failed, the support agent landed on the customer's login form instead of back on your site, so they never saw why it failed.
 - The page shown when a site refuses a support login showed its heading only in the browser tab.
+- On sites that hide the login page (for example with WPS Hide Login), the Grant Access popup showed "Page not found". Logged-in admins now go straight to the Grant Access screen on the site's own login page. Visitors who aren't logged in still get the "Page not found" page, so the hidden login address stays hidden.
+- On sites where WordPress is installed in its own folder, logging in from the Grant Access popup led to a broken address with the folder name twice (for example `/wp/wp/wp-login.php`).
 
 ## 1.11.0 (September 24, 2026)
 

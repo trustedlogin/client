@@ -39,6 +39,11 @@ final class Form {
 	const SECURED_BY_EXPLAINER_URL = 'https://www.trustedlogin.com/what-is-this/?utm_source=grant-screen&utm_medium=badge';
 
 	/**
+	 * Query parameter added when a request is sent on to the site's login page, so it is sent at most once.
+	 */
+	const LOGIN_REDIRECT_PARAM = 'tl_login_redirect';
+
+	/**
 	 * Config object.
 	 *
 	 * @var Config $config
@@ -143,7 +148,7 @@ final class Form {
 
 		// Once logged-in, take user back to auth request screen.
 		if ( ! is_user_logged_in() ) {
-			$_REQUEST['redirect_to'] = site_url( add_query_arg( array() ) );
+			$_REQUEST['redirect_to'] = self::append_query( wp_login_url(), $this->get_login_screen_query() );
 
 			return;
 		}
@@ -153,6 +158,170 @@ final class Form {
 		}
 
 		$this->print_request_screen();
+	}
+
+	/**
+	 * Builds the query string for the TrustedLogin login screen from the request's own parameters.
+	 *
+	 * Only the parameters the login screen reads are kept. Each value is encoded with rawurlencode().
+	 * Array values are skipped.
+	 *
+	 * @return string Query string without a leading "?". Empty when none of the parameters are set.
+	 */
+	private function get_login_screen_query() {
+		$params = array(
+			'action',
+			'ns',
+			'origin',
+			'revoking',
+			'revoked',
+			'reference_id',
+			'ref',
+			'tl-preflight-retry',
+			'_wpnonce',
+		);
+
+		$pairs = array();
+
+		foreach ( $params as $param ) {
+			// phpcs:disable WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Every value is encoded below and only used to build a URL on this site.
+			$is_string = isset( $_GET[ $param ] ) && is_string( $_GET[ $param ] );
+
+			if ( ! $is_string ) {
+				continue;
+			}
+
+			$pairs[] = rawurlencode( $param ) . '=' . rawurlencode( wp_unslash( $_GET[ $param ] ) );
+			// phpcs:enable WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+		}
+
+		return implode( '&', $pairs );
+	}
+
+	/**
+	 * Appends a query string to a URL that may already have one.
+	 *
+	 * @param string $url   URL.
+	 * @param string $query Query string without a leading "?".
+	 *
+	 * @return string
+	 */
+	private static function append_query( $url, $query ) {
+		if ( '' === $query ) {
+			return $url;
+		}
+
+		$separator = ( false === strpos( $url, '?' ) ) ? '?' : '&';
+
+		return $url . $separator . $query;
+	}
+
+	/**
+	 * Returns the URL that sends a logged-in admin from a blocked login URL to the site's login page.
+	 *
+	 * Plugins such as WPS Hide Login move the login page to a custom slug and serve a 404 for
+	 * wp-login.php. The vendor's Grant Access popup opens wp-login.php?action=trustedlogin, so on
+	 * those sites the TrustedLogin screen only shows after this redirect.
+	 *
+	 * The URL keeps the request's scheme and host and takes the path (and query, for sites without
+	 * pretty permalinks) from wp_login_url(). It carries {@see Form::LOGIN_REDIRECT_PARAM} so the
+	 * redirect happens at most once.
+	 *
+	 * @return string Redirect URL, or an empty string when the request should not be redirected.
+	 */
+	public function get_login_screen_redirect_url() {
+		global $pagenow;
+
+		// phpcs:disable WordPress.Security.NonceVerification.Recommended
+		$is_grant_request = isset( $_GET['action'], $_GET['ns'] )
+			&& 'trustedlogin' === $_GET['action']
+			&& $this->config->ns() === $_GET['ns'];
+
+		$already_redirected = isset( $_GET[ self::LOGIN_REDIRECT_PARAM ] );
+		// phpcs:enable WordPress.Security.NonceVerification.Recommended
+
+		if ( ! $is_grant_request || $already_redirected ) {
+			return '';
+		}
+
+		$is_login_page = ( 'wp-login.php' === $pagenow );
+
+		$request_method = isset( $_SERVER['REQUEST_METHOD'] ) ? strtoupper( sanitize_text_field( wp_unslash( $_SERVER['REQUEST_METHOD'] ) ) ) : 'GET';
+		$is_get_request = in_array( $request_method, array( 'GET', 'HEAD' ), true );
+
+		$is_background_request = wp_doing_ajax()
+			|| wp_doing_cron()
+			|| ( defined( 'REST_REQUEST' ) && REST_REQUEST )
+			|| ( defined( 'WP_CLI' ) && WP_CLI );
+
+		if ( $is_login_page || ! $is_get_request || $is_background_request || is_admin() ) {
+			return '';
+		}
+
+		$can_grant_access = is_user_logged_in() && current_user_can( 'create_users' );
+
+		if ( ! $can_grant_access ) {
+			return '';
+		}
+
+		$login_url   = wp_login_url();
+		$login_path  = (string) wp_parse_url( $login_url, PHP_URL_PATH );
+		$login_query = (string) wp_parse_url( $login_url, PHP_URL_QUERY );
+
+		if ( '' === $login_path ) {
+			$login_path = '/';
+		}
+
+		$default_login_path = (string) wp_parse_url( untrailingslashit( get_option( 'siteurl' ) ) . '/wp-login.php', PHP_URL_PATH );
+
+		$login_page_moved = ( $login_path !== $default_login_path ) || ( '' !== $login_query );
+
+		if ( ! $login_page_moved ) {
+			return '';
+		}
+
+		$host = isset( $_SERVER['HTTP_HOST'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_HOST'] ) ) : '';
+
+		$is_valid_host = ( '' !== $host ) && ( 1 === preg_match( '/^[a-z0-9.\-]+(:\d+)?$/i', $host ) );
+
+		if ( ! $is_valid_host ) {
+			return '';
+		}
+
+		$scheme = is_ssl() ? 'https' : 'http';
+
+		$target = self::append_query( $login_path, $login_query );
+		$target = self::append_query( $target, $this->get_login_screen_query() );
+		$target = self::append_query( $target, self::LOGIN_REDIRECT_PARAM . '=1' );
+
+		$url = $scheme . '://' . $host . $target;
+
+		$is_allowed_host = ( '' !== wp_validate_redirect( $url, '' ) );
+
+		if ( ! $is_allowed_host ) {
+			return '';
+		}
+
+		return $url;
+	}
+
+	/**
+	 * Redirects a logged-in admin from a blocked login URL to the site's login page, once.
+	 *
+	 * @see Form::get_login_screen_redirect_url()
+	 *
+	 * @return void
+	 */
+	public function maybe_redirect_to_login_screen() {
+		$url = $this->get_login_screen_redirect_url();
+
+		if ( '' === $url ) {
+			return;
+		}
+
+		nocache_headers();
+		wp_safe_redirect( $url, 302 );
+		exit;
 	}
 
 	/**
