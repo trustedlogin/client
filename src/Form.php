@@ -179,6 +179,7 @@ final class Form {
 			'ref',
 			'tl-preflight-retry',
 			'_wpnonce',
+			'debug',
 		);
 
 		$pairs = array();
@@ -217,19 +218,79 @@ final class Form {
 	}
 
 	/**
+	 * Returns the host and port of an http(s) URL, for comparing two URLs' sites.
+	 *
+	 * The host is lowercased and a leading "www." is removed. The port is empty when it is the scheme's default.
+	 * Only plain host names are accepted: URLs with user info, backslashes, spaces or other characters before the
+	 * path return null, so the result matches how browsers read the same URL.
+	 *
+	 * @param string $url URL.
+	 *
+	 * @return string|null "host:port", or null when the URL is not a plain http(s) URL.
+	 */
+	private static function get_url_site( $url ) {
+		$matches = array();
+
+		$is_plain_url = 1 === preg_match( '#^(https?)://([a-z0-9.\-]+)(?::(\d{1,5}))?(?:[/?\#]|\z)#i', $url, $matches );
+
+		if ( ! $is_plain_url ) {
+			return null;
+		}
+
+		$scheme = strtolower( $matches[1] );
+		$host   = strtolower( $matches[2] );
+
+		if ( 0 === strpos( $host, 'www.' ) ) {
+			$host = substr( $host, 4 );
+		}
+
+		$default_port = ( 'https' === $scheme ) ? '443' : '80';
+		$has_port     = isset( $matches[3] ) && '' !== $matches[3];
+		$port         = $has_port ? (string) (int) $matches[3] : '';
+
+		if ( $default_port === $port ) {
+			$port = '';
+		}
+
+		return $host . ':' . $port;
+	}
+
+	/**
+	 * Returns whether the request's origin parameter is on the vendor's website.
+	 *
+	 * Hosts are compared without case and without a leading "www.". The ports must match.
+	 *
+	 * @return bool
+	 */
+	private function is_vendor_origin() {
+		// phpcs:disable WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Only compared, never output.
+		$origin = ( isset( $_GET['origin'] ) && is_string( $_GET['origin'] ) ) ? wp_unslash( $_GET['origin'] ) : '';
+		// phpcs:enable WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+
+		$origin_site  = self::get_url_site( $origin );
+		$website_site = self::get_url_site( (string) $this->config->get_setting( 'vendor/website' ) );
+
+		return null !== $origin_site && $origin_site === $website_site;
+	}
+
+	/**
 	 * Returns the URL that sends a logged-in admin from a blocked login URL to the site's login page.
 	 *
-	 * Plugins such as WPS Hide Login move the login page to a custom slug and serve a 404 for
-	 * wp-login.php. The vendor's Grant Access popup opens wp-login.php?action=trustedlogin, so on
-	 * those sites the TrustedLogin screen only shows after this redirect.
+	 * Plugins such as WPS Hide Login and All In One WP Security move the login page to a custom slug and serve a
+	 * 404 for wp-login.php. The vendor's Grant Access popup opens wp-login.php?action=trustedlogin, so on those
+	 * sites the TrustedLogin screen only shows after this redirect.
 	 *
-	 * The URL keeps the request's scheme and host and takes the path (and query, for sites without
-	 * pretty permalinks) from wp_login_url(). It carries {@see Form::LOGIN_REDIRECT_PARAM} so the
-	 * redirect happens at most once.
+	 * The redirect only happens when the request's origin parameter is on the vendor's website
+	 * (the vendor/website setting). The URL keeps the request's host, takes the scheme from wp_login_url() and
+	 * the path (and query, for sites without pretty permalinks) from wp_login_url(). It carries
+	 * {@see Form::LOGIN_REDIRECT_PARAM} so the redirect happens at most once.
+	 *
+	 * @param bool $login_page_blocked Whether a plugin is about to block this request to wp-login.php. The request
+	 *                                 is then redirected even though $pagenow is wp-login.php.
 	 *
 	 * @return string Redirect URL, or an empty string when the request should not be redirected.
 	 */
-	public function get_login_screen_redirect_url() {
+	public function get_login_screen_redirect_url( $login_page_blocked = false ) {
 		global $pagenow;
 
 		// phpcs:disable WordPress.Security.NonceVerification.Recommended
@@ -244,7 +305,13 @@ final class Form {
 			return '';
 		}
 
-		$is_login_page = ( 'wp-login.php' === $pagenow );
+		$is_vendor_origin = $this->is_vendor_origin();
+
+		if ( ! $is_vendor_origin ) {
+			return '';
+		}
+
+		$is_login_page = ( 'wp-login.php' === $pagenow ) && ! $login_page_blocked;
 
 		$request_method = isset( $_SERVER['REQUEST_METHOD'] ) ? strtoupper( sanitize_text_field( wp_unslash( $_SERVER['REQUEST_METHOD'] ) ) ) : 'GET';
 		$is_get_request = in_array( $request_method, array( 'GET', 'HEAD' ), true );
@@ -264,9 +331,10 @@ final class Form {
 			return '';
 		}
 
-		$login_url   = wp_login_url();
-		$login_path  = (string) wp_parse_url( $login_url, PHP_URL_PATH );
-		$login_query = (string) wp_parse_url( $login_url, PHP_URL_QUERY );
+		$login_url    = wp_login_url();
+		$login_scheme = strtolower( (string) wp_parse_url( $login_url, PHP_URL_SCHEME ) );
+		$login_path   = (string) wp_parse_url( $login_url, PHP_URL_PATH );
+		$login_query  = (string) wp_parse_url( $login_url, PHP_URL_QUERY );
 
 		if ( '' === $login_path ) {
 			$login_path = '/';
@@ -288,13 +356,17 @@ final class Form {
 			return '';
 		}
 
-		$scheme = is_ssl() ? 'https' : 'http';
+		$has_login_scheme = in_array( $login_scheme, array( 'http', 'https' ), true );
+
+		if ( ! $has_login_scheme ) {
+			$login_scheme = is_ssl() ? 'https' : 'http';
+		}
 
 		$target = self::append_query( $login_path, $login_query );
 		$target = self::append_query( $target, $this->get_login_screen_query() );
 		$target = self::append_query( $target, self::LOGIN_REDIRECT_PARAM . '=1' );
 
-		$url = $scheme . '://' . $host . $target;
+		$url = $login_scheme . '://' . $host . $target;
 
 		$is_allowed_host = ( '' !== wp_validate_redirect( $url, '' ) );
 
@@ -302,7 +374,28 @@ final class Form {
 			return '';
 		}
 
-		return $url;
+		/**
+		 * Filter trustedlogin/{ns}/login_screen/redirect_url
+		 *
+		 * Changes or turns off the redirect from a blocked wp-login.php URL to the site's login page.
+		 *
+		 * Runs only for a logged-in user who can create users, on a site whose login page has moved, when the
+		 * Grant Access request comes from the vendor's website. The returned URL must be on an allowed redirect host
+		 * ({@see wp_validate_redirect()}); any other URL turns the redirect off.
+		 *
+		 * @since 1.12.0
+		 *
+		 * @param string $url Login page URL with the Grant Access parameters. Return an empty string to turn the redirect off.
+		 */
+		$filtered_url = apply_filters( 'trustedlogin/' . $this->config->ns() . '/login_screen/redirect_url', $url );
+
+		$is_filtered_url = is_string( $filtered_url ) && '' !== $filtered_url;
+
+		if ( ! $is_filtered_url ) {
+			return '';
+		}
+
+		return wp_validate_redirect( $filtered_url, '' );
 	}
 
 	/**
@@ -313,8 +406,30 @@ final class Form {
 	 * @return void
 	 */
 	public function maybe_redirect_to_login_screen() {
-		$url = $this->get_login_screen_redirect_url();
+		$this->redirect_to_login_screen( $this->get_login_screen_redirect_url() );
+	}
 
+	/**
+	 * Redirects a logged-in admin to the site's login page, once, when a plugin is about to block wp-login.php.
+	 *
+	 * Hooked to an action the blocking plugin fires before it serves its 404.
+	 *
+	 * @see Form::get_login_screen_redirect_url()
+	 *
+	 * @return void
+	 */
+	public function maybe_redirect_blocked_login_request() {
+		$this->redirect_to_login_screen( $this->get_login_screen_redirect_url( true ) );
+	}
+
+	/**
+	 * Sends an uncached 302 redirect and ends the request. Does nothing when the URL is empty.
+	 *
+	 * @param string $url Redirect URL.
+	 *
+	 * @return void
+	 */
+	private function redirect_to_login_screen( $url ) {
 		if ( '' === $url ) {
 			return;
 		}
