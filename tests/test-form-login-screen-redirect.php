@@ -288,8 +288,7 @@ class FormLoginScreenRedirectTest extends WP_UnitTestCase {
 		$this->grant_request();
 
 		$this->assertSame(
-			// add_query_arg() writes the bare slug as "hidden-login="; WPS Hide Login checks isset() && empty().
-			$this->origin . '/?hidden-login=&action=trustedlogin&ns=' . self::NS . self::ORIGIN_QUERY . '&tl_login_redirect=1',
+			$this->origin . '/?hidden-login&action=trustedlogin&ns=' . self::NS . self::ORIGIN_QUERY . '&tl_login_redirect=1',
 			$this->form->get_login_screen_redirect_url()
 		);
 	}
