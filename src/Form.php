@@ -305,12 +305,6 @@ final class Form {
 			return '';
 		}
 
-		$is_vendor_origin = $this->is_vendor_origin();
-
-		if ( ! $is_vendor_origin ) {
-			return '';
-		}
-
 		$is_login_page = ( 'wp-login.php' === $pagenow ) && ! $login_page_blocked;
 
 		$request_method = isset( $_SERVER['REQUEST_METHOD'] ) ? strtoupper( sanitize_text_field( wp_unslash( $_SERVER['REQUEST_METHOD'] ) ) ) : 'GET';
@@ -331,10 +325,17 @@ final class Form {
 			return '';
 		}
 
-		$login_url    = wp_login_url();
-		$login_scheme = strtolower( (string) wp_parse_url( $login_url, PHP_URL_SCHEME ) );
-		$login_path   = (string) wp_parse_url( $login_url, PHP_URL_PATH );
-		$login_query  = (string) wp_parse_url( $login_url, PHP_URL_QUERY );
+		$is_vendor_origin = $this->is_vendor_origin();
+
+		if ( ! $is_vendor_origin ) {
+			return '';
+		}
+
+		$login_parts  = wp_parse_url( wp_login_url() );
+		$login_parts  = is_array( $login_parts ) ? $login_parts : array();
+		$login_scheme = isset( $login_parts['scheme'] ) ? strtolower( $login_parts['scheme'] ) : '';
+		$login_path   = isset( $login_parts['path'] ) ? $login_parts['path'] : '';
+		$login_query  = isset( $login_parts['query'] ) ? $login_parts['query'] : '';
 
 		if ( '' === $login_path ) {
 			$login_path = '/';
@@ -350,7 +351,7 @@ final class Form {
 
 		$host = isset( $_SERVER['HTTP_HOST'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_HOST'] ) ) : '';
 
-		$is_valid_host = ( '' !== $host ) && ( 1 === preg_match( '/^[a-z0-9.\-]+(:\d+)?$/i', $host ) );
+		$is_valid_host = 1 === preg_match( '/^[a-z0-9.\-]+(:\d+)?$/i', $host );
 
 		if ( ! $is_valid_host ) {
 			return '';

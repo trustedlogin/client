@@ -76,13 +76,7 @@ class FormLoginScreenRedirectTest extends WP_UnitTestCase {
 		$_REQUEST = $this->saved_request;
 		$pagenow  = $this->saved_pagenow; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
 
-		remove_all_filters( 'login_url' );
-		remove_all_filters( 'allowed_redirect_hosts' );
-		remove_all_filters( 'wp_doing_ajax' );
-		remove_all_filters( 'wp_doing_cron' );
-		remove_all_filters( 'wp_redirect' );
-		remove_all_filters( 'trustedlogin/' . self::NS . '/login_screen/redirect_url' );
-
+		// WP_UnitTestCase restores every hook and $wp_actions after each test.
 		parent::tearDown();
 	}
 
@@ -115,8 +109,8 @@ class FormLoginScreenRedirectTest extends WP_UnitTestCase {
 				'namespace'   => self::NS,
 				'title'       => 'Login Redirect Vendor',
 				'email'       => 'support@loginredirect.example.test',
-				'website'     => 'https://loginredirect.example.test',
-				'support_url' => 'https://loginredirect.example.test/support/',
+				'website'     => self::VENDOR_ORIGIN,
+				'support_url' => self::VENDOR_ORIGIN . '/support/',
 			),
 		);
 	}
@@ -149,13 +143,47 @@ class FormLoginScreenRedirectTest extends WP_UnitTestCase {
 		);
 	}
 
+	/**
+	 * The redirect URL for a grant request from the vendor's website to the hidden login page.
+	 *
+	 * @param string $extra_query Query added after the origin, starting with "&".
+	 * @param string $base        Scheme, host and port. Defaults to home_url()'s.
+	 */
+	private function expected_url( $extra_query = '', $base = null ) {
+		$base = ( null === $base ) ? $this->origin : $base;
+
+		return $base . '/hidden-login/?action=trustedlogin&ns=' . self::NS . self::ORIGIN_QUERY . $extra_query . '&tl_login_redirect=1';
+	}
+
+	/**
+	 * Runs $fn and returns the redirect it sends, as "status location", or '' when there is none.
+	 */
+	private function capture_redirect( callable $fn ) {
+		add_filter(
+			'wp_redirect',
+			function ( $location, $status ) {
+				throw new \RuntimeException( $status . ' ' . $location );
+			},
+			10,
+			2
+		);
+
+		try {
+			$fn();
+		} catch ( \RuntimeException $e ) {
+			return $e->getMessage();
+		}
+
+		return '';
+	}
+
 	public function test_logged_in_admin_is_sent_to_the_hidden_login_page() {
 		$this->login_as_admin();
 		$this->hide_login_page();
 		$this->grant_request();
 
 		$this->assertSame(
-			$this->origin . '/hidden-login/?action=trustedlogin&ns=' . self::NS . self::ORIGIN_QUERY . '&tl_login_redirect=1',
+			$this->expected_url(),
 			$this->form->get_login_screen_redirect_url()
 		);
 	}
@@ -207,7 +235,7 @@ class FormLoginScreenRedirectTest extends WP_UnitTestCase {
 		$this->grant_request( array( 'ref' => array( 'a', 'b' ) ) );
 
 		$this->assertSame(
-			$this->origin . '/hidden-login/?action=trustedlogin&ns=' . self::NS . self::ORIGIN_QUERY . '&tl_login_redirect=1',
+			$this->expected_url(),
 			$this->form->get_login_screen_redirect_url()
 		);
 	}
@@ -234,7 +262,7 @@ class FormLoginScreenRedirectTest extends WP_UnitTestCase {
 		);
 
 		$this->assertSame(
-			'https://www.example.org:8443/hidden-login/?action=trustedlogin&ns=' . self::NS . self::ORIGIN_QUERY . '&tl_login_redirect=1',
+			$this->expected_url( '', 'https://www.example.org:8443' ),
 			$this->form->get_login_screen_redirect_url()
 		);
 	}
@@ -370,24 +398,10 @@ class FormLoginScreenRedirectTest extends WP_UnitTestCase {
 		$this->hide_login_page();
 		$this->grant_request();
 
-		add_filter(
-			'wp_redirect',
-			function ( $location, $status ) {
-				throw new \RuntimeException( $status . ' ' . $location );
-			},
-			10,
-			2
-		);
-
-		$redirect = '';
-		try {
-			$this->form->maybe_redirect_to_login_screen();
-		} catch ( \RuntimeException $e ) {
-			$redirect = $e->getMessage();
-		}
+		$redirect = $this->capture_redirect( array( $this->form, 'maybe_redirect_to_login_screen' ) );
 
 		$this->assertSame(
-			'302 ' . $this->origin . '/hidden-login/?action=trustedlogin&ns=' . self::NS . self::ORIGIN_QUERY . '&tl_login_redirect=1',
+			'302 ' . $this->expected_url(),
 			$redirect
 		);
 	}
@@ -420,24 +434,17 @@ class FormLoginScreenRedirectTest extends WP_UnitTestCase {
 		foreach ( $expected as $hook => $method ) {
 			$found = false;
 			if ( isset( $wp_filter[ $hook ] ) ) {
-				foreach ( $wp_filter[ $hook ]->callbacks as $priority => $callbacks ) {
+				foreach ( $wp_filter[ $hook ]->callbacks as $callbacks ) {
 					foreach ( $callbacks as $callback ) {
 						if ( is_array( $callback['function'] )
 							&& $callback['function'][0] instanceof Form
 							&& $method === $callback['function'][1] ) {
 							$found = true;
-							remove_action( $hook, $callback['function'], $priority );
 						}
 					}
 				}
 			}
 			$this->assertTrue( $found, $method . ' is hooked to ' . $hook );
-		}
-
-		foreach ( array_keys( $wp_filter ) as $hook ) {
-			if ( 0 === strpos( $hook, 'trustedlogin/' . self::NS . '/' ) ) {
-				remove_all_actions( $hook );
-			}
 		}
 	}
 
@@ -466,7 +473,7 @@ class FormLoginScreenRedirectTest extends WP_UnitTestCase {
 		$this->grant_request();
 
 		$this->assertSame(
-			$this->origin . '/hidden-login/?action=trustedlogin&ns=' . self::NS . self::ORIGIN_QUERY . '&tl_login_redirect=1',
+			$this->expected_url(),
 			$form->get_login_screen_redirect_url()
 		);
 	}
@@ -519,7 +526,7 @@ class FormLoginScreenRedirectTest extends WP_UnitTestCase {
 		$this->grant_request( array( 'debug' => '1' ) );
 
 		$this->assertSame(
-			$this->origin . '/hidden-login/?action=trustedlogin&ns=' . self::NS . self::ORIGIN_QUERY . '&debug=1&tl_login_redirect=1',
+			$this->expected_url( '&debug=1' ),
 			$this->form->get_login_screen_redirect_url()
 		);
 	}
@@ -536,7 +543,7 @@ class FormLoginScreenRedirectTest extends WP_UnitTestCase {
 		unset( $_SERVER['HTTPS'] );
 
 		$this->assertSame(
-			str_replace( 'http://', 'https://', $this->origin ) . '/hidden-login/?action=trustedlogin&ns=' . self::NS . self::ORIGIN_QUERY . '&tl_login_redirect=1',
+			$this->expected_url( '', str_replace( 'http://', 'https://', $this->origin ) ),
 			$this->form->get_login_screen_redirect_url()
 		);
 	}
@@ -553,7 +560,7 @@ class FormLoginScreenRedirectTest extends WP_UnitTestCase {
 		$_SERVER['HTTPS'] = 'on';
 
 		$this->assertSame(
-			str_replace( 'http://', 'https://', $this->origin ) . '/hidden-login/?action=trustedlogin&ns=' . self::NS . self::ORIGIN_QUERY . '&tl_login_redirect=1',
+			$this->expected_url( '', str_replace( 'http://', 'https://', $this->origin ) ),
 			$this->form->get_login_screen_redirect_url()
 		);
 	}
@@ -593,11 +600,11 @@ class FormLoginScreenRedirectTest extends WP_UnitTestCase {
 		);
 
 		$this->assertSame(
-			$this->origin . '/hidden-login/?action=trustedlogin&ns=' . self::NS . self::ORIGIN_QUERY . '&tl_login_redirect=1&custom=1',
+			$this->expected_url() . '&custom=1',
 			$this->form->get_login_screen_redirect_url()
 		);
 		$this->assertSame(
-			$this->origin . '/hidden-login/?action=trustedlogin&ns=' . self::NS . self::ORIGIN_QUERY . '&tl_login_redirect=1',
+			$this->expected_url(),
 			$received
 		);
 	}
@@ -631,27 +638,14 @@ class FormLoginScreenRedirectTest extends WP_UnitTestCase {
 		$this->grant_request();
 		$pagenow = 'wp-login.php'; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
 
-		add_filter(
-			'wp_redirect',
-			function ( $location, $status ) {
-				throw new \RuntimeException( $status . ' ' . $location );
-			},
-			10,
-			2
+		$redirect = $this->capture_redirect(
+			function () {
+				do_action( 'aios_before_set_404' );
+			}
 		);
 
-		$redirect = '';
-		try {
-			do_action( 'aios_before_set_404' );
-		} catch ( \RuntimeException $e ) {
-			$redirect = $e->getMessage();
-		}
-
-		remove_all_actions( 'aios_before_set_404' );
-		$this->remove_namespace_hooks();
-
 		$this->assertSame(
-			'302 ' . $this->origin . '/hidden-login/?action=trustedlogin&ns=' . self::NS . self::ORIGIN_QUERY . '&tl_login_redirect=1',
+			'302 ' . $this->expected_url(),
 			$redirect
 		);
 	}
@@ -670,16 +664,6 @@ class FormLoginScreenRedirectTest extends WP_UnitTestCase {
 		$this->assertSame( '', $this->form->get_login_screen_redirect_url( true ), 'foreign origin' );
 	}
 
-	private function remove_namespace_hooks() {
-		global $wp_filter;
-
-		foreach ( array_keys( $wp_filter ) as $hook ) {
-			if ( 0 === strpos( $hook, 'trustedlogin/' . self::NS . '/' ) ) {
-				remove_all_actions( $hook );
-			}
-		}
-	}
-
 	public function test_logged_out_redirect_to_keeps_wordpress_subfolder_once() {
 		global $wp_actions;
 
@@ -693,18 +677,9 @@ class FormLoginScreenRedirectTest extends WP_UnitTestCase {
 			)
 		);
 
-		$saved_login_init          = isset( $wp_actions['login_init'] ) ? $wp_actions['login_init'] : null;
 		$wp_actions['login_init'] = 1; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
 
-		try {
-			$this->form->maybe_print_request_screen();
-		} finally {
-			if ( null === $saved_login_init ) {
-				unset( $wp_actions['login_init'] );
-			} else {
-				$wp_actions['login_init'] = $saved_login_init; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
-			}
-		}
+		$this->form->maybe_print_request_screen();
 
 		$this->assertSame(
 			'http://example.org/wp/wp-login.php?action=trustedlogin&ns=' . self::NS . '&origin=https%3A%2F%2Fvendor.example.test',
