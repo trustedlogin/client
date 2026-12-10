@@ -8,21 +8,20 @@
  * wps-hide-login filters — so the failure-feedback redirect must end up
  * at the custom slug, and the feedback screen must render there.
  *
- * Caveat worth documenting:
- *   The GRANT popup (vendor-side) navigates the agent to the client's
- *   `/wp-login.php?action=trustedlogin&...` URL. Because the Connector
- *   plugin doesn't know about the client's hidden-login slug, that URL
- *   is constructed from the vendor side and 404s under wps-hide-login.
- *   To keep these tests focused on the Client SDK's own behavior, we
- *   grant access BEFORE activating wps-hide-login, then verify every
- *   Client-side flow still works once it's active.
+ * The vendor's Grant Access popup opens the client's
+ * `/wp-login.php?action=trustedlogin&...` URL. With wps-hide-login active,
+ * the SDK sends a logged-in admin from that URL to the hidden slug once,
+ * so the grant screen still shows. Logged-out visitors keep getting the
+ * 404. beforeAll grants once before activating wps-hide-login so the
+ * login tests below have a support user to work with; the popup tests
+ * at the end grant again with wps-hide-login active.
  */
 
 import { execSync } from 'child_process';
 import { test, expect, BrowserContext, Page } from '@playwright/test';
 import * as fs from 'fs';
 import * as path from 'path';
-import { wpCli, E2E_DIR, fillWpLogin } from './_helpers';
+import { wpCli, E2E_DIR, fillWpLogin, resetClientState } from './_helpers';
 
 type VendorState = {
     form_id:       string;
@@ -57,10 +56,10 @@ async function loginClientAdmin( ctx: BrowserContext, loginPath = 'wp-login.php'
     await p.close();
 }
 
-async function grantAndCaptureSecrets( ctx: BrowserContext ): Promise<{
+async function grantAndCaptureSecrets( ctx: BrowserContext, loginPath = 'wp-login.php' ): Promise<{
     endpoint: string; identifier: string;
 }> {
-    await loginClientAdmin( ctx );
+    await loginClientAdmin( ctx, loginPath );
     const vp = await ctx.newPage();
     await vp.goto( VENDOR_STATE.form_page_url, { waitUntil: 'domcontentloaded' } );
     await vp.locator( '.tl-grant-access' ).waitFor( { state: 'visible', timeout: 15_000 } );
@@ -118,17 +117,18 @@ async function grantAndCaptureSecrets( ctx: BrowserContext ): Promise<{
 
 test.describe.configure( { mode: 'serial' } );
 
-// Captured once in beforeAll — all tests in this spec reuse the same
-// endpoint/identifier so we don't depend on the popup flow while
-// wps-hide-login is active.
+// Captured once in beforeAll and reused by the login tests below.
 let sharedEndpoint = '';
 let sharedIdentifier = '';
 
 test.beforeAll( async ( { browser } ) => {
-    // 1. Grant access BEFORE activating wps-hide-login. The Connector's
-    //    popup navigates to the client's /wp-login.php which would 404
-    //    under wps-hide-login. Capturing now keeps the test focused on
-    //    what the Client SDK itself does, not the cross-plugin popup URL.
+    // Start from a clean client and fake SaaS so the grant below is the
+    // only one the vendor can pick up when this spec runs on its own.
+    resetClientState();
+
+    // 1. Grant access before activating wps-hide-login, so the login
+    //    tests below share one support user no matter how the popup
+    //    tests at the end of this file go.
     const ctx = await browser.newContext();
     const secrets = await grantAndCaptureSecrets( ctx );
     await ctx.close();
@@ -267,4 +267,117 @@ test( 'revoke with tl_return=login → redirect uses wps-hide-login slug, NOT wp
     expect( location, 'revoke marker for the popup postMessage handler' ).toContain( 'revoked=1' );
 
     await ctx.close();
+} );
+
+// ---------------------------------------------------------------------------
+// Grant Access popup URL (/wp-login.php?action=trustedlogin…) under
+// wps-hide-login. The SDK sends a logged-in admin from the blocked URL to
+// the hidden slug once, keeping the request's host and only the params the
+// grant screen reads.
+
+function grantPath( extra: Record<string, string> = {} ): string {
+    const params = new URLSearchParams( {
+        action: 'trustedlogin',
+        ns:     VENDOR_STATE.namespace,
+        origin: VENDOR_STATE.vendor_url,
+        ...extra,
+    } );
+    return `/wp-login.php?${ params.toString() }`;
+}
+
+test( 'logged-out visitor on the grant URL still gets a 404 and never sees the hidden slug', async ( { browser } ) => {
+    const ctx = await browser.newContext();
+    const resp = await ctx.request.get( VENDOR_STATE.client_url + grantPath(), { maxRedirects: 0 } );
+    expect( resp.status() ).toBe( 404 );
+    expect( resp.headers()[ 'location' ] ?? '' ).toBe( '' );
+    expect( await resp.text() ).not.toContain( HIDE_LOGIN_SLUG );
+    await ctx.close();
+} );
+
+test( 'logged-in admin on the grant URL is redirected once to the hidden slug', async ( { browser } ) => {
+    const ctx = await browser.newContext();
+    await loginClientAdmin( ctx, HIDE_LOGIN_SLUG );
+
+    const first = await ctx.request.get(
+        VENDOR_STATE.client_url + grantPath( { redirect_to: 'https://evil.example/', ref: 'abc 123' } ),
+        { maxRedirects: 0 },
+    );
+    expect( first.status() ).toBe( 302 );
+    expect( first.headers()[ 'cache-control' ] ?? '' ).toContain( 'no-store' );
+
+    const location = new URL( first.headers()[ 'location' ] ?? '' );
+    expect( location.origin, 'keeps the host the request came in on' ).toBe( new URL( VENDOR_STATE.client_url ).origin );
+    expect( location.pathname ).toBe( `/${ HIDE_LOGIN_SLUG }/` );
+    expect( location.searchParams.get( 'action' ) ).toBe( 'trustedlogin' );
+    expect( location.searchParams.get( 'ns' ) ).toBe( VENDOR_STATE.namespace );
+    expect( location.searchParams.get( 'origin' ) ).toBe( VENDOR_STATE.vendor_url );
+    expect( location.searchParams.get( 'ref' ) ).toBe( 'abc 123' );
+    expect( location.searchParams.has( 'redirect_to' ) ).toBe( false );
+
+    const second = await ctx.request.get( location.toString(), { maxRedirects: 0 } );
+    expect( second.status(), 'the hidden slug renders without another redirect' ).toBe( 200 );
+    expect( await second.text() ).toContain( 'button-trustedlogin-' + VENDOR_STATE.namespace );
+
+    const page = await ctx.newPage();
+    await page.goto( VENDOR_STATE.client_url + grantPath(), { waitUntil: 'domcontentloaded' } );
+    expect( page.url() ).toContain( `/${ HIDE_LOGIN_SLUG }/` );
+    await expect( page.locator( '.button-trustedlogin-' + VENDOR_STATE.namespace ).first() ).toBeVisible();
+    await ctx.close();
+} );
+
+test( 'vendor Grant Access popup reaches the grant screen and returns an access key', async ( { browser } ) => {
+    const ctx = await browser.newContext();
+    const secrets = await grantAndCaptureSecrets( ctx, HIDE_LOGIN_SLUG );
+    expect( secrets.endpoint.length ).toBeGreaterThan( 10 );
+    expect( secrets.identifier.length ).toBeGreaterThan( 10 );
+    await ctx.close();
+} );
+
+test( 'revoke return through the grant URL redirects once and renders on the hidden slug', async ( { browser } ) => {
+    const ctx = await browser.newContext();
+    await loginClientAdmin( ctx, HIDE_LOGIN_SLUG );
+
+    const first = await ctx.request.get(
+        VENDOR_STATE.client_url + grantPath( { revoked: '1' } ),
+        { maxRedirects: 0 },
+    );
+    expect( first.status() ).toBe( 302 );
+    const location = new URL( first.headers()[ 'location' ] ?? '' );
+    expect( location.pathname ).toBe( `/${ HIDE_LOGIN_SLUG }/` );
+    expect( location.searchParams.get( 'revoked' ) ).toBe( '1' );
+
+    const second = await ctx.request.get( location.toString(), { maxRedirects: 0 } );
+    expect( second.status() ).toBe( 200 );
+
+    // The SDK's own revoke handler already lands on the hidden slug; that page must not redirect again.
+    const adminPage = await ctx.newPage();
+    await adminPage.goto( `${ VENDOR_STATE.client_url }/wp-admin/admin.php?page=grant-${ VENDOR_STATE.namespace }-access`, { waitUntil: 'domcontentloaded' } );
+    const baseRevokeUrl = await adminPage.locator( '.tl-client-revoke-button' ).first().getAttribute( 'href' );
+    await adminPage.close();
+    expect( baseRevokeUrl, 'the popup grant above leaves a support user to revoke' ).toBeTruthy();
+
+    const revoke = await ctx.request.get( baseRevokeUrl + '&tl_return=login', { maxRedirects: 0 } );
+    expect( revoke.status() ).toBe( 302 );
+    const revokeLocation = revoke.headers()[ 'location' ] ?? '';
+    expect( revokeLocation ).toContain( `/${ HIDE_LOGIN_SLUG }/` );
+    expect( revokeLocation ).toContain( 'revoked=1' );
+
+    const landed = await ctx.request.get( revokeLocation, { maxRedirects: 0 } );
+    expect( landed.status(), 'no redirect loop after revoke' ).toBe( 200 );
+    await ctx.close();
+} );
+
+test( 'plain site: the grant URL renders on wp-login.php with no redirect', async ( { browser } ) => {
+    wpCommand( 'wp-cli-client', 'plugin deactivate wps-hide-login' );
+    try {
+        const ctx = await browser.newContext();
+        await loginClientAdmin( ctx );
+        const resp = await ctx.request.get( VENDOR_STATE.client_url + grantPath(), { maxRedirects: 0 } );
+        expect( resp.status() ).toBe( 200 );
+        expect( resp.headers()[ 'location' ] ?? '' ).toBe( '' );
+        expect( await resp.text() ).toContain( 'button-trustedlogin-' + VENDOR_STATE.namespace );
+        await ctx.close();
+    } finally {
+        wpCommand( 'wp-cli-client', 'plugin activate wps-hide-login' );
+    }
 } );
