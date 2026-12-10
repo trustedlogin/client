@@ -183,12 +183,8 @@ final class Admin {
 	 */
 	private function login_init() {
 
-		// Sites that move the login page serve a 404 for wp-login.php. WPS Hide Login and All In One WP Security
-		// fire these actions before they serve it. The WPS Hide Login hook still redirects when the Client is
-		// created after init priority 1 has run.
+		// Sites that move the login page serve a 404 for wp-login.php. Hooks for specific plugins are in Compatibility.
 		add_action( 'init', array( $this->form, 'maybe_redirect_to_login_screen' ), 1 );
-		add_action( 'wps_hide_login_before_redirect', array( $this->form, 'maybe_redirect_to_login_screen' ), 1, 0 );
-		add_action( 'aios_before_set_404', array( $this->form, 'maybe_redirect_blocked_login_request' ), 1, 0 );
 
 		add_action(
 			'login_form_trustedlogin',
