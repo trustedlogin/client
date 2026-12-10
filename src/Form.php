@@ -170,7 +170,7 @@ final class Form {
 
 		// Once logged-in, take user back to auth request screen.
 		if ( ! is_user_logged_in() ) {
-			$_REQUEST['redirect_to'] = self::append_query( wp_login_url(), $this->get_login_screen_query() );
+			$_REQUEST['redirect_to'] = add_query_arg( rawurlencode_deep( $this->get_grant_screen_args() ), wp_login_url() );
 
 			return;
 		}
@@ -183,101 +183,36 @@ final class Form {
 	}
 
 	/**
-	 * Builds the query string for the TrustedLogin login screen from the request's own parameters.
+	 * Returns the request's Grant Access screen parameters, as unencoded strings.
 	 *
-	 * Only {@see Form::$grant_screen_query_params} are kept. Each value is encoded with rawurlencode().
-	 * Array values are skipped.
+	 * Only {@see Form::$grant_screen_query_params} are kept. Array values are skipped.
 	 *
-	 * @return string Query string without a leading "?". Empty when none of the parameters are set.
+	 * @return array<string, string>
 	 */
-	private function get_login_screen_query() {
-		$pairs = array();
+	private function get_grant_screen_args() {
+		$args = array();
 
 		foreach ( self::$grant_screen_query_params as $param ) {
-			// phpcs:disable WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Every value is encoded below and only used to build a URL on this site.
-			$is_string = isset( $_GET[ $param ] ) && is_string( $_GET[ $param ] );
+			$value = Utils::get_request_param( $param, null );
 
-			if ( ! $is_string ) {
-				continue;
+			if ( is_string( $value ) ) {
+				$args[ $param ] = $value;
 			}
-
-			$pairs[] = rawurlencode( $param ) . '=' . rawurlencode( wp_unslash( $_GET[ $param ] ) );
-			// phpcs:enable WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
 		}
 
-		return implode( '&', $pairs );
-	}
-
-	/**
-	 * Appends a query string to a URL that may already have one.
-	 *
-	 * @param string $url   URL.
-	 * @param string $query Query string without a leading "?".
-	 *
-	 * @return string
-	 */
-	private static function append_query( $url, $query ) {
-		if ( '' === $query ) {
-			return $url;
-		}
-
-		$separator = ( false === strpos( $url, '?' ) ) ? '?' : '&';
-
-		return $url . $separator . $query;
-	}
-
-	/**
-	 * Returns the host and port of an http(s) URL, for comparing two URLs' sites.
-	 *
-	 * The host is lowercased and a leading "www." is removed. The port is empty when it is the scheme's default.
-	 * Only plain host names are accepted: URLs with user info, backslashes, spaces or other characters before the
-	 * path return null, so the result matches how browsers read the same URL.
-	 *
-	 * @param string $url URL.
-	 *
-	 * @return string|null "host:port", or null when the URL is not a plain http(s) URL.
-	 */
-	private static function get_url_site( $url ) {
-		$matches = array();
-
-		$is_plain_url = 1 === preg_match( '#^(https?)://([a-z0-9.\-]+)(?::(\d{1,5}))?(?:[/?\#]|\z)#i', $url, $matches );
-
-		if ( ! $is_plain_url ) {
-			return null;
-		}
-
-		$scheme = strtolower( $matches[1] );
-		$host   = strtolower( $matches[2] );
-
-		if ( 0 === strpos( $host, 'www.' ) ) {
-			$host = substr( $host, 4 );
-		}
-
-		$default_port = ( 'https' === $scheme ) ? '443' : '80';
-		$has_port     = isset( $matches[3] ) && '' !== $matches[3];
-		$port         = $has_port ? (string) (int) $matches[3] : '';
-
-		if ( $default_port === $port ) {
-			$port = '';
-		}
-
-		return $host . ':' . $port;
+		return $args;
 	}
 
 	/**
 	 * Returns whether the request's origin parameter is on the vendor's website.
 	 *
-	 * Hosts are compared without case and without a leading "www.". The ports must match.
+	 * @see Utils::get_url_site() for how the two URLs are compared.
 	 *
 	 * @return bool
 	 */
 	private function is_vendor_origin() {
-		// phpcs:disable WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Only compared, never output.
-		$origin = ( isset( $_GET['origin'] ) && is_string( $_GET['origin'] ) ) ? wp_unslash( $_GET['origin'] ) : '';
-		// phpcs:enable WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-
-		$origin_site  = self::get_url_site( $origin );
-		$website_site = self::get_url_site( (string) $this->config->get_setting( 'vendor/website' ) );
+		$origin_site  = Utils::get_url_site( Utils::get_request_param( 'origin', null ) );
+		$website_site = Utils::get_url_site( $this->config->get_setting( 'vendor/website' ) );
 
 		return null !== $origin_site && $origin_site === $website_site;
 	}
@@ -302,13 +237,10 @@ final class Form {
 	public function get_login_screen_redirect_url( $login_page_blocked = false ) {
 		global $pagenow;
 
-		// phpcs:disable WordPress.Security.NonceVerification.Recommended
-		$is_grant_request = isset( $_GET['action'], $_GET['ns'] )
-			&& 'trustedlogin' === $_GET['action']
-			&& $this->config->ns() === $_GET['ns'];
+		$is_grant_request = 'trustedlogin' === Utils::get_request_param( 'action', null )
+			&& $this->config->ns() === Utils::get_request_param( 'ns', null );
 
-		$already_redirected = isset( $_GET[ self::LOGIN_REDIRECT_PARAM ] );
-		// phpcs:enable WordPress.Security.NonceVerification.Recommended
+		$already_redirected = null !== Utils::get_request_param( self::LOGIN_REDIRECT_PARAM, null );
 
 		if ( ! $is_grant_request || $already_redirected ) {
 			return '';
@@ -360,7 +292,7 @@ final class Form {
 
 		$host = isset( $_SERVER['HTTP_HOST'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_HOST'] ) ) : '';
 
-		$is_valid_host = 1 === preg_match( '/^[a-z0-9.\-]+(:\d+)?$/i', $host );
+		$is_valid_host = null !== Utils::get_url_site( 'http://' . $host . '/' );
 
 		if ( ! $is_valid_host ) {
 			return '';
@@ -372,11 +304,13 @@ final class Form {
 			$login_scheme = is_ssl() ? 'https' : 'http';
 		}
 
-		$target = self::append_query( $login_path, $login_query );
-		$target = self::append_query( $target, $this->get_login_screen_query() );
-		$target = self::append_query( $target, self::LOGIN_REDIRECT_PARAM . '=1' );
+		$login_url = $login_scheme . '://' . $host . $login_path . ( '' === $login_query ? '' : '?' . $login_query );
 
-		$url = $login_scheme . '://' . $host . $target;
+		$args = $this->get_grant_screen_args();
+
+		$args[ self::LOGIN_REDIRECT_PARAM ] = '1';
+
+		$url = add_query_arg( rawurlencode_deep( $args ), $login_url );
 
 		$is_allowed_host = ( '' !== wp_validate_redirect( $url, '' ) );
 
