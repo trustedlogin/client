@@ -76,13 +76,15 @@ bold "Activating trustedlogin-client (the bind-mounted repo root)"
 wp_client plugin activate trustedlogin-client
 
 # Compat-test plugins are installed but left deactivated; the matching specs
-# (compat-wps-hide-login.spec.ts, compat-wordfence.spec.ts) activate them
-# per-test and clean up after so existing specs keep running on a vanilla WP.
+# (compat-wps-hide-login.spec.ts, compat-wordfence.spec.ts,
+# compat-all-in-one-wp-security.spec.ts) activate them per-test and clean up
+# after so existing specs keep running on a vanilla WP.
 bold "Ensuring compat-test plugins are installed (deactivated by default)"
-# WPS Hide Login is pinned: compat-wps-hide-login.spec.ts depends on how it
-# rewrites the request and on its `wps_hide_login_before_redirect` hook.
+# WPS Hide Login and All In One WP Security are pinned: their specs depend on
+# how each answers /wp-login.php and on the action each fires first
+# (`wps_hide_login_before_redirect`, `aios_before_set_404`).
 # An empty version means the latest release.
-for spec in wps-hide-login:1.9.20 wordfence:; do
+for spec in wps-hide-login:1.9.20 all-in-one-wp-security-and-firewall:5.5.1 wordfence:; do
     plugin="${spec%%:*}"
     version="${spec#*:}"
     installed_version="$(wp_client plugin get "$plugin" --field=version 2>/dev/null | tr -d '\r' || true)"

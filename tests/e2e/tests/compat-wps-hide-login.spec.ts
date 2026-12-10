@@ -11,8 +11,10 @@
  * The vendor's Grant Access popup opens the client's
  * `/wp-login.php?action=trustedlogin&...` URL. With wps-hide-login active,
  * the SDK sends a logged-in admin from that URL to the hidden slug once,
- * so the grant screen still shows. Logged-out visitors keep getting the
- * 404. beforeAll grants once before activating wps-hide-login so the
+ * so the grant screen still shows, but only when the request's `origin` is
+ * the vendor's website (client.php sets vendor/website to
+ * VENDOR_STATE.vendor_url). Logged-out visitors and other origins keep
+ * getting the 404. beforeAll grants once before activating wps-hide-login so the
  * login tests below have a support user to work with; the popup tests
  * at the end grant again with wps-hide-login active.
  */
@@ -273,7 +275,8 @@ test( 'revoke with tl_return=login → redirect uses wps-hide-login slug, NOT wp
 // Grant Access popup URL (/wp-login.php?action=trustedlogin…) under
 // wps-hide-login. The SDK sends a logged-in admin from the blocked URL to
 // the hidden slug once, keeping the request's host and only the params the
-// grant screen reads.
+// grant screen reads. The default origin is VENDOR_STATE.vendor_url, which
+// client.php also uses as vendor/website, so the SDK's origin check passes.
 
 function grantPath( extra: Record<string, string> = {} ): string {
     const params = new URLSearchParams( {
@@ -322,6 +325,25 @@ test( 'logged-in admin on the grant URL is redirected once to the hidden slug', 
     await page.goto( VENDOR_STATE.client_url + grantPath(), { waitUntil: 'domcontentloaded' } );
     expect( page.url() ).toContain( `/${ HIDE_LOGIN_SLUG }/` );
     await expect( page.locator( '.button-trustedlogin-' + VENDOR_STATE.namespace ).first() ).toBeVisible();
+    await ctx.close();
+} );
+
+test( 'logged-in admin opening the grant URL from another website keeps the 404', async ( { browser } ) => {
+    const ctx = await browser.newContext();
+    await loginClientAdmin( ctx, HIDE_LOGIN_SLUG );
+
+    for ( const origin of [ 'http://not-the-vendor.example.test', 'http://localhost.not-the-vendor.example.test:8001', 'http://localhost:8009' ] ) {
+        const resp = await ctx.request.get(
+            VENDOR_STATE.client_url + grantPath( { origin } ),
+            { maxRedirects: 0 },
+        );
+        expect( resp.status(), origin ).toBe( 404 );
+        expect( resp.headers()[ 'location' ] ?? '', origin ).toBe( '' );
+    }
+
+    const noOrigin = new URLSearchParams( { action: 'trustedlogin', ns: VENDOR_STATE.namespace } );
+    const resp     = await ctx.request.get( `${ VENDOR_STATE.client_url }/wp-login.php?${ noOrigin.toString() }`, { maxRedirects: 0 } );
+    expect( resp.status(), 'no origin' ).toBe( 404 );
     await ctx.close();
 } );
 
