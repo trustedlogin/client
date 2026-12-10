@@ -44,6 +44,28 @@ final class Form {
 	const LOGIN_REDIRECT_PARAM = 'tl_login_redirect';
 
 	/**
+	 * Query parameters the Grant Access screen reads. Only these are carried over when a request is sent on to
+	 * the site's login page, or back to the grant screen after logging in.
+	 *
+	 * A property, not a constant, because the SDK still supports PHP 5.3. Add a parameter here when the grant
+	 * screen starts reading a new one.
+	 *
+	 * @var string[]
+	 */
+	private static $grant_screen_query_params = array(
+		'action',
+		'ns',
+		'origin',
+		'revoking',
+		'revoked',
+		'reference_id',
+		'ref',
+		'tl-preflight-retry',
+		'_wpnonce',
+		'debug',
+	);
+
+	/**
 	 * Config object.
 	 *
 	 * @var Config $config
@@ -163,28 +185,15 @@ final class Form {
 	/**
 	 * Builds the query string for the TrustedLogin login screen from the request's own parameters.
 	 *
-	 * Only the parameters the login screen reads are kept. Each value is encoded with rawurlencode().
+	 * Only {@see Form::$grant_screen_query_params} are kept. Each value is encoded with rawurlencode().
 	 * Array values are skipped.
 	 *
 	 * @return string Query string without a leading "?". Empty when none of the parameters are set.
 	 */
 	private function get_login_screen_query() {
-		$params = array(
-			'action',
-			'ns',
-			'origin',
-			'revoking',
-			'revoked',
-			'reference_id',
-			'ref',
-			'tl-preflight-retry',
-			'_wpnonce',
-			'debug',
-		);
-
 		$pairs = array();
 
-		foreach ( $params as $param ) {
+		foreach ( self::$grant_screen_query_params as $param ) {
 			// phpcs:disable WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Every value is encoded below and only used to build a URL on this site.
 			$is_string = isset( $_GET[ $param ] ) && is_string( $_GET[ $param ] );
 
