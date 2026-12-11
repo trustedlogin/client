@@ -39,6 +39,33 @@ final class Form {
 	const SECURED_BY_EXPLAINER_URL = 'https://www.trustedlogin.com/what-is-this/?utm_source=grant-screen&utm_medium=badge';
 
 	/**
+	 * Query parameter added when a request is sent on to the site's login page, so it is sent at most once.
+	 */
+	const LOGIN_REDIRECT_PARAM = 'tl_login_redirect';
+
+	/**
+	 * Query parameters the Grant Access screen reads. Only these are carried over when a request is sent on to
+	 * the site's login page, or back to the grant screen after logging in.
+	 *
+	 * A property, not a constant, because the SDK still supports PHP 5.3. Add a parameter here when the grant
+	 * screen starts reading a new one.
+	 *
+	 * @var string[]
+	 */
+	private static $grant_screen_query_params = array(
+		'action',
+		'ns',
+		'origin',
+		'revoking',
+		'revoked',
+		'reference_id',
+		'ref',
+		'tl-preflight-retry',
+		'_wpnonce',
+		'debug',
+	);
+
+	/**
 	 * Config object.
 	 *
 	 * @var Config $config
@@ -143,7 +170,7 @@ final class Form {
 
 		// Once logged-in, take user back to auth request screen.
 		if ( ! is_user_logged_in() ) {
-			$_REQUEST['redirect_to'] = site_url( add_query_arg( array() ) );
+			$_REQUEST['redirect_to'] = add_query_arg( rawurlencode_deep( $this->get_grant_screen_args() ), wp_login_url() );
 
 			return;
 		}
@@ -153,6 +180,207 @@ final class Form {
 		}
 
 		$this->print_request_screen();
+	}
+
+	/**
+	 * Returns the request's Grant Access screen parameters, as unencoded strings.
+	 *
+	 * Only {@see Form::$grant_screen_query_params} are kept. Array values are skipped.
+	 *
+	 * @return array<string, string>
+	 */
+	private function get_grant_screen_args() {
+		$args = array();
+
+		foreach ( self::$grant_screen_query_params as $param ) {
+			$value = Utils::get_request_param( $param, null );
+
+			if ( is_string( $value ) ) {
+				$args[ $param ] = $value;
+			}
+		}
+
+		return $args;
+	}
+
+	/**
+	 * Returns whether the request's origin parameter is on the vendor's website.
+	 *
+	 * @see Utils::get_url_site() for how the two URLs are compared.
+	 *
+	 * @return bool
+	 */
+	private function is_vendor_origin() {
+		$origin_site  = Utils::get_url_site( Utils::get_request_param( 'origin', null ) );
+		$website_site = Utils::get_url_site( $this->config->get_setting( 'vendor/website' ) );
+
+		return null !== $origin_site && $origin_site === $website_site;
+	}
+
+	/**
+	 * Returns the URL that sends a logged-in admin from a blocked login URL to the site's login page.
+	 *
+	 * Plugins such as WPS Hide Login and All In One WP Security move the login page to a custom slug and serve a
+	 * 404 for wp-login.php. The vendor's Grant Access popup opens wp-login.php?action=trustedlogin, so on those
+	 * sites the TrustedLogin screen only shows after this redirect.
+	 *
+	 * The redirect only happens when the request's origin parameter is on the vendor's website
+	 * (the vendor/website setting). The URL keeps the request's host, takes the scheme from wp_login_url() and
+	 * the path (and query, for sites without pretty permalinks) from wp_login_url(). It carries
+	 * {@see Form::LOGIN_REDIRECT_PARAM} so the redirect happens at most once.
+	 *
+	 * @param bool $login_page_blocked Whether a plugin is about to block this request to wp-login.php. The request
+	 *                                 is then redirected even though $pagenow is wp-login.php.
+	 *
+	 * @return string Redirect URL, or an empty string when the request should not be redirected.
+	 */
+	public function get_login_screen_redirect_url( $login_page_blocked = false ) {
+		global $pagenow;
+
+		$is_grant_request = 'trustedlogin' === Utils::get_request_param( 'action', null )
+			&& $this->config->ns() === Utils::get_request_param( 'ns', null );
+
+		$already_redirected = null !== Utils::get_request_param( self::LOGIN_REDIRECT_PARAM, null );
+
+		if ( ! $is_grant_request || $already_redirected ) {
+			return '';
+		}
+
+		$is_login_page = ( 'wp-login.php' === $pagenow ) && ! $login_page_blocked;
+
+		$request_method = isset( $_SERVER['REQUEST_METHOD'] ) ? strtoupper( sanitize_text_field( wp_unslash( $_SERVER['REQUEST_METHOD'] ) ) ) : 'GET';
+		$is_get_request = in_array( $request_method, array( 'GET', 'HEAD' ), true );
+
+		$is_background_request = wp_doing_ajax()
+			|| wp_doing_cron()
+			|| ( defined( 'REST_REQUEST' ) && REST_REQUEST )
+			|| ( defined( 'WP_CLI' ) && WP_CLI );
+
+		if ( $is_login_page || ! $is_get_request || $is_background_request || is_admin() ) {
+			return '';
+		}
+
+		$can_grant_access = is_user_logged_in() && current_user_can( 'create_users' );
+
+		if ( ! $can_grant_access ) {
+			return '';
+		}
+
+		$is_vendor_origin = $this->is_vendor_origin();
+
+		if ( ! $is_vendor_origin ) {
+			return '';
+		}
+
+		$login_parts  = wp_parse_url( wp_login_url() );
+		$login_parts  = is_array( $login_parts ) ? $login_parts : array();
+		$login_scheme = isset( $login_parts['scheme'] ) ? strtolower( $login_parts['scheme'] ) : '';
+		$login_path   = isset( $login_parts['path'] ) ? $login_parts['path'] : '';
+		$login_query  = isset( $login_parts['query'] ) ? $login_parts['query'] : '';
+
+		if ( '' === $login_path ) {
+			$login_path = '/';
+		}
+
+		$default_login_path = (string) wp_parse_url( untrailingslashit( get_option( 'siteurl' ) ) . '/wp-login.php', PHP_URL_PATH );
+
+		$login_page_moved = ( $login_path !== $default_login_path ) || ( '' !== $login_query );
+
+		if ( ! $login_page_moved ) {
+			return '';
+		}
+
+		$host = isset( $_SERVER['HTTP_HOST'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_HOST'] ) ) : '';
+
+		$is_valid_host = null !== Utils::get_url_site( 'http://' . $host . '/' );
+
+		if ( ! $is_valid_host ) {
+			return '';
+		}
+
+		$has_login_scheme = in_array( $login_scheme, array( 'http', 'https' ), true );
+
+		if ( ! $has_login_scheme ) {
+			$login_scheme = is_ssl() ? 'https' : 'http';
+		}
+
+		$login_url = $login_scheme . '://' . $host . $login_path . ( '' === $login_query ? '' : '?' . $login_query );
+
+		$args = $this->get_grant_screen_args();
+
+		$args[ self::LOGIN_REDIRECT_PARAM ] = '1';
+
+		$url = add_query_arg( rawurlencode_deep( $args ), $login_url );
+
+		$is_allowed_host = ( '' !== wp_validate_redirect( $url, '' ) );
+
+		if ( ! $is_allowed_host ) {
+			return '';
+		}
+
+		/**
+		 * Filter trustedlogin/{ns}/login_screen/redirect_url
+		 *
+		 * Changes or turns off the redirect from a blocked wp-login.php URL to the site's login page.
+		 *
+		 * Runs only for a logged-in user who can create users, on a site whose login page has moved, when the
+		 * Grant Access request comes from the vendor's website. The returned URL must be on an allowed redirect host
+		 * ({@see wp_validate_redirect()}); any other URL turns the redirect off.
+		 *
+		 * @since 1.12.0
+		 *
+		 * @param string $url Login page URL with the Grant Access parameters. Return an empty string to turn the redirect off.
+		 */
+		$filtered_url = apply_filters( 'trustedlogin/' . $this->config->ns() . '/login_screen/redirect_url', $url );
+
+		$is_filtered_url = is_string( $filtered_url ) && '' !== $filtered_url;
+
+		if ( ! $is_filtered_url ) {
+			return '';
+		}
+
+		return wp_validate_redirect( $filtered_url, '' );
+	}
+
+	/**
+	 * Redirects a logged-in admin from a blocked login URL to the site's login page, once.
+	 *
+	 * @see Form::get_login_screen_redirect_url()
+	 *
+	 * @return void
+	 */
+	public function maybe_redirect_to_login_screen() {
+		$this->redirect_to_login_screen( $this->get_login_screen_redirect_url() );
+	}
+
+	/**
+	 * Redirects a logged-in admin to the site's login page, once, when a plugin is about to block wp-login.php.
+	 *
+	 * Hooked to an action the blocking plugin fires before it serves its 404.
+	 *
+	 * @see Form::get_login_screen_redirect_url()
+	 *
+	 * @return void
+	 */
+	public function maybe_redirect_blocked_login_request() {
+		$this->redirect_to_login_screen( $this->get_login_screen_redirect_url( true ) );
+	}
+
+	/**
+	 * Sends an uncached 302 redirect and ends the request. Does nothing when the URL is empty.
+	 *
+	 * @param string $url Redirect URL.
+	 *
+	 * @return void
+	 */
+	private function redirect_to_login_screen( $url ) {
+		if ( '' === $url ) {
+			return;
+		}
+
+		nocache_headers();
+		wp_safe_redirect( $url, 302 );
+		exit;
 	}
 
 	/**
