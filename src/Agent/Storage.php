@@ -22,7 +22,7 @@ if ( ! defined( 'ABSPATH' ) ) {
  */
 final class Storage {
 
-	const SCHEMA_VERSION = '4';
+	const SCHEMA_VERSION = '5';
 
 	const RETENTION_DAYS = 90;
 
@@ -115,7 +115,7 @@ final class Storage {
 		$status = get_option( $this->option( 'agent_status' ) );
 
 		if ( self::SCHEMA_VERSION !== get_option( $this->option( 'agent_schema' ) ) || ! is_array( $status ) ) {
-			return __( 'Agent tables have not been created yet. An administrator needs to open the agent access screen.', 'trustedlogin' );
+			return __( 'Agent access has not been set up on this site yet.', 'trustedlogin' );
 		}
 
 		if ( empty( $status['ok'] ) ) {
@@ -132,6 +132,41 @@ final class Storage {
 	 */
 	public function ready(): bool {
 		return '' === $this->unavailable_reason();
+	}
+
+	/**
+	 * Whether the agent tables were created on this site, at any schema
+	 * version. They are created at the first agent grant.
+	 *
+	 * @return bool
+	 */
+	public function installed(): bool {
+		return false !== get_option( $this->option( 'agent_schema' ), false );
+	}
+
+	/**
+	 * Whether agent access can be offered: the tables can be created at the
+	 * first grant, or exist and passed their checks.
+	 *
+	 * @return bool
+	 */
+	public function available(): bool {
+		return $this->names_fit() && ( ! $this->installed() || $this->ready() );
+	}
+
+	/**
+	 * The charge statement: counts the call, moves the rate window, marks the
+	 * admission charged and records its slot, in one statement. Arguments:
+	 * minute, minute, slot, admission id, minute, per-minute limit. Changes
+	 * two rows when the call is charged.
+	 *
+	 * @return string
+	 */
+	public function charge_sql(): string {
+		$grants = $this->table( 'grants' );
+		$adm    = $this->table( 'admissions' );
+
+		return "UPDATE {$grants} g JOIN {$adm} a ON a.grant_id = g.id SET g.call_count = g.call_count + 1, g.rate_slot = IF( FLOOR( g.rate_slot / 1000 ) = %d, g.rate_slot + 1, %d * 1000 + 1 ), a.charged = 1, a.slot = %d WHERE a.id = %s AND a.charged = 0 AND a.state = 'running' AND g.status = 'active' AND g.epoch = a.epoch AND g.call_count < g.call_cap AND ( FLOOR( g.rate_slot / 1000 ) <> %d OR MOD( g.rate_slot, 1000 ) < %d )";
 	}
 
 	/**
@@ -206,6 +241,7 @@ final class Storage {
   run_ref char(32) NULL DEFAULT NULL,
   ended_at bigint(20) unsigned NOT NULL DEFAULT 0,
   end_reported tinyint(1) unsigned NOT NULL DEFAULT 0,
+  end_emailed tinyint(1) unsigned NOT NULL DEFAULT 0,
   PRIMARY KEY  (id),
   UNIQUE KEY request_id (request_id),
   KEY support_id (support_id),
@@ -272,6 +308,11 @@ final class Storage {
 		);
 		foreach ( (array) $not_null as $column ) {
 			$wpdb->query( "ALTER TABLE {$grants} MODIFY {$column} char(32) NULL DEFAULT NULL" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.DirectDatabaseQuery.SchemaChange -- Column names from the fixed list above.
+		}
+
+		// Grants that ended before end emails existed get none.
+		if ( is_string( $current ) && version_compare( $current, '5', '<' ) ) {
+			$wpdb->query( "UPDATE {$grants} SET end_emailed = 1 WHERE status = 'ended'" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Agent table.
 		}
 
 		// The key-refresh gate row exists before any request can race on it.
@@ -423,12 +464,11 @@ final class Storage {
 				$wpdb->prepare( "UPDATE {$slots} SET holder = %s, claimed_at = %d WHERE grant_id = %s AND slot = 1 AND holder = ''", $aid, $now, $gid )
 			);
 
-			$charge = "UPDATE {$grants} g JOIN {$adm} a ON a.grant_id = g.id SET g.call_count = ( @tl_agent_call_count := g.call_count + 1 ), g.rate_slot = IF( FLOOR( g.rate_slot / 1000 ) = %d, g.rate_slot + 1, %d * 1000 + 1 ), a.charged = 1 WHERE a.id = %s AND a.charged = 0 AND a.state = 'running' AND g.status = 'active' AND g.epoch = a.epoch AND g.call_count < g.call_cap AND ( FLOOR( g.rate_slot / 1000 ) <> %d OR MOD( g.rate_slot, 1000 ) < %d )";
+			$charge = $this->charge_sql();
 
-			$wpdb->query( 'SET @tl_agent_call_count = NULL' );
-			$ok = $ok && 2 === $wpdb->query( $wpdb->prepare( $charge, $min, $min, $aid, $min, 60 ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Prepared here.
-			$ok = $ok && '1' === (string) $wpdb->get_var( 'SELECT @tl_agent_call_count' );
-			$ok = $ok && 0 === $wpdb->query( $wpdb->prepare( $charge, $min, $min, $aid, $min, 60 ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Prepared here.
+			$ok = $ok && 2 === $wpdb->query( $wpdb->prepare( $charge, $min, $min, 1, $aid, $min, 60 ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Prepared here.
+			$ok = $ok && 0 === $wpdb->query( $wpdb->prepare( $charge, $min, $min, 1, $aid, $min, 60 ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Prepared here.
+			$ok = $ok && '1' === (string) $wpdb->get_var( $wpdb->prepare( "SELECT call_count FROM {$grants} WHERE id = %s", $gid ) );
 
 			$ok = $ok && 1 === $wpdb->query(
 				$wpdb->prepare( "UPDATE {$grants} SET last_activity_at = GREATEST( last_activity_at, %d ) WHERE id = %s AND epoch = %d AND status = 'active'", $now + 1, $gid, 1 )

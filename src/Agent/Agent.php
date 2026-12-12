@@ -12,7 +12,6 @@ use TrustedLogin\Cron;
 use TrustedLogin\Encryption;
 use TrustedLogin\Logging;
 use TrustedLogin\Remote;
-use TrustedLogin\SiteAccess;
 use TrustedLogin\SupportUser;
 use WP_Error;
 
@@ -22,13 +21,18 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
- * Lets the vendor's agents call registered read operations on this site,
- * within a grant the customer gives on the agent access screen.
+ * Lets the vendor's agents call the operations registered on this site,
+ * within a grant the customer gives on the Grant Support Access page.
  *
  * Loaded only on PHP 7.2+, WordPress 5.7+ with Ed25519 available. Hooks are
  * added only when the vendor config sets `agent/enabled`.
  */
 final class Agent {
+
+	/**
+	 * Key of the sealed grant handle in the access-key envelope's metaData.
+	 */
+	const ENVELOPE_META_KEY = 'tl_agent';
 
 	/**
 	 * Config.
@@ -149,8 +153,7 @@ final class Agent {
 		add_action( 'rest_api_init', array( $this, 'rest_api_init' ) );
 		add_filter( 'map_meta_cap', array( $this, 'map_meta_cap' ), 10, 2 );
 		add_action( Cron::RECONCILE_HOOK, array( $this, 'cron' ), 2 );
-		add_action( 'trustedlogin/' . $this->ns() . '/access/created', array( $this, 'on_support_created' ) );
-		add_action( 'trustedlogin/' . $this->ns() . '/access/extended', array( $this, 'on_support_extended' ) );
+		add_filter( 'trustedlogin/' . $this->ns() . '/envelope/meta', array( $this, 'envelope_meta' ), 20 );
 		add_action( 'delete_user', array( $this, 'on_user_deleted' ) );
 		add_action( 'wpmu_delete_user', array( $this, 'on_user_deleted' ) );
 
@@ -289,7 +292,34 @@ final class Agent {
 	}
 
 	/**
-	 * Runs an operation inside the read-only guard.
+	 * Who the vendor lets use agent grants made on the Grant form: `staff`,
+	 * `bot` or `any`, from the `agent/actors` setting.
+	 *
+	 * @return string
+	 */
+	public function actor_policy(): string {
+		$actors = $this->config->get_setting( 'agent/actors', 'any' );
+
+		return in_array( $actors, array( 'staff', 'bot', 'any' ), true ) ? $actors : 'any';
+	}
+
+	/**
+	 * Creates the agent tables at the first grant, or migrates them.
+	 *
+	 * @return true|WP_Error
+	 */
+	public function setup_storage() {
+		$reason = $this->storage->install();
+
+		if ( '' !== $reason || ! $this->storage->ready() ) {
+			return new WP_Error( 'not_configured', '' !== $reason ? $reason : $this->storage->unavailable_reason() );
+		}
+
+		return true;
+	}
+
+	/**
+	 * Runs an operation inside the guard.
 	 *
 	 * @param array $op    Operation.
 	 * @param Grant $grant Grant.
@@ -357,54 +387,95 @@ final class Agent {
 	}
 
 	/**
-	 * Maintenance from cron and the grant screen: reconcile, purge, and queue
-	 * end notices.
+	 * Maintenance from cron and the grant screen: migrate the tables when
+	 * needed, reconcile, purge, and email the admin about ended grants.
 	 *
 	 * @return void
 	 */
 	public function cron(): void {
+		if ( $this->storage->installed() ) {
+			$this->storage->install();
+		}
+
 		if ( ! $this->storage->ready() ) {
 			return;
 		}
 
 		$this->storage->purge( 100 );
 		$this->grants->reconcile( 50 );
-		$this->queue_end_notices();
+		$this->send_end_emails();
 	}
 
 	/**
-	 * Queues end notices for grants not yet reported. No delivery service is
-	 * available for agent end notices, so they stay queued as unsent and
-	 * `end_reported` stays 0.
+	 * Emails the admin who granted access, once, when a grant ends. A grant
+	 * that was replaced or never reached the vendor gets no email. The
+	 * TrustedLogin service has no endpoint for agent end notices, so the
+	 * vendor learns of the end at its next call.
 	 *
-	 * @return array[] The queue.
+	 * @param int $limit Grants per pass.
+	 *
+	 * @return int Emails sent.
 	 */
-	public function queue_end_notices(): array {
-		$option = $this->storage->option( 'end_notices' );
-		$queue  = get_option( $option, array() );
-		$queue  = is_array( $queue ) ? $queue : array();
+	public function send_end_emails( int $limit = 10 ): int {
+		$sent   = 0;
+		$vendor = (string) $this->config->get_setting( 'vendor/title', '' );
+		$site   = wp_specialchars_decode( (string) get_option( 'blogname' ), ENT_QUOTES );
+		$format = get_option( 'date_format' ) . ' ' . get_option( 'time_format' );
 
-		foreach ( $this->grants->unreported( 50 ) as $row ) {
-			if ( isset( $queue[ $row['id'] ] ) ) {
+		foreach ( $this->grants->unemailed( $limit ) as $row ) {
+			if ( ! $this->grants->claim_email( (string) $row['id'] ) || in_array( $row['end_reason'], array( 'replaced', 'delivery failed' ), true ) ) {
 				continue;
 			}
-			$queue[ $row['id'] ] = array(
-				'grant_id'   => $row['id'],
-				'end_reason' => $row['end_reason'],
-				'call_count' => (int) $row['call_count'],
-				'ended_at'   => (int) $row['ended_at'],
-				'state'      => 'unsent',
-				'queued_at'  => time(),
+
+			$user = get_userdata( (int) $row['created_by'] );
+			$to   = ( $user && is_email( $user->user_email ) ) ? $user->user_email : (string) get_option( 'admin_email' );
+
+			/* translators: 1: site name, 2: vendor name. */
+			$subject = sprintf( __( '[%1$s] AI agent access for %2$s has ended', 'trustedlogin' ), $site, $vendor );
+
+			$lines = array(
+				/* translators: 1: vendor name, 2: site address, 3: date and time. */
+				sprintf( __( 'AI agent access for %1$s on %2$s ended on %3$s.', 'trustedlogin' ), $vendor, home_url(), wp_date( $format, (int) $row['ended_at'] ) ),
+				/* translators: %s: why access ended. */
+				sprintf( __( 'Reason: %s', 'trustedlogin' ), self::end_reason_text( (string) $row['end_reason'] ) ),
+				/* translators: %d: number of calls. */
+				sprintf( _n( '%d call was made.', '%d calls were made.', (int) $row['call_count'], 'trustedlogin' ), (int) $row['call_count'] ),
 			);
+
+			if ( '' !== (string) $row['reference'] ) {
+				/* translators: %s: support reference. */
+				$lines[] = sprintf( __( 'Support reference: %s', 'trustedlogin' ), $row['reference'] );
+			}
+
+			/* translators: %s: page address. */
+			$lines[] = sprintf( __( 'Every call is listed in the call log on the support access page: %s', 'trustedlogin' ), $this->screen->page_url() );
+
+			wp_mail( $to, $subject, implode( "\n\n", $lines ) );
+			++$sent;
 		}
 
-		if ( count( $queue ) > 500 ) {
-			$queue = array_slice( $queue, -500, null, true );
-		}
+		return $sent;
+	}
 
-		update_option( $option, $queue, false );
+	/**
+	 * Plain words for an end reason.
+	 *
+	 * @param string $reason End reason.
+	 *
+	 * @return string
+	 */
+	public static function end_reason_text( string $reason ): string {
+		$texts = array(
+			'customer'             => __( 'ended by an administrator of this site', 'trustedlogin' ),
+			'expired'              => __( 'the time allowed ran out', 'trustedlogin' ),
+			'call cap'             => __( 'all allowed calls were used', 'trustedlogin' ),
+			'admission limit'      => __( 'all allowed requests were used', 'trustedlogin' ),
+			'support access ended' => __( 'support access ended', 'trustedlogin' ),
+			'vendor end'           => __( 'the support team ended it', 'trustedlogin' ),
+			'vendor key revoked'   => __( 'the support team\'s signing key was revoked', 'trustedlogin' ),
+		);
 
-		return $queue;
+		return $texts[ $reason ] ?? $reason;
 	}
 
 	/**
@@ -457,17 +528,6 @@ final class Agent {
 	}
 
 	/**
-	 * The access key as the Grant Support Access page shows it.
-	 *
-	 * @return string Empty when it is not available.
-	 */
-	public function access_key(): string {
-		$key = ( new SiteAccess( $this->config, $this->logging ) )->get_access_key();
-
-		return is_string( $key ) ? $key : '';
-	}
-
-	/**
 	 * Validated operation list and their definitions for delivery.
 	 *
 	 * @param string[] $operations Requested names.
@@ -483,15 +543,8 @@ final class Agent {
 			if ( ! $op ) {
 				return new WP_Error( 'unknown_operation', __( 'This site no longer offers one of the requested actions.', 'trustedlogin' ) );
 			}
-			$map[ $name ] = $op['hash'];
-
-			$def               = new \stdClass();
-			$def->description  = (string) $op['description'];
-			$def->hash         = $op['hash'];
-			$def->input_schema = Codec::schema_value( $op['input_schema'] );
-			$def->label        = (string) $op['label'];
-			$def->sensitive    = (bool) $op['sensitive'];
-			$defs[ $name ]     = $def;
+			$map[ $name ]  = $op['hash'];
+			$defs[ $name ] = $this->operation_def( $op, $op['hash'] );
 		}
 
 		if ( ! $map ) {
@@ -499,6 +552,25 @@ final class Agent {
 		}
 
 		return array( $map, $defs );
+	}
+
+	/**
+	 * What the vendor is told about one operation.
+	 *
+	 * @param array  $op   Registered operation.
+	 * @param string $hash Hash the grant holds for it.
+	 *
+	 * @return \stdClass
+	 */
+	private function operation_def( array $op, string $hash ): \stdClass {
+		$def               = new \stdClass();
+		$def->description  = (string) $op['description'];
+		$def->hash         = $hash;
+		$def->input_schema = Codec::schema_value( $op['input_schema'] );
+		$def->label        = (string) $op['label'];
+		$def->sensitive    = (bool) $op['sensitive'];
+
+		return $def;
 	}
 
 	/**
@@ -527,8 +599,8 @@ final class Agent {
 
 	/**
 	 * Mints a grant from a verified request link. It lives with the active
-	 * support login when there is one, otherwise it lasts 24 hours. A grant
-	 * that cannot be delivered is ended.
+	 * support login when there is one, otherwise it lasts 24 hours, and never
+	 * more than 72 hours. A grant that cannot be delivered is ended.
 	 *
 	 * @param array    $link       Verified link payload.
 	 * @param string[] $operations Operations the customer ticked.
@@ -537,6 +609,12 @@ final class Agent {
 	 * @return array|WP_Error Grant row.
 	 */
 	public function grant( array $link, array $operations, int $inactivity ) {
+		$ready = $this->setup_storage();
+
+		if ( is_wp_error( $ready ) ) {
+			return $ready;
+		}
+
 		$ops = $this->operation_map( array_intersect( $link['operations'], $operations ) );
 
 		if ( is_wp_error( $ops ) ) {
@@ -565,7 +643,7 @@ final class Agent {
 			return $row;
 		}
 
-		$delivered = $this->deliver( $row, $ops[1], array() );
+		$delivered = $this->deliver( $row, $ops[1] );
 
 		if ( is_wp_error( $delivered ) ) {
 			$this->grants->end( $row['id'], 'delivery failed' );
@@ -576,8 +654,9 @@ final class Agent {
 	}
 
 	/**
-	 * Mints the agent grant chosen on the Grant form, alongside the support
-	 * login just created, and delivers it keyed by the access key's hash.
+	 * Mints the agent grant chosen on the Grant form for the active support
+	 * login. It ends with that login, and after 72 hours at most. Earlier
+	 * open grants of the same login end as replaced.
 	 *
 	 * @param string[] $operations Operations the customer ticked.
 	 * @param int      $inactivity Seconds.
@@ -591,11 +670,13 @@ final class Agent {
 			return new WP_Error( 'no_support_access', __( 'Support access is not active.', 'trustedlogin' ) );
 		}
 
-		$access_key = $this->access_key();
+		$ready = $this->setup_storage();
 
-		if ( '' === $access_key ) {
-			return new WP_Error( 'no_access_key', __( 'The site access key is not available.', 'trustedlogin' ) );
+		if ( is_wp_error( $ready ) ) {
+			return $ready;
 		}
+
+		$this->registry->load();
 
 		$ops = $this->operation_map( $operations );
 
@@ -615,7 +696,7 @@ final class Agent {
 				'run_ref'            => '',
 				'support_id'         => $support['id'],
 				'reference'          => '',
-				'actor_policy'       => 'any',
+				'actor_policy'       => $this->actor_policy(),
 				'operations'         => $ops[0],
 				'key_id'             => $key['id'],
 				'key_pub'            => $key['public_key'],
@@ -629,69 +710,150 @@ final class Agent {
 			return $row;
 		}
 
-		$delivered = $this->deliver( $row, $ops[1], array( 'access_key_hash' => hash( 'sha256', $access_key ) ) );
+		$sealed = $this->seal_handle( $row );
 
-		if ( is_wp_error( $delivered ) ) {
+		if ( is_wp_error( $sealed ) ) {
 			$this->grants->end( $row['id'], 'delivery failed' );
-			return $delivered;
+			$this->grants->claim_email( $row['id'] );
+			return $sealed;
 		}
+
+		$this->grants->replace_for_support( $support['id'], $row['id'] );
 
 		return $row;
 	}
 
 	/**
-	 * After support access is created from the Grant form, creates the agent
-	 * grant when the customer ticked the agent option.
+	 * Adds the sealed handle of the support login's open agent grant to the
+	 * access-key envelope, minting the grant first when the customer ticked
+	 * the agent option on the Grant form. The TrustedLogin service stores
+	 * and signs the envelope; only the vendor can open the handle.
 	 *
-	 * @return void
+	 * @param mixed $metadata Envelope metaData.
+	 *
+	 * @return mixed
 	 */
-	public function on_support_created(): void {
-		// phpcs:disable WordPress.Security.NonceVerification.Missing -- The nonce is checked here.
-		if ( ! wp_doing_ajax() || empty( $_POST['tl_agent'] ) || ! is_array( $_POST['tl_agent'] ) ) {
-			return;
+	public function envelope_meta( $metadata ) {
+		if ( ! is_array( $metadata ) ) {
+			return $metadata;
 		}
 
-		if ( ! check_ajax_referer( 'tl_nonce-' . get_current_user_id(), '_nonce', false ) || ! current_user_can( $this->grant_capability() ) ) {
-			return;
+		$support = $this->active_support();
+
+		if ( ! $support ) {
+			return $metadata;
+		}
+
+		$fields = $this->posted_grant_fields();
+
+		if ( null !== $fields ) {
+			$created = $this->grant_with_support( $fields['operations'], $fields['inactivity'] );
+
+			if ( is_wp_error( $created ) ) {
+				$this->logging->log( 'Agent access was not created: ' . $created->get_error_code(), __METHOD__, 'error' );
+				/* translators: %s: the reason. */
+				$this->screen->flash( 'error', sprintf( __( 'AI agent access was not added: %s', 'trustedlogin' ), $created->get_error_message() ) );
+			}
+		}
+
+		if ( ! $this->storage->ready() ) {
+			return $metadata;
+		}
+
+		$row = $this->grants->open_for_support( $support['id'] );
+
+		if ( ! $row ) {
+			return $metadata;
+		}
+
+		$this->registry->load();
+		$sealed = $this->seal_handle( $row );
+
+		if ( is_wp_error( $sealed ) ) {
+			$this->logging->log( 'Agent grant handle not added to the envelope: ' . $sealed->get_error_code(), __METHOD__, 'error' );
+			return $metadata;
+		}
+
+		$metadata[ self::ENVELOPE_META_KEY ] = $sealed;
+
+		return $metadata;
+	}
+
+	/**
+	 * The agent fields of the Grant form's AJAX request, when the customer
+	 * ticked the agent option and may grant agent access.
+	 *
+	 * @return array{operations: string[], inactivity: int}|null
+	 */
+	private function posted_grant_fields(): ?array {
+		// phpcs:disable WordPress.Security.NonceVerification.Missing -- The nonce is checked here.
+		if ( ! wp_doing_ajax() || empty( $_POST['tl_agent'] ) || ! is_array( $_POST['tl_agent'] ) ) {
+			return null;
+		}
+
+		$nonce_ok = (bool) check_ajax_referer( 'tl_nonce-' . get_current_user_id(), '_nonce', false );
+
+		if ( ! $nonce_ok || ! current_user_can( $this->grant_capability() ) ) {
+			return null;
 		}
 
 		$fields = wp_unslash( $_POST['tl_agent'] ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Each field is sanitized below.
 		// phpcs:enable
 
 		if ( empty( $fields['enabled'] ) ) {
-			return;
+			return null;
 		}
 
-		$this->storage->install();
-		$this->registry->load();
-
-		$operations = isset( $fields['operations'] ) ? array_map( 'sanitize_key', (array) $fields['operations'] ) : array();
 		$inactivity = isset( $fields['inactivity'] ) ? absint( $fields['inactivity'] ) : Grants::DEFAULT_INACTIVITY;
 
-		if ( ! in_array( $inactivity, Screen::INACTIVITY, true ) ) {
-			$inactivity = Grants::DEFAULT_INACTIVITY;
-		}
-
-		$result = $this->storage->ready() ? $this->grant_with_support( $operations, $inactivity ) : new WP_Error( 'not_configured', $this->storage->unavailable_reason() );
-
-		if ( is_wp_error( $result ) ) {
-			$this->logging->log( 'Agent access was not created: ' . $result->get_error_code(), __METHOD__, 'error' );
-			/* translators: %s: the reason. */
-			$this->screen->flash( 'error', sprintf( __( 'Support access was granted, but AI agent access was not: %s', 'trustedlogin' ), $result->get_error_message() ) );
-		}
+		return array(
+			'operations' => isset( $fields['operations'] ) ? array_map( 'sanitize_key', (array) $fields['operations'] ) : array(),
+			'inactivity' => in_array( $inactivity, Screen::INACTIVITY, true ) ? $inactivity : Grants::DEFAULT_INACTIVITY,
+		);
 	}
 
 	/**
-	 * Extending support access moves the agent grant to the same expiry.
+	 * The grant handle for the envelope, sealed to the vendor's encryption
+	 * key: what the vendor needs to call this grant, bound to this site.
+	 * Operations no longer registered are left out.
 	 *
-	 * @return void
+	 * @param array $row Grant row.
+	 *
+	 * @return string|WP_Error Base64url sealed box.
 	 */
-	public function on_support_extended(): void {
-		$support = $this->active_support();
+	private function seal_handle( array $row ) {
+		$stored = json_decode( (string) $row['operations'], true );
+		$defs   = array();
 
-		if ( $support && $this->storage->ready() ) {
-			$this->grants->follow_support( $support['id'], $support['expires_at'] );
+		foreach ( is_array( $stored ) ? $stored : array() as $name => $hash ) {
+			$op = $this->registry->get( (string) $name );
+			if ( ! $op ) {
+				continue;
+			}
+			$defs[ $name ] = $this->operation_def( $op, (string) $hash );
 		}
+
+		if ( ! $defs ) {
+			return new WP_Error( 'no_operations', __( 'This site no longer offers any of the allowed actions.', 'trustedlogin' ) );
+		}
+
+		$sealed = $this->seal(
+			array(
+				'actor_policy'       => (string) $row['actor_policy'],
+				'audience'           => (string) $row['audience'],
+				'blog_id'            => (int) $row['blog_id'],
+				'expires_at'         => (int) $row['expires_at'],
+				'grant_id'           => (string) $row['id'],
+				'inactivity_seconds' => (int) $row['inactivity_seconds'],
+				'key_id'             => (string) $row['key_id'],
+				'ns'                 => $this->ns(),
+				'operations'         => (object) $defs,
+				'site_url'           => Codec::normalize_audience( get_site_url() ),
+				'v'                  => 1,
+			)
+		);
+
+		return is_wp_error( $sealed ) ? $sealed : Codec::b64url_encode( $sealed );
 	}
 
 	/**
@@ -715,16 +877,16 @@ final class Agent {
 	}
 
 	/**
-	 * Seals the grant payload to the vendor's encryption key and delivers it.
+	 * Seals a request-link grant to the vendor's encryption key and delivers
+	 * it to the vendor.
 	 *
-	 * @param array $row   Grant row.
-	 * @param array $defs  Operation definitions.
-	 * @param array $extra Extra payload fields.
+	 * @param array $row  Grant row.
+	 * @param array $defs Operation definitions.
 	 *
 	 * @return true|WP_Error
 	 */
-	private function deliver( array $row, array $defs, array $extra ) {
-		$payload = array_merge(
+	private function deliver( array $row, array $defs ) {
+		$sealed = $this->seal(
 			array(
 				'audience'           => $row['audience'],
 				'blog_id'            => (int) $row['blog_id'],
@@ -737,10 +899,24 @@ final class Agent {
 				'request_id'         => (string) $row['request_id'],
 				'run_ref'            => (string) $row['run_ref'],
 				'v'                  => 1,
-			),
-			$extra
+			)
 		);
 
+		if ( is_wp_error( $sealed ) ) {
+			return $sealed;
+		}
+
+		return $this->delivery()->deliver( $this->ns(), $sealed );
+	}
+
+	/**
+	 * Seals a payload, as canonical JSON, to the vendor's encryption key.
+	 *
+	 * @param array $payload Payload.
+	 *
+	 * @return string|WP_Error Raw sealed box.
+	 */
+	private function seal( array $payload ) {
 		$encryption = new Encryption( $this->config, $this->remote, $this->logging );
 		$box_key    = $encryption->get_vendor_public_key();
 
@@ -754,9 +930,7 @@ final class Agent {
 			return new WP_Error( 'invalid_vendor_key', __( 'The vendor encryption key is not valid.', 'trustedlogin' ) );
 		}
 
-		$sealed = sodium_crypto_box_seal( Codec::canonical_json( $payload ), $box_key );
-
-		return $this->delivery()->deliver( $this->ns(), $sealed );
+		return sodium_crypto_box_seal( Codec::canonical_json( $payload ), $box_key );
 	}
 
 	/**

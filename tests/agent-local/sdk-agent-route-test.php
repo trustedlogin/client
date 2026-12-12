@@ -317,6 +317,11 @@ sdk_agent_check( 'key list older than 10 minutes with no refresh: refused (401),
 sdk_agent_seed_keys( $kp );
 
 // --- reconciler.
+$GLOBALS['sdk_route_mail'] = array();
+add_filter( 'pre_wp_mail', function ( $return, $atts ) {
+	$GLOBALS['sdk_route_mail'][] = preg_match( '/Support reference: (\S+)/', (string) $atts['message'], $m ) ? $m[1] : '';
+	return true;
+}, 10, 2 );
 $g17 = sdk_agent_mint( $kp, $all_ops );
 sdk_agent_set( $g17['id'], array( 'expires_at' => time() - 5 ) );
 $g18 = sdk_agent_mint( $kp, $all_ops );
@@ -324,8 +329,7 @@ sdk_agent_set( $g18['id'], array( 'status' => 'ended', 'end_reason' => 'customer
 $agent->cron();
 sdk_agent_check( 'reconciler ends an expired grant with no traffic', 'expired' === sdk_agent_grant_row( $g17['id'] )['end_reason'] && in_array( 'end(expired)', sdk_agent_kinds( $g17['id'] ), true ) );
 sdk_agent_check( 'reconciler writes the missing end event', in_array( 'end(customer)', sdk_agent_kinds( $g18['id'] ), true ) );
-$queue = get_option( $agent->storage()->option( 'end_notices' ) );
-sdk_agent_check( 'end notices queued as unsent, end_reported stays 0', isset( $queue[ $g17['id'] ] ) && 'unsent' === $queue[ $g17['id'] ]['state'] && 0 === (int) sdk_agent_grant_row( $g17['id'] )['end_reported'] );
+sdk_agent_check( 'end email sent for ended grants; end_reported stays 0 (the service has no end notice)', 1 === (int) sdk_agent_grant_row( $g17['id'] )['end_emailed'] && 1 === (int) sdk_agent_grant_row( $g18['id'] )['end_emailed'] && 0 === (int) sdk_agent_grant_row( $g17['id'] )['end_reported'] && in_array( $g17['reference'], $GLOBALS['sdk_route_mail'], true ) );
 
 // --- no running admission or held slot left behind.
 $running = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$agent->storage()->table('admissions')} WHERE state='running'" );

@@ -1,8 +1,8 @@
 <?php
 /**
  * Agent access chosen with support access: one grant lives with the support
- * login, follows its expiry, and ends with it on every path that removes it.
- * Service API calls are answered by the site's tl-local-saas-stub.php.
+ * login, lasts at most 72 hours, and ends with it on every path that removes
+ * it. Service API calls are answered by the site's tl-local-saas-stub.php.
  */
 require __DIR__ . '/sdk-agent-lib.php';
 
@@ -56,12 +56,27 @@ foreach ( $support->get_all() as $old ) {
 	$client->revoke_access( $support->get_user_identifier( $old ) );
 }
 
-function sdk_support_grant( $client, $agent ) {
+/** Grant on the Grant form with the agent box ticked; returns the new agent grant row. */
+function sdk_support_grant( $client, $agent, array $operations = array( 'tl-environment', 'tl-plugins' ), $inactivity = DAY_IN_SECONDS ) {
+	$_POST = array(
+		'_nonce'   => wp_create_nonce( 'tl_nonce-' . get_current_user_id() ),
+		'tl_agent' => array(
+			'enabled'    => '1',
+			'operations' => $operations,
+			'inactivity' => (string) $inactivity,
+		),
+	);
+	$_REQUEST = $_POST;
+	add_filter( 'wp_doing_ajax', '__return_true' );
 	$created = $client->grant_access();
+	remove_filter( 'wp_doing_ajax', '__return_true' );
+	$_POST = $_REQUEST = array();
 	if ( is_wp_error( $created ) ) {
 		return $created;
 	}
-	return $agent->grant_with_support( array( 'tl-environment', 'tl-plugins' ), DAY_IN_SECONDS );
+	$support = new \TrustedLogin\SupportUser( $agent->config(), new \TrustedLogin\Logging( $agent->config() ) );
+	$row     = $agent->grants()->open_for_support( (string) $support->get_user_identifier( $support->get_first() ) );
+	return $row ? $row : new WP_Error( 'no_agent_grant', 'no open agent grant for the support login' );
 }
 
 $row = sdk_support_grant( $client, $agent );
@@ -73,28 +88,20 @@ if ( ! is_array( $row ) ) {
 $user = $support->get_first();
 $sid  = $support->get_user_identifier( $user );
 sdk_agent_check( 'agent grant lives with the support login', $sid === $row['support_id'] );
-sdk_agent_check( 'agent expiry equals support expiry', (int) $row['expires_at'] === (int) $support->get_expiration( $user ), wp_json_encode( array( $row['expires_at'], $support->get_expiration( $user ) ) ) );
+sdk_agent_check( 'agent access lasts 72 hours, less than the week of support access', (int) $row['expires_at'] <= time() + 72 * HOUR_IN_SECONDS && (int) $row['expires_at'] > time() + 71 * HOUR_IN_SECONDS && (int) $support->get_expiration( $user ) > (int) $row['expires_at'], wp_json_encode( array( $row['expires_at'], $support->get_expiration( $user ) ) ) );
 sdk_agent_check( 'no request id or run reference (NULL), pinned active key, inactivity 24 hours', null === $row['request_id'] && null === $row['run_ref'] && $kp['id'] === $row['key_id'] && 86400 === (int) $row['inactivity_seconds'] );
 
-$doc = json_decode( (string) sodium_crypto_box_seal_open( end( $capture->sent ), $box ), true );
-$key = $agent->access_key();
-sdk_agent_check( 'delivered handle carries access_key_hash = SHA-256 of the access key shown on the page', is_array( $doc ) && hash( 'sha256', $key ) === $doc['access_key_hash'] && '' === $doc['request_id'] && '' === $doc['run_ref'] && $row['id'] === $doc['grant_id'] );
-sdk_agent_check( 'delivered handle fields', array( 'access_key_hash', 'audience', 'blog_id', 'expires_at', 'grant_id', 'inactivity_seconds', 'key_id', 'ns', 'operations', 'request_id', 'run_ref', 'v' ) === array_keys( $doc ), implode( ',', array_keys( (array) $doc ) ) );
-echo '      access key shown: ' . $key . "\n";
-echo '      access_key_hash:  ' . $doc['access_key_hash'] . "\n";
+sdk_agent_check( 'no handle delivered directly; it travels in the envelope', array() === $capture->sent );
 
-// Two grants with empty request ids coexist (NULL in the unique column).
-$second = $agent->grant_with_support( array( 'tl-environment' ), HOUR_IN_SECONDS );
-sdk_agent_check( 'a second grant without a request id is allowed', is_array( $second ), is_wp_error( $second ) ? $second->get_error_message() : '' );
+// A second grant with an empty request id is allowed (NULL in the unique column); it replaces the first.
+$second = sdk_support_grant( $client, $agent, array( 'tl-environment' ), HOUR_IN_SECONDS );
+sdk_agent_check( 'a second grant without a request id is allowed, and replaces the first', is_array( $second ) && $second['id'] !== $row['id'] && 'replaced' === sdk_agent_grant_row( $row['id'] )['end_reason'], is_wp_error( $second ) ? $second->get_error_message() : '' );
 
-// Extend support access: the agent grant follows.
-sdk_agent_set( $row['id'], array( 'expires_at' => (int) $row['expires_at'] - 3600 ) );
-update_user_option( $user->ID, 'tl_acme-support_expires', time() + 3 * DAY_IN_SECONDS );
+// Extend support access: the agent grant keeps its own expiry.
+$before   = (int) sdk_agent_grant_row( $second['id'] )['expires_at'];
 $extended = $client->grant_access();
-$after    = sdk_agent_grant_row( $row['id'] );
-$new_exp  = (int) $support->get_expiration( $support->get_first() );
-sdk_agent_check( 'extending support access moves the agent expiry to the new support expiry', ! is_wp_error( $extended ) && (int) $after['expires_at'] === $new_exp, wp_json_encode( array( is_wp_error( $extended ) ? $extended->get_error_code() : 'ok', $after['expires_at'], $new_exp ) ) );
-sdk_agent_check( 'extend recorded', in_array( 'extend(support access extended)', sdk_agent_kinds( $row['id'] ), true ) );
+sdk_agent_check( 'extending support access leaves the agent expiry alone', ! is_wp_error( $extended ) && $before === (int) sdk_agent_grant_row( $second['id'] )['expires_at'] );
+$row = $second;
 
 // Revoking support access ends it.
 $client->revoke_access( $sid );
@@ -128,9 +135,9 @@ require_once ABSPATH . 'wp-admin/includes/user.php';
 wp_delete_user( $support->get_first()->ID );
 sdk_agent_check( 'deleting the support user ends the agent grant', 'ended' === sdk_agent_grant_row( $row5['id'] )['status'] );
 
-// A request-link grant made while support access is active follows it.
+// A request-link grant made while support access is active lives with it, for at most 72 hours.
 $row6 = sdk_support_grant( $client, $agent );
-$exp6 = (int) $support->get_expiration( $support->get_first() );
+$exp6 = min( (int) $support->get_expiration( $support->get_first() ), time() + 72 * HOUR_IN_SECONDS );
 $link = array(
 	'operations' => array( 'tl-environment' ),
 	'request_id' => Codec::random_id(),
@@ -141,7 +148,7 @@ $link = array(
 	'key_pub'    => $kp['pub_hex'],
 );
 $lg = $agent->grant( $link, array( 'tl-environment' ), DAY_IN_SECONDS );
-sdk_agent_check( 'request-link grant during support access uses the support expiry', is_array( $lg ) && (int) $lg['expires_at'] === $exp6 && $lg['support_id'] === $support->get_user_identifier( $support->get_first() ) );
+sdk_agent_check( 'request-link grant during support access lives with it, for at most 72 hours', is_array( $lg ) && abs( (int) $lg['expires_at'] - $exp6 ) <= 2 && $lg['support_id'] === $support->get_user_identifier( $support->get_first() ) );
 $client->revoke_access( 'all' );
 sdk_agent_check( 'and ends with it', 'ended' === sdk_agent_grant_row( $lg['id'] )['status'] );
 

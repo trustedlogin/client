@@ -101,6 +101,12 @@ final class Registry {
 		/**
 		 * Registers vendor operations for agents.
 		 *
+		 * The SDK refuses output fields named like credentials, and withholds
+		 * any result that holds this site's database password or salts. It
+		 * cannot recognize other secrets: an operation must not return API
+		 * keys, license keys, tokens, passwords or personal data. Everything
+		 * an operation returns goes to the vendor and the AI service it uses.
+		 *
 		 * @param Registrar $registrar Call `add( $name, $args )`.
 		 */
 		do_action( 'trustedlogin/' . $this->ns . '/agent/register_operations', new Registrar( $this ) );
@@ -366,7 +372,12 @@ final class Registry {
 		}
 
 		$value = self::prune( $result, $op['output_schema'] );
-		$json  = Codec::canonical_json( self::objectify( $value, $op['output_schema'] ) );
+
+		if ( self::holds_secret( $value, self::site_secrets() ) ) {
+			return new WP_Error( 'withheld_secret', 'The operation output contains a secret of this site.' );
+		}
+
+		$json = Codec::canonical_json( self::objectify( $value, $op['output_schema'] ) );
 
 		if ( strlen( $json ) > (int) $op['max_output_bytes'] ) {
 			return new WP_Error( 'output_too_large', 'The operation output is larger than its size cap.' );
@@ -376,6 +387,59 @@ final class Registry {
 			'value' => self::objectify( $value, $op['output_schema'] ),
 			'json'  => $json,
 		);
+	}
+
+	/**
+	 * This site's database password and salts, when set to real values.
+	 *
+	 * @return string[]
+	 */
+	private static function site_secrets(): array {
+		$secrets = array();
+
+		foreach ( array( 'DB_PASSWORD', 'AUTH_KEY', 'SECURE_AUTH_KEY', 'LOGGED_IN_KEY', 'NONCE_KEY', 'AUTH_SALT', 'SECURE_AUTH_SALT', 'LOGGED_IN_SALT', 'NONCE_SALT' ) as $name ) {
+			$value = defined( $name ) ? constant( $name ) : '';
+
+			// Short values match ordinary text too often to withhold on.
+			if ( is_string( $value ) && strlen( $value ) >= 8 && 'put your unique phrase here' !== $value ) {
+				$secrets[] = $value;
+			}
+		}
+
+		return $secrets;
+	}
+
+	/**
+	 * Whether any string or key in a value contains one of the secrets.
+	 *
+	 * @param mixed    $value   Value.
+	 * @param string[] $secrets Secrets.
+	 *
+	 * @return bool
+	 */
+	private static function holds_secret( $value, array $secrets ): bool {
+		if ( ! $secrets ) {
+			return false;
+		}
+
+		if ( is_string( $value ) ) {
+			foreach ( $secrets as $secret ) {
+				if ( false !== strpos( $value, $secret ) ) {
+					return true;
+				}
+			}
+			return false;
+		}
+
+		if ( is_array( $value ) || is_object( $value ) ) {
+			foreach ( (array) $value as $key => $item ) {
+				if ( self::holds_secret( (string) $key, $secrets ) || self::holds_secret( $item, $secrets ) ) {
+					return true;
+				}
+			}
+		}
+
+		return false;
 	}
 
 	/**

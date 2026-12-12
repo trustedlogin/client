@@ -26,7 +26,12 @@ final class Grants {
 
 	const MIN_INACTIVITY = HOUR_IN_SECONDS;
 
-	const MAX_INACTIVITY = 7 * DAY_IN_SECONDS;
+	const MAX_INACTIVITY = 3 * DAY_IN_SECONDS;
+
+	/**
+	 * The longest any grant can have left: set at mint, and at Extend.
+	 */
+	const MAX_SECONDS = 72 * HOUR_IN_SECONDS;
 
 	const DEFAULT_INACTIVITY = DAY_IN_SECONDS;
 
@@ -142,7 +147,7 @@ final class Grants {
 		$now      = time();
 		$id       = Codec::random_id();
 		$call_cap = isset( $args['call_cap'] ) ? max( 1, (int) $args['call_cap'] ) : self::DEFAULT_CALL_CAP;
-		$expires  = (int) $args['expires_at'];
+		$expires  = min( (int) $args['expires_at'], $now + self::MAX_SECONDS );
 		$idle     = max( self::MIN_INACTIVITY, min( self::MAX_INACTIVITY, (int) $args['inactivity_seconds'] ) );
 
 		if ( $expires <= $now ) {
@@ -183,6 +188,7 @@ final class Grants {
 			'run_ref'            => '' === $run_ref ? null : $run_ref,
 			'ended_at'           => 0,
 			'end_reported'       => 0,
+			'end_emailed'        => 0,
 		);
 
 		$suppress = $wpdb->suppress_errors( true );
@@ -260,6 +266,21 @@ final class Grants {
 	}
 
 	/**
+	 * Ends a grant whose calls are used up, once no charged call is still
+	 * running, so no call that was charged loses its result.
+	 *
+	 * @param string $id         Grant.
+	 * @param string $request_id Request recorded on the event.
+	 *
+	 * @return bool Whether this call ended the grant.
+	 */
+	public function end_at_cap( string $id, string $request_id = '' ): bool {
+		$adm = $this->storage->table( 'admissions' );
+
+		return $this->end( $id, 'call cap', "call_count >= call_cap AND NOT EXISTS ( SELECT 1 FROM {$adm} a WHERE a.grant_id = %s AND a.state = 'running' AND a.charged = 1 )", array( $id ), $request_id );
+	}
+
+	/**
 	 * Pauses an active grant.
 	 *
 	 * @param string $id         Grant.
@@ -312,8 +333,7 @@ final class Grants {
 	}
 
 	/**
-	 * Extends a grant by its original length. Grants that live with a support
-	 * login follow its expiry instead, through {@see Grants::follow_support()}.
+	 * Extends a grant by its original length, to at most 72 hours from now.
 	 *
 	 * @param string $id Grant.
 	 *
@@ -328,8 +348,9 @@ final class Grants {
 			return false;
 		}
 
+		$now        = time();
 		$length     = max( HOUR_IN_SECONDS, (int) $row['expires_at'] - (int) $row['created_at'] );
-		$new_expiry = max( time(), (int) $row['expires_at'] ) + $length;
+		$new_expiry = min( max( $now, (int) $row['expires_at'] ) + $length, $now + self::MAX_SECONDS );
 
 		if ( $new_expiry <= (int) $row['expires_at'] ) {
 			return false;
@@ -348,34 +369,49 @@ final class Grants {
 	}
 
 	/**
-	 * Sets the expiry of every open grant that lives with a support login to
-	 * that login's expiry.
+	 * The newest open grant that lives with a support login.
 	 *
 	 * @param string $support_id Support login identifier.
-	 * @param int    $expires_at New expiry.
 	 *
-	 * @return int Grants changed.
+	 * @return array|null
 	 */
-	public function follow_support( string $support_id, int $expires_at ): int {
+	public function open_for_support( string $support_id ): ?array {
 		global $wpdb;
 
-		if ( '' === $support_id || $expires_at <= time() ) {
-			return 0;
+		if ( '' === $support_id ) {
+			return null;
 		}
 
-		$table   = $this->table();
-		$ids     = $wpdb->get_col( $wpdb->prepare( "SELECT id FROM {$table} WHERE support_id = %s AND status IN ('active','paused') AND expires_at <> %d", $support_id, $expires_at ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Agent table.
-		$changed = 0;
+		$table = $this->table();
+		$row   = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$table} WHERE support_id = %s AND status IN ('active','paused') AND expires_at > %d AND blog_id = %d ORDER BY created_at DESC LIMIT 1", $support_id, time(), get_current_blog_id() ), ARRAY_A ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Agent table.
+
+		return is_array( $row ) ? $row : null;
+	}
+
+	/**
+	 * Ends the other open grants of a support login when a new one replaces
+	 * them. No email is sent for a replaced grant.
+	 *
+	 * @param string $support_id Support login identifier.
+	 * @param string $keep_id    The new grant.
+	 *
+	 * @return int Grants ended.
+	 */
+	public function replace_for_support( string $support_id, string $keep_id ): int {
+		global $wpdb;
+
+		$table = $this->table();
+		$ids   = $wpdb->get_col( $wpdb->prepare( "SELECT id FROM {$table} WHERE support_id = %s AND id <> %s AND status IN ('active','paused')", $support_id, $keep_id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Agent table.
+		$ended = 0;
 
 		foreach ( (array) $ids as $id ) {
-			$done = $wpdb->query( $wpdb->prepare( "UPDATE {$table} SET expires_at = %d WHERE id = %s AND status IN ('active','paused')", $expires_at, $id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Conditional change.
-			if ( 1 === $done ) {
-				++$changed;
-				$this->ledger->write( (string) $id, 'extend', 'extend:' . $expires_at, array( 'result_status' => 'support access extended' ) );
+			if ( $this->end( (string) $id, 'replaced' ) ) {
+				$this->claim_email( (string) $id );
+				++$ended;
 			}
 		}
 
-		return $changed;
+		return $ended;
 	}
 
 	/**
@@ -457,7 +493,7 @@ final class Grants {
 		$capped = $wpdb->get_col( $wpdb->prepare( "SELECT g.id FROM {$table} g WHERE g.status IN ('active','paused') AND g.call_count >= g.call_cap AND NOT EXISTS ( SELECT 1 FROM {$adm} a WHERE a.grant_id = g.id AND a.state = 'running' ) LIMIT %d", $limit ) );
 
 		foreach ( $capped as $id ) {
-			$this->end( $id, 'call cap', 'call_count >= call_cap' );
+			$this->end_at_cap( $id );
 		}
 
 		$missing = $wpdb->get_col( $wpdb->prepare( "SELECT g.id FROM {$table} g LEFT JOIN {$events} e ON e.grant_id = g.id AND e.dedupe_key = 'end' WHERE g.status = 'ended' AND e.id IS NULL LIMIT %d", $limit ) );
@@ -478,17 +514,32 @@ final class Grants {
 	}
 
 	/**
-	 * Ended grants whose end notice has not been reported.
+	 * Ended grants on this site whose end email has not gone out.
 	 *
 	 * @param int $limit Rows.
 	 *
 	 * @return array[]
 	 */
-	public function unreported( int $limit = 50 ): array {
+	public function unemailed( int $limit = 10 ): array {
 		global $wpdb;
 
 		$table = $this->table();
 
-		return (array) $wpdb->get_results( $wpdb->prepare( "SELECT id, end_reason, call_count, ended_at FROM {$table} WHERE status = 'ended' AND end_reported = 0 LIMIT %d", $limit ), ARRAY_A ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Agent table.
+		return (array) $wpdb->get_results( $wpdb->prepare( "SELECT id, end_reason, call_count, ended_at, created_by, reference FROM {$table} WHERE status = 'ended' AND end_emailed = 0 AND blog_id = %d LIMIT %d", get_current_blog_id(), $limit ), ARRAY_A ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Agent table.
+	}
+
+	/**
+	 * Claims the end email of a grant, so only one request sends it.
+	 *
+	 * @param string $id Grant.
+	 *
+	 * @return bool Whether this call claimed it.
+	 */
+	public function claim_email( string $id ): bool {
+		global $wpdb;
+
+		$table = $this->table();
+
+		return 1 === $wpdb->query( $wpdb->prepare( "UPDATE {$table} SET end_emailed = 1 WHERE id = %s AND status = 'ended' AND end_emailed = 0", $id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Agent table.
 	}
 }

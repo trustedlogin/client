@@ -20,7 +20,7 @@ if ( ! defined( 'ABSPATH' ) ) {
  */
 final class Screen {
 
-	const INACTIVITY = array( 3600, 14400, 28800, 86400, 259200, 604800 );
+	const INACTIVITY = array( 3600, 14400, 28800, 86400, 259200 );
 
 	const LEGACY_PAGE_PREFIX = 'trustedlogin-agent-';
 
@@ -129,7 +129,8 @@ final class Screen {
 	}
 
 	/**
-	 * Creates tables when needed, loads operations and runs maintenance.
+	 * Loads operations and runs maintenance. Tables are created at the first
+	 * grant, not here; existing tables are migrated by the maintenance.
 	 *
 	 * @return void
 	 */
@@ -143,7 +144,6 @@ final class Screen {
 			return;
 		}
 
-		$this->agent->storage()->install();
 		$this->agent->registry()->load();
 		$this->agent->cron();
 	}
@@ -219,10 +219,6 @@ final class Screen {
 			case 'extend':
 				$done = current_user_can( $this->agent->grant_capability() ) && false !== $grants->extend( $grant_id );
 				break;
-		}
-
-		if ( $done && in_array( $action, array( 'end', 'end_all' ), true ) ) {
-			$this->agent->queue_end_notices();
 		}
 
 		if ( $done ) {
@@ -313,9 +309,7 @@ final class Screen {
 			return;
 		}
 
-		if ( $this->end_all() > 0 ) {
-			$this->agent->queue_end_notices();
-		}
+		$this->end_all();
 	}
 
 	/**
@@ -406,8 +400,11 @@ final class Screen {
 			$out .= sprintf( '<div class="notice notice-%s inline"><p>%s</p></div>', esc_attr( $notice['type'] ), esc_html( $notice['text'] ) );
 		}
 
-		if ( $this->can_view() ) {
-			$reason = $this->agent->storage()->unavailable_reason();
+		$storage = $this->agent->storage();
+
+		// Before the first grant there are no tables, and nothing is wrong.
+		if ( $this->can_view() && ( $storage->installed() || ! $storage->names_fit() ) ) {
+			$reason = $storage->unavailable_reason();
 			if ( '' !== $reason ) {
 				$out .= '<div class="notice notice-warning inline"><p>' . esc_html__( 'Agent access is not available on this site.', 'trustedlogin' ) . ' ' . esc_html( $reason ) . '</p></div>';
 			}
@@ -435,7 +432,7 @@ final class Screen {
 			return '<div class="notice notice-error inline"><p>' . esc_html__( 'You do not have permission to grant agent access.', 'trustedlogin' ) . '</p></div>';
 		}
 
-		if ( ! $this->agent->storage()->ready() ) {
+		if ( ! $this->agent->storage()->available() ) {
 			return '';
 		}
 
@@ -446,11 +443,7 @@ final class Screen {
 		}
 
 		$vendor = (string) $this->agent->config()->get_setting( 'vendor/title', '' );
-		$actor  = array(
-			'bot'   => __( 'an automated support agent (AI)', 'trustedlogin' ),
-			'staff' => __( 'a support team member using an AI agent', 'trustedlogin' ),
-			'any'   => __( 'a support team member or an automated support agent (AI)', 'trustedlogin' ),
-		);
+		$actor  = self::actor_text();
 
 		$html = '<div class="tl-agent-panel" id="tl-agent-request">';
 		/* translators: %s: vendor name. */
@@ -476,7 +469,7 @@ final class Screen {
 		$html .= '<input type="hidden" name="tl_req" value="' . esc_attr( $req ) . '" />';
 		$html .= '<input type="hidden" name="tl_sig" value="' . esc_attr( $sig ) . '" />';
 
-		$html .= '<h3>' . esc_html__( 'Actions the agent may take (read only)', 'trustedlogin' ) . '</h3>';
+		$html .= '<h3>' . esc_html__( 'The agent can only run the actions you tick here', 'trustedlogin' ) . '</h3>';
 		$html .= $this->operations_list( (array) $link['operations'], 'operations[]' );
 
 		$support = $this->agent->active_support();
@@ -484,7 +477,7 @@ final class Screen {
 		$html   .= '<p>' . esc_html(
 			$support
 				/* translators: %s: date and time. */
-				? sprintf( __( 'Access lasts as long as support access, until %s, and ends when support access is revoked.', 'trustedlogin' ), wp_date( $format, $support['expires_at'] ) )
+				? sprintf( __( 'Access lasts until %s, and ends sooner if support access ends.', 'trustedlogin' ), wp_date( $format, min( $support['expires_at'], time() + Grants::MAX_SECONDS ) ) )
 				: __( 'Access lasts 24 hours.', 'trustedlogin' )
 		) . '</p>';
 		$html .= '<p class="tl-agent-choosers">' . $this->inactivity_select( 'inactivity' ) . '</p>';
@@ -550,7 +543,7 @@ final class Screen {
 	public function grant_option_html(): string {
 		$this->prepare();
 
-		if ( ! current_user_can( $this->agent->grant_capability() ) || ! $this->agent->storage()->ready() ) {
+		if ( ! current_user_can( $this->agent->grant_capability() ) || ! $this->agent->storage()->available() ) {
 			return '';
 		}
 
@@ -560,16 +553,23 @@ final class Screen {
 			return '';
 		}
 
-		$vendor  = (string) $this->agent->config()->get_setting( 'vendor/title', '' );
-		$checked = true === $this->agent->config()->get_setting( 'agent/default_on', false );
-		$ns      = $this->agent->ns();
+		$vendor = (string) $this->agent->config()->get_setting( 'vendor/title', '' );
+		$ns     = $this->agent->ns();
+		$labels = array(
+			/* translators: %s: vendor name. */
+			'staff' => __( 'Also allow %s\'s support team to use an AI agent', 'trustedlogin' ),
+			/* translators: %s: vendor name. */
+			'bot'   => __( 'Also allow %s\'s automated support agent (AI)', 'trustedlogin' ),
+			/* translators: %s: vendor name. */
+			'any'   => __( 'Also allow %s\'s support team and its automated support agent (AI)', 'trustedlogin' ),
+		);
 
-		$html = '<div class="tl-agent tl-agent-' . esc_attr( $ns ) . ' tl-agent-option" data-tl-namespace="' . esc_attr( $ns ) . '">';
-		/* translators: %s: vendor name. */
-		$html .= '<label class="tl-agent-option__toggle"><input type="checkbox" name="tl_agent[enabled]" value="1"' . ( $checked ? ' checked="checked"' : '' ) . ' /> <strong>' . esc_html( sprintf( __( 'Also allow %s\'s AI agent to help', 'trustedlogin' ), $vendor ) ) . '</strong></label>';
+		// The customer ticks the box; it never starts ticked.
+		$html  = '<div class="tl-agent tl-agent-' . esc_attr( $ns ) . ' tl-agent-option" data-tl-namespace="' . esc_attr( $ns ) . '">';
+		$html .= '<label class="tl-agent-option__toggle"><input type="checkbox" name="tl_agent[enabled]" value="1" /> <strong>' . esc_html( sprintf( $labels[ $this->agent->actor_policy() ], $vendor ) ) . '</strong></label>';
 		$html .= '<div class="tl-agent-option__details">';
-		/* translators: %s: vendor name. */
-		$html .= '<p class="description">' . esc_html( sprintf( __( 'The agent can only run the read-only actions you allow below, for as long as support access lasts. The results are sent to %1$s and read by the AI service it uses. Every request is recorded on this page, and you can pause or end agent access at any time.', 'trustedlogin' ), $vendor ) ) . '</p>';
+		/* translators: 1: vendor name, 2: number of hours. */
+		$html .= '<p class="description">' . esc_html( sprintf( __( 'The agent can only run the actions you allow below, for up to %2$d hours and never longer than support access. The results are sent to %1$s and read by the AI service it uses. Every request is recorded on this page, and you can pause or end agent access at any time.', 'trustedlogin' ), $vendor, (int) ( Grants::MAX_SECONDS / HOUR_IN_SECONDS ) ) ) . '</p>';
 
 		if ( ! $this->loopback_ok() ) {
 			$html .= '<p class="tl-agent-warning">' . esc_html__( 'This site could not reach its own agent address. A security plugin or a host rule may block agent requests. You can still allow it; requests from outside may work.', 'trustedlogin' ) . '</p>';
@@ -662,7 +662,7 @@ final class Screen {
 			/* translators: %s: date and time. */
 			$html .= esc_html( sprintf( 'ended' === $status ? __( 'Ran until %s', 'trustedlogin' ) : __( 'Expires %s', 'trustedlogin' ), wp_date( $format, 'ended' === $status && (int) $row['ended_at'] ? (int) $row['ended_at'] : (int) $row['expires_at'] ) ) );
 			if ( 'ended' !== $status && '' !== (string) $row['support_id'] ) {
-				$html .= ' &middot; ' . esc_html__( 'Lasts as long as support access', 'trustedlogin' );
+				$html .= ' &middot; ' . esc_html__( 'Ends with support access', 'trustedlogin' );
 			}
 			/* translators: 1: calls used, 2: call limit. */
 			$html .= ' &middot; ' . esc_html( sprintf( __( '%1$d of %2$d calls', 'trustedlogin' ), (int) $row['call_count'], (int) $row['call_cap'] ) );
@@ -675,7 +675,7 @@ final class Screen {
 			if ( 'paused' === $status && $can_grant && (int) $row['expires_at'] > time() ) {
 				$actions['resume'] = __( 'Resume', 'trustedlogin' );
 			}
-			// A grant made with support access follows that access's expiry.
+			// A grant made on the Grant form is renewed by granting again.
 			if ( 'ended' !== $status && $can_grant && '' === (string) $row['support_id'] ) {
 				$actions['extend'] = __( 'Extend', 'trustedlogin' );
 			}
@@ -708,6 +708,19 @@ final class Screen {
 		$html .= $this->revoke_all_html( $revoke_all_url, (bool) $human_rows, $open > 0 && $can_stop );
 
 		return $html . '</div>';
+	}
+
+	/**
+	 * Who will use a grant, by actor policy.
+	 *
+	 * @return string[]
+	 */
+	public static function actor_text(): array {
+		return array(
+			'bot'   => __( 'an automated support agent (AI)', 'trustedlogin' ),
+			'staff' => __( 'a support team member using an AI agent', 'trustedlogin' ),
+			'any'   => __( 'a support team member or an automated support agent (AI)', 'trustedlogin' ),
+		);
 	}
 
 	/**

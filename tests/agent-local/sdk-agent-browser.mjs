@@ -63,13 +63,17 @@ try {
 		const b = document.querySelector( 'button.button-trustedlogin-acme-support[data-access="grant"]' );
 		return !! o && !! b && ( o.compareDocumentPosition( b ) & Node.DOCUMENT_POSITION_FOLLOWING ) > 0;
 	} ) );
-	check( 'option starts unticked (agent.default_on false)', ! ( await toggle.isChecked() ) );
+	check( 'option starts unticked', ! ( await toggle.isChecked() ) );
+	const label = await page.locator( '.tl-agent-option__toggle' ).innerText();
+	check( 'the tick box names who may use the access: the support team and the automated agent', label.includes( 'support team' ) && label.includes( 'automated support agent' ), label );
+	const intro = await page.locator( '.tl-agent-option__details .description' ).first().textContent();
+	check( 'the Grant form promises only the allowed actions, for at most 72 hours, and no read-only access', intro.includes( 'only run the actions you allow' ) && intro.includes( '72 hours' ) && ! /read.only/i.test( await page.locator( '.tl-agent-option' ).textContent() ), intro );
 	check( 'details hidden until ticked', ! ( await page.isVisible( '.tl-agent-option__details' ) ) );
 	await shot( page, '1-grant-form' );
 	await toggle.check();
 	check( 'details shown when ticked; sensitive operation unchecked; inactivity defaults to 24 hours', await page.isVisible( '.tl-agent-option__details' ) && ! ( await page.isChecked( '.tl-agent-option input[value="tl-php-errors"]' ) ) && await page.isChecked( '.tl-agent-option input[value="tl-environment"]' ) && ( await page.inputValue( 'select[name="tl_agent[inactivity]"]' ) ) === '86400' );
 	const options = await page.locator( 'select[name="tl_agent[inactivity]"] option' ).evaluateAll( ( os ) => os.map( ( o ) => o.value ) );
-	check( 'inactivity choices 1 hour to 7 days', JSON.stringify( options ) === JSON.stringify( [ '3600', '14400', '28800', '86400', '259200', '604800' ] ), JSON.stringify( options ) );
+	check( 'inactivity choices 1 hour to 3 days', JSON.stringify( options ) === JSON.stringify( [ '3600', '14400', '28800', '86400', '259200' ] ), JSON.stringify( options ) );
 	check( 'option fits 390px', await ( async () => { await page.setViewportSize( { width: 390, height: 844 } ); const ok = await agentFits( page ); await page.setViewportSize( { width: 1280, height: 900 } ); return ok; } )() );
 	await shot( page, '2-grant-form-ticked' );
 
@@ -81,15 +85,15 @@ try {
 	check( 'one Grant created both; one list shows them labeled', labels.length === 2 && labels.includes( 'Support login' ) && labels.includes( 'AI agent' ), JSON.stringify( labels ) );
 	let s = state();
 	const linked = s.grants.filter( ( g ) => g.support_id !== '' );
-	check( 'agent grant lives with the support login and has the same expiry', s.support.length === 1 && linked.length === 1 && linked[ 0 ].support_id === s.support[ 0 ].id && +linked[ 0 ].expires_at === s.support[ 0 ].expires_at && linked[ 0 ].request_id === null, JSON.stringify( s ) );
+	check( 'agent grant lives with the support login and lasts at most 72 hours', s.support.length === 1 && linked.length === 1 && linked[ 0 ].support_id === s.support[ 0 ].id && +linked[ 0 ].expires_at <= Math.floor( Date.now() / 1000 ) + 72 * 3600 + 5 && +linked[ 0 ].expires_at < s.support[ 0 ].expires_at && linked[ 0 ].request_id === null, JSON.stringify( s ) );
 	const shownKey = await page.inputValue( '#tl-acme-support-access-key' ).catch( () => '' );
 	check( 'access key on the page is the hashed value', shownKey !== '' && shownKey === s.access_key, `${ shownKey } vs ${ s.access_key }` );
 	console.log( `      access key shown: ${ shownKey }  sha256: ${ await sha256( shownKey ) }` );
-	check( 'agent row says it lasts as long as support access and has no separate Extend', ( await page.locator( '.tl-agent-item[data-access="agent"] .tl-agent-meta' ).innerText() ).includes( 'Lasts as long as support access' ) && await page.locator( '.tl-agent-item[data-access="agent"] button[name="tl_agent_extend"]' ).count() === 0 );
+	check( 'agent row shows it ends with support access and has no separate Extend', ( await page.locator( '.tl-agent-item[data-access="agent"] .tl-agent-meta' ).innerText() ).includes( 'Ends with support access' ) && await page.locator( '.tl-agent-item[data-access="agent"] button[name="tl_agent_extend"]' ).count() === 0 );
 	await page.locator( '.tl-agent-item[data-access="agent"] summary' ).click();
 	await shot( page, '3-both' );
 
-	// Extend support access moves the agent expiry.
+	// Extend support access leaves the agent expiry alone.
 	s = state( 'shorten' );
 	const before = +s.grants.find( ( g ) => g.support_id !== '' ).expires_at;
 	await page.reload();
@@ -99,7 +103,7 @@ try {
 	await page.waitForLoadState( 'load' );
 	s = state();
 	const g = s.grants.find( ( x ) => x.support_id !== '' );
-	check( 'Extend support access moves the agent expiry to the new support expiry', +g.expires_at > before + 3 * 86400 && +g.expires_at === s.support[ 0 ].expires_at && g.status === 'active', JSON.stringify( { before, after: g.expires_at, support: s.support[ 0 ].expires_at } ) );
+	check( 'Extend support access leaves the agent expiry alone', +g.expires_at === before && s.support[ 0 ].expires_at > before + 3 * 86400 && g.status === 'active', JSON.stringify( { before, after: g.expires_at, support: s.support[ 0 ].expires_at } ) );
 
 	// Revoke all ends both.
 	await page.goto( PAGE );
@@ -110,11 +114,11 @@ try {
 	check( 'page offers a fresh Grant with the agent option again', await page.isVisible( 'button.button-trustedlogin-acme-support[data-access="grant"]' ) && await page.locator( '.tl-agent-option' ).count() === 1 );
 	await shot( page, '4-revoked' );
 
-	// agent.default_on true: the option starts ticked.
+	// A vendor config that still sets agent.default_on cannot tick the box.
 	fs.writeFileSync( DEFAULT_ON, "<?php\ndefine( 'ACME_SUPPORT_AGENT_DEFAULT_ON', true );\n" );
 	try {
 		await page.goto( PAGE );
-		check( 'with agent.default_on true the option starts ticked', await toggle.isChecked() && await page.isVisible( '.tl-agent-option__details' ) );
+		check( 'with agent.default_on true the option still starts unticked', ! ( await toggle.isChecked() ) && ! ( await page.isVisible( '.tl-agent-option__details' ) ) );
 		await shot( page, '5-default-on' );
 	} finally {
 		fs.rmSync( DEFAULT_ON, { force: true } );
