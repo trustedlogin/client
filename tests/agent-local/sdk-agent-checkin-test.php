@@ -142,6 +142,7 @@ $sign = function ( $run, $operation = 'tl-environment', $input = array() ) use (
 		$input,
 		array(
 			'actor' => array(
+				'approved_by'    => 'Vendor Admin',
 				'connector_user' => 12,
 				'id'             => 'bot-1',
 				'run'            => $run,
@@ -173,7 +174,9 @@ sdk_agent_check(
 	wp_json_encode( $body )
 );
 sdk_agent_check( 'the service counted one support login and the hold is gone', 1 === count( sdk_checkin_option( 'tl_local_saas_logins' ) ) && array() === sdk_checkin_option( 'tl_local_saas_holds' ) );
-sdk_agent_check( 'the call log shows one check-in for the run', 1 === count( sdk_checkin_events( $row['id'], $ra ) ) );
+$events = sdk_checkin_events( $row['id'], $ra );
+sdk_agent_check( 'the call log shows one check-in for the run', 1 === count( $events ) );
+sdk_agent_check( 'the check-in row names who approved the bot, as the call rows do', $events && 'Vendor Admin' === $events[0]['actor_approved_by'], $events ? wp_json_encode( array( $events[0]['actor_type'], $events[0]['actor_approved_by'] ) ) : '' );
 
 // Run B: a later run on the same grant, after another envelope read.
 sdk_checkin_hold( $secret );

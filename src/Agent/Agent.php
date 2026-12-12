@@ -610,10 +610,11 @@ final class Agent {
 			'checkin',
 			'checkin:' . $run,
 			array(
-				'actor_type'    => (string) $actor['type'],
-				'actor_id'      => (string) $actor['id'],
-				'run_id'        => $run,
-				'result_status' => 'checked_in',
+				'actor_type'        => (string) $actor['type'],
+				'actor_id'          => (string) $actor['id'],
+				'run_id'            => $run,
+				'actor_approved_by' => Route::approved_by( $actor ),
+				'result_status'     => 'checked_in',
 			)
 		);
 
