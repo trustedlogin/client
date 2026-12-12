@@ -53,6 +53,7 @@ final class Route {
 		'cap_reached'       => 429,
 		'admission_limit'   => 429,
 		'not_configured'    => 503,
+		'checkin_failed'    => 503,
 		'withheld'          => 503,
 		'deadline'          => 503,
 	);
@@ -318,6 +319,22 @@ final class Route {
 		}
 
 		register_shutdown_function( array( $this, 'shutdown' ), $this->ctx['admission_id'], $grant['id'] );
+
+		// 6a. Run check-in. The first call of each run on a grant made with
+		// support access checks the run in with the TrustedLogin service, so
+		// the service counts it as one support login. Until that succeeds, the
+		// run's calls are refused.
+		$checkin = $this->agent->check_in_run( $grant, $actor );
+
+		if ( '' !== $checkin ) {
+			$this->abort_admission();
+			return $this->deny( $checkin );
+		}
+
+		if ( time() > $now ) {
+			// The operation keeps its full deadline after waiting on the service.
+			$wpdb->query( $wpdb->prepare( "UPDATE {$storage->table( 'admissions' )} SET deadline_at = %d WHERE id = %s AND state = 'running'", time() + $this->deadline_for( $operation ), $this->ctx['admission_id'] ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Agent table.
+		}
 
 		// 7. Operation check.
 		$op     = $this->agent->registry()->get( $operation );

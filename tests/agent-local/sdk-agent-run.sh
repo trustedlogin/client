@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs the local agent checks against the tl-agent-e2e customer site.
-# Usage: tests/agent-local/sdk-agent-run.sh [route|builtins|grant|support|envelope|limits|regression|browser|all]
+# Usage: tests/agent-local/sdk-agent-run.sh [route|builtins|grant|support|checkin|envelope|limits|regression|browser|all]
 set -u
 E2E="${TL_AGENT_E2E_DIR:-$HOME/Local/dev/tl-agent-e2e}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -43,6 +43,7 @@ case "$which" in
 	builtins) run sdk-agent-builtins-test.php ;;
 	grant) run sdk-agent-grant-test.php ;;
 	support) run sdk-agent-support-test.php ;;
+	checkin) run sdk-agent-checkin-test.php ;;
 	envelope) run sdk-agent-envelope-test.php ;;
 	limits) run sdk-agent-limits-test.php ;;
 	regression) bash "$HERE/sdk-agent-regression.sh" || status=1 ;;
@@ -51,6 +52,7 @@ case "$which" in
 		run sdk-agent-builtins-test.php
 		run sdk-agent-grant-test.php
 		run sdk-agent-support-test.php
+		run sdk-agent-checkin-test.php
 		run sdk-agent-envelope-test.php
 		run sdk-agent-limits-test.php
 		run sdk-agent-route-test.php

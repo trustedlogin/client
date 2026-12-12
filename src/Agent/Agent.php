@@ -12,7 +12,9 @@ use TrustedLogin\Cron;
 use TrustedLogin\Encryption;
 use TrustedLogin\Logging;
 use TrustedLogin\Remote;
+use TrustedLogin\SecurityChecks;
 use TrustedLogin\SupportUser;
+use TrustedLogin\Utils;
 use WP_Error;
 
 // Exit if accessed directly.
@@ -33,6 +35,17 @@ final class Agent {
 	 * Key of the sealed grant handle in the access-key envelope's metaData.
 	 */
 	const ENVELOPE_META_KEY = 'tl_agent';
+
+	/**
+	 * Seconds a run check-in waits for the TrustedLogin service.
+	 */
+	const CHECKIN_TIMEOUT = 5;
+
+	/**
+	 * Seconds after which a check-in still pending is taken over: the request
+	 * that claimed it stopped.
+	 */
+	const CHECKIN_STALE = 30;
 
 	/**
 	 * Config.
@@ -525,6 +538,122 @@ final class Agent {
 			'id'         => (string) $id,
 			'expires_at' => $expires,
 		);
+	}
+
+	/**
+	 * Checks a run in with the TrustedLogin service, once, from this site, as
+	 * a support login does ({@see SecurityChecks::check_approved_identifier()}).
+	 * The vendor read this site's envelope to start the run, which held one
+	 * login at the service; the check-in is where the service counts it.
+	 *
+	 * Only a grant made with support access checks in. A grant from a request
+	 * link reaches the vendor without an envelope read, so nothing is held.
+	 *
+	 * Runs on one grant follow each other, so the grant row holds the run last
+	 * checked in. The claim is one conditional write: one request checks in,
+	 * and a first call of the same run arriving meanwhile is told to wait.
+	 *
+	 * @param array $grant Grant row.
+	 * @param array $actor Actor claim, with `type`, `id` and `run`.
+	 *
+	 * @return string Empty when the call may go on; `busy` while another
+	 *                request checks the run in; `checkin_failed` when the
+	 *                service could not be reached or refused.
+	 */
+	public function check_in_run( array $grant, array $actor ): string {
+		global $wpdb;
+
+		if ( '' === (string) $grant['support_id'] || ! empty( $grant['request_id'] ) ) {
+			return '';
+		}
+
+		$run = substr( (string) $actor['run'], 0, 64 );
+
+		if ( $run === (string) $grant['checkin_run'] && 'done' === (string) $grant['checkin_state'] ) {
+			return '';
+		}
+
+		$table = $this->storage->table( 'grants' );
+		$now   = time();
+
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Single-statement conditional writes on the agent table.
+		$claimed = $wpdb->query(
+			$wpdb->prepare(
+				"UPDATE {$table} SET checkin_run = %s, checkin_state = 'pending', checkin_at = %d WHERE id = %s AND NOT ( checkin_run = %s AND ( checkin_state = 'done' OR ( checkin_state = 'pending' AND checkin_at > %d ) ) )",
+				$run,
+				$now,
+				$grant['id'],
+				$run,
+				$now - self::CHECKIN_STALE
+			)
+		);
+
+		if ( 1 !== $claimed ) {
+			$row  = $this->grants->get( (string) $grant['id'] );
+			$done = $row && $run === (string) $row['checkin_run'] && 'done' === (string) $row['checkin_state'];
+			return $done ? '' : 'busy';
+		}
+
+		$checked = $this->send_check_in( (string) $grant['support_id'] );
+
+		if ( is_wp_error( $checked ) ) {
+			$wpdb->query( $wpdb->prepare( "UPDATE {$table} SET checkin_state = '' WHERE id = %s AND checkin_run = %s AND checkin_state = 'pending'", $grant['id'], $run ) );
+			$this->logging->log( 'Agent run check-in failed: ' . $checked->get_error_code(), __METHOD__, 'error' );
+			return 'checkin_failed';
+		}
+
+		$wpdb->query( $wpdb->prepare( "UPDATE {$table} SET checkin_state = 'done', checkin_at = %d WHERE id = %s AND checkin_run = %s AND checkin_state = 'pending'", time(), $grant['id'], $run ) );
+		// phpcs:enable
+
+		$this->ledger->write(
+			(string) $grant['id'],
+			'checkin',
+			'checkin:' . $run,
+			array(
+				'actor_type'    => (string) $actor['type'],
+				'actor_id'      => (string) $actor['id'],
+				'run_id'        => $run,
+				'result_status' => 'checked_in',
+			)
+		);
+
+		return '';
+	}
+
+	/**
+	 * Sends the check-in for the support login a grant lives with, with the
+	 * body a support login sends.
+	 *
+	 * @param string $support_id Support login identifier.
+	 *
+	 * @return true|WP_Error
+	 */
+	private function send_check_in( string $support_id ) {
+		$secret_id = ( new SupportUser( $this->config, $this->logging ) )->get_secret_id( $support_id );
+
+		if ( ! is_string( $secret_id ) || '' === $secret_id ) {
+			return is_wp_error( $secret_id ) ? $secret_id : new WP_Error( 'no_support_login', 'The support login this grant lives with is gone.' );
+		}
+
+		$user_agent = Utils::get_user_agent( 255 );
+
+		$response = $this->remote->send(
+			'sites/' . $secret_id . '/' . SecurityChecks::VERIFY_SUPPORT_AGENT_ENDPOINT,
+			array(
+				'timestamp'  => time(),
+				// The service requires one.
+				'user_agent' => '' === $user_agent ? 'TrustedLogin agent' : $user_agent,
+				'user_ip'    => Utils::get_ip(),
+				'site_url'   => get_site_url(),
+			),
+			'POST',
+			array(),
+			self::CHECKIN_TIMEOUT
+		);
+
+		$handled = $this->remote->handle_response( $response );
+
+		return is_wp_error( $handled ) ? $handled : true;
 	}
 
 	/**

@@ -22,7 +22,7 @@ if ( ! defined( 'ABSPATH' ) ) {
  */
 final class Storage {
 
-	const SCHEMA_VERSION = '5';
+	const SCHEMA_VERSION = '6';
 
 	const RETENTION_DAYS = 90;
 
@@ -242,6 +242,9 @@ final class Storage {
   ended_at bigint(20) unsigned NOT NULL DEFAULT 0,
   end_reported tinyint(1) unsigned NOT NULL DEFAULT 0,
   end_emailed tinyint(1) unsigned NOT NULL DEFAULT 0,
+  checkin_run varchar(64) NOT NULL DEFAULT '',
+  checkin_state varchar(8) NOT NULL DEFAULT '',
+  checkin_at bigint(20) unsigned NOT NULL DEFAULT 0,
   PRIMARY KEY  (id),
   UNIQUE KEY request_id (request_id),
   KEY support_id (support_id),
