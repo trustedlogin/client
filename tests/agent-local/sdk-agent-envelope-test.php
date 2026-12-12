@@ -142,6 +142,9 @@ $option_html = $agent->screen()->grant_option_html();
 $agent->screen()->top_html( array(), '' );
 sdk_agent_check( 'opening the Grant page creates no agent table', 0 === sdk_env_tables_exist( $agent ), sdk_env_tables_exist( $agent ) . ' of 4 exist' );
 sdk_agent_check( 'the agent option is offered before any table exists', false !== strpos( $option_html, 'name="tl_agent[enabled]"' ) );
+sdk_agent_check( 'before the first grant the loopback self-test still reaches the route', $agent->screen()->loopback_ok() );
+sdk_agent_check( 'before the first grant the Grant page shows no unreachable-route warning', false === strpos( $option_html, 'could not reach its own agent address' ) );
+sdk_agent_check( 'the loopback self-test creates no agent table', 0 === sdk_env_tables_exist( $agent ) );
 
 // --- Never ticked for the customer.
 sdk_agent_check( 'the agent option starts unticked', '' !== $option_html && ! sdk_env_toggle_checked( $option_html ) );

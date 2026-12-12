@@ -24,6 +24,8 @@ function sdk_agent_summary() {
 	echo "\n{$r['pass']} passed, {$r['fail']} failed\n";
 	if ( $r['failed'] ) {
 		echo 'Failed: ' . implode( '; ', $r['failed'] ) . "\n";
+		// A failed check fails the run, so sdk-agent-run.sh exits non-zero.
+		exit( 1 );
 	}
 }
 

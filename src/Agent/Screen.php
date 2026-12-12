@@ -332,7 +332,9 @@ final class Screen {
 
 	/**
 	 * Sends an unsigned request to the agent route on this site. The route
-	 * refuses it as `bad_request` before reading any grant.
+	 * refuses it as `bad_request` before reading any grant, or as
+	 * `not_configured` before the first agent grant creates the tables.
+	 * Either refusal shows the route is reachable.
 	 *
 	 * @return bool Whether the route answered.
 	 */
@@ -349,13 +351,19 @@ final class Screen {
 			)
 		);
 
-		if ( is_wp_error( $response ) || 400 !== (int) wp_remote_retrieve_response_code( $response ) ) {
+		if ( is_wp_error( $response ) ) {
 			return false;
 		}
 
-		$data = json_decode( (string) wp_remote_retrieve_body( $response ), true );
+		$status   = (int) wp_remote_retrieve_response_code( $response );
+		$data     = json_decode( (string) wp_remote_retrieve_body( $response ), true );
+		$code     = is_array( $data ) && isset( $data['code'] ) && is_string( $data['code'] ) ? $data['code'] : '';
+		$expected = array(
+			'bad_request'    => 400,
+			'not_configured' => 503,
+		);
 
-		return is_array( $data ) && isset( $data['code'] ) && 'bad_request' === $data['code'] && false === $data['ok'];
+		return isset( $expected[ $code ] ) && $expected[ $code ] === $status && false === ( $data['ok'] ?? null );
 	}
 
 	/**
