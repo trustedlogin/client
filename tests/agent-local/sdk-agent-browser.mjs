@@ -23,7 +23,6 @@ const state = ( action = '' ) => {
 	const out = execFileSync( 'docker', [ 'compose', 'run', '--rm', '-T', '-e', `SDK_AGENT_SINCE=${ since }`, '-e', `SDK_AGENT_ACTION=${ action }`, 'cli-customer', 'wp', 'eval-file', `${ IN }/sdk-agent-browser-state.php` ], { cwd: E2E, stdio: [ 'ignore', 'pipe', 'ignore' ] } ).toString();
 	return JSON.parse( out.trim().split( '\n' ).pop() );
 };
-const sha256 = async ( text ) => ( await import( 'crypto' ) ).createHash( 'sha256' ).update( text ).digest( 'hex' );
 const shot = async ( page, name ) => {
 	for ( const [ label, width, height ] of [ [ 'desktop', 1280, 900 ], [ 'mobile-390', 390, 844 ] ] ) {
 		await page.setViewportSize( { width, height } );
@@ -88,7 +87,7 @@ try {
 	check( 'agent grant lives with the support login and lasts at most 72 hours', s.support.length === 1 && linked.length === 1 && linked[ 0 ].support_id === s.support[ 0 ].id && +linked[ 0 ].expires_at <= Math.floor( Date.now() / 1000 ) + 72 * 3600 + 5 && +linked[ 0 ].expires_at < s.support[ 0 ].expires_at && linked[ 0 ].request_id === null, JSON.stringify( s ) );
 	const shownKey = await page.inputValue( '#tl-acme-support-access-key' ).catch( () => '' );
 	check( 'access key on the page is the hashed value', shownKey !== '' && shownKey === s.access_key, `${ shownKey } vs ${ s.access_key }` );
-	console.log( `      access key shown: ${ shownKey }  sha256: ${ await sha256( shownKey ) }` );
+	console.log( `      access key shown: ${ shownKey.length } characters` );
 	check( 'agent row shows it ends with support access and has no separate Extend', ( await page.locator( '.tl-agent-item[data-access="agent"] .tl-agent-meta' ).innerText() ).includes( 'Ends with support access' ) && await page.locator( '.tl-agent-item[data-access="agent"] button[name="tl_agent_extend"]' ).count() === 0 );
 	await page.locator( '.tl-agent-item[data-access="agent"] summary' ).click();
 	await shot( page, '3-both' );

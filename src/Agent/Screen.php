@@ -54,7 +54,9 @@ final class Screen {
 	 */
 	public function init(): void {
 		// The old page slug has no menu entry, so WordPress refuses it while
-		// building the menu, before admin_init.
+		// building the menu, before admin_init: as "not found" from
+		// WordPress 7.2, and as "access denied" before that.
+		add_action( 'wp_admin_page_not_found', array( $this, 'redirect_legacy_page' ), 1 );
 		add_action( 'admin_page_access_denied', array( $this, 'redirect_legacy_page' ), 1 );
 		add_action( 'admin_init', array( $this, 'handle_post' ) );
 		add_action( 'trustedlogin/' . $this->agent->ns() . '/access/revoke', array( $this, 'on_revoke' ), 5 );
