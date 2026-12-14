@@ -16,6 +16,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 use WP_Error;
 use WP_User;
+use WP_User_Query;
 
 /**
  * The TrustedLogin all-in-one drop-in class.
@@ -149,9 +150,17 @@ final class SupportUser {
 	 */
 	public function exists() {
 
-		$user_ids = $this->get_ids();
+		$args = array(
+			'number'       => 1,
+			'meta_key'     => $this->user_identifier_meta_key, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+			'meta_value'   => '', // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
+			'meta_compare' => 'EXISTS',
+			'fields'       => 'ID',
+		);
 
-		return empty( $user_ids ) ? false : $user_ids[0];
+		$user_ids = $this->query_users( $args );
+
+		return empty( $user_ids ) ? false : (int) $user_ids[0];
 	}
 
 	/**
@@ -408,15 +417,15 @@ final class SupportUser {
 			$user_identifier_hash = Encryption::hash( $user_identifier_or_hash );
 		}
 
-		$user_ids = $this->get_ids( false, $user_identifier_hash );
+		$args = array(
+			'number'     => 1,
+			'meta_key'   => $this->user_identifier_meta_key, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+			'meta_value' => $user_identifier_hash, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
+		);
 
-		if ( empty( $user_ids ) ) {
-			return null;
-		}
+		$users = $this->query_users( $args );
 
-		$user = get_userdata( $user_ids[0] );
-
-		return $user instanceof WP_User ? $user : null;
+		return empty( $users ) ? null : $users[0];
 	}
 
 	/**
@@ -449,70 +458,94 @@ final class SupportUser {
 	 */
 	public function get_all() {
 
+		$args = array(
+			'number'       => - 1,
+			'meta_key'     => $this->user_identifier_meta_key, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+			'meta_compare' => 'EXISTS',
+			'meta_value'   => '', // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
+		);
+
+		$users         = $this->query_users( $args );
 		$support_users = array();
 
-		foreach ( $this->get_ids() as $user_id ) {
-			$user = get_userdata( $user_id );
+		foreach ( $users as $user ) {
+			$user_identifier = get_user_option( $this->user_identifier_meta_key, $user->ID );
 
-			if ( $user instanceof WP_User ) {
-				$support_users[] = $user;
+			if ( ! is_string( $user_identifier ) || '' === $user_identifier ) {
+				continue;
 			}
+
+			$support_users[] = $user;
 		}
 
-		return $support_users;
+		return array_values( $support_users );
 	}
 
 	/**
-	 * Returns the IDs of users who hold this namespace's identifier, ordered by login.
+	 * Returns the IDs of users who hold this namespace's identifier.
 	 *
-	 * Reads user meta directly instead of calling get_users(). Other plugins change
-	 * user queries on `pre_get_users`, for example setting `meta_key` to sort users by
-	 * last login. That replaces the identifier key, and get_users() then returns
-	 * ordinary site members as support users.
+	 * Other plugins change user queries on `pre_get_users`, for example setting `meta_key`
+	 * to sort users by last login. That replaces the identifier key, and the query then
+	 * returns ordinary site members as support users. The lookup runs through
+	 * {@see SupportUser::query_users()}, which puts our arguments back.
 	 *
 	 * @since 1.12.0
 	 *
-	 * @param bool   $network_wide    On multisite, include users who are not members of the current site. Default: false.
-	 * @param string $identifier_hash Only the user with this identifier hash. Default: '' (any identifier).
+	 * @param bool $network_wide On multisite, include users who are not members of the current site. Default: false.
 	 *
 	 * @return int[]
 	 */
-	public function get_ids( $network_wide = false, $identifier_hash = '' ) {
-		global $wpdb;
+	public function get_ids( $network_wide = false ) {
 
-		$sql    = "SELECT DISTINCT u.ID, u.user_login FROM `$wpdb->users` u INNER JOIN `$wpdb->usermeta` um ON um.user_id = u.ID WHERE um.meta_key = %s";
-		$values = array( $this->user_identifier_meta_key );
+		$args = array(
+			'meta_key'     => $this->user_identifier_meta_key, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+			'meta_compare' => 'EXISTS',
+			'fields'       => 'ID',
+			'number'       => - 1,
+		);
 
-		if ( '' !== (string) $identifier_hash ) {
-			$sql     .= ' AND um.meta_value = %s';
-			$values[] = (string) $identifier_hash;
+		if ( $network_wide && is_multisite() ) {
+			$args['blog_id'] = 0;
 		}
 
-		$sql .= ' ORDER BY u.user_login ASC';
-
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.PreparedSQL.NotPrepared -- $sql holds only placeholders and table names.
-		$user_ids = array_map( 'intval', (array) $wpdb->get_col( $wpdb->prepare( $sql, $values ) ) );
-
-		$scope_to_site = is_multisite() && ! $network_wide;
-
-		if ( ! $scope_to_site ) {
-			return $user_ids;
-		}
-
-		$blog_id    = get_current_blog_id();
-		$member_ids = array();
-
-		foreach ( $user_ids as $user_id ) {
-			$is_member = is_user_member_of_blog( $user_id, $blog_id );
-
-			if ( $is_member ) {
-				$member_ids[] = $user_id;
-			}
-		}
-
-		return $member_ids;
+		return array_map( 'intval', $this->query_users( $args ) );
 	}
 
+	/**
+	 * Runs a user query that other plugins cannot rewrite.
+	 *
+	 * Plugins that hook `pre_get_users` can replace our `meta_key`, for example to sort users
+	 * by last login, and the query then returns ordinary members as support users. A callback
+	 * on the last priority puts our arguments back, on our own query object only. Other
+	 * plugins' callbacks still run first, and the query uses the same SQL and cache as get_users().
+	 *
+	 * @since 1.12.0
+	 *
+	 * @param array $args WP_User_Query arguments.
+	 *
+	 * @return array User IDs or WP_User objects, depending on `fields`.
+	 */
+	private function query_users( $args ) {
+
+		$args['count_total'] = false;
+
+		// No arguments, so the constructor runs nothing yet.
+		$query = new WP_User_Query();
+
+		$restore_args = function ( $current_query ) use ( $query, $args ) {
+			if ( $current_query === $query ) {
+				$current_query->query_vars = WP_User_Query::fill_query_vars( $args );
+			}
+		};
+
+		add_action( 'pre_get_users', $restore_args, PHP_INT_MAX );
+		$query->prepare_query( $args );
+		remove_action( 'pre_get_users', $restore_args, PHP_INT_MAX );
+
+		$query->query();
+
+		return (array) $query->get_results();
+	}
 
 	/**
 	 * Returns the identifiers of support users on the current site whose
@@ -624,7 +657,18 @@ final class SupportUser {
 	 */
 	private function has_support_users_on_network() {
 
-		$user_ids = $this->get_ids( true );
+		$args = array(
+			'number'       => 1,
+			'fields'       => 'ID',
+			'meta_key'     => $this->user_identifier_meta_key, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+			'meta_compare' => 'EXISTS',
+		);
+
+		if ( is_multisite() ) {
+			$args['blog_id'] = 0;
+		}
+
+		$user_ids = $this->query_users( $args );
 
 		return ! empty( $user_ids );
 	}
