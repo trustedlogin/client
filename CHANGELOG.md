@@ -1,4 +1,6 @@
-## develop
+## 1.12.0 (December 14, 2026)
+
+The Grant Access popup now works for logged-in admins on sites that hide the login page, and on sites that install WordPress in its own folder. A support agent whose login fails goes back to your site to see why. Plugins that change every user list, for example to sort users by last login, no longer make a site member look like a support user. The minimum supported WordPress version is now 4.4.
 
 #### 🐛 Fixed
 
