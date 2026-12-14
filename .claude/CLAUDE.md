@@ -63,7 +63,7 @@ The `TL_DOING_TESTS` constant must be defined for tests to run (handled by `test
 ## Code Standards
 
 - **PHP Compatibility**: PHP 5.3+ (uses Sodium with polyfill support for older WordPress)
-- **WordPress Compatibility**: 5.2+ (4.4+ with sodium_compat)
+- **WordPress Compatibility**: 5.2+ (4.5+ with sodium_compat)
 - **Coding Standard**: WordPress Coding Standards (WPCS)
 - **Namespace**: `TrustedLogin\` with PSR-4 autoloading
 - **Prefixes**: `tl` or `trustedlogin` for globals
