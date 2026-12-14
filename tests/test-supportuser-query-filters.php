@@ -309,6 +309,54 @@ class SupportUserQueryFiltersTest extends WP_UnitTestCase {
 	}
 
 	// ---------------------------------------------------------------------
+	// The cloned role stays while a user holds it.
+	// ---------------------------------------------------------------------
+
+	/**
+	 * Creates the cloned support role and a user who holds it, with no
+	 * identifier meta and no recorded login.
+	 *
+	 * @return string The cloned role name.
+	 */
+	private function create_cloned_role_holder() {
+		$role = ( new SupportRole( $this->config, new Logging( $this->config ) ) )->get();
+
+		$this->assertInstanceOf( \WP_Role::class, $role, 'fixture: the cloned role must exist' );
+
+		self::factory()->user->create( array( 'role' => $role->name ) );
+
+		return $role->name;
+	}
+
+	public function test_the_cloned_role_counts_a_holder_the_plugin_has_not_seen_log_in() {
+		$role_name = $this->create_cloned_role_holder();
+		add_action( 'pre_get_users', array( $this, 'sort_users_by_last_login' ) );
+
+		$has_holders = $this->call_private( $this->support_user, 'cloned_role_has_users' );
+
+		remove_role( $role_name );
+
+		$this->assertTrue( $has_holders );
+	}
+
+	public function test_delete_keeps_the_cloned_role_held_by_a_user_the_plugin_has_not_seen_log_in() {
+		add_filter( 'pre_http_request', array( $this, 'fail_http_requests' ) );
+
+		$role_name = $this->create_cloned_role_holder();
+		list( $support_user_id, $identifier ) = $this->create_support_user();
+		wp_update_user( array( 'ID' => $support_user_id, 'role' => $role_name ) );
+		add_action( 'pre_get_users', array( $this, 'sort_users_by_last_login' ) );
+
+		$this->support_user->delete( $identifier );
+
+		$role_kept = null !== get_role( $role_name );
+
+		remove_role( $role_name );
+
+		$this->assertTrue( $role_kept, 'the role held by another user must stay' );
+	}
+
+	// ---------------------------------------------------------------------
 	// Query counts: the same as get_users() with the v1.11.0 arguments.
 	// ---------------------------------------------------------------------
 
@@ -319,6 +367,7 @@ class SupportUserQueryFiltersTest extends WP_UnitTestCase {
 		$this->create_support_user();
 		$this->create_support_user( false );
 
+		$role_name    = ( new SupportRole( $this->config, new Logging( $this->config ) ) )->get()->name;
 		$key          = 'tl_' . self::NS . '_id';
 		$support_user = $this->support_user;
 		$uninstaller  = new Uninstaller( $this->config );
@@ -347,6 +396,12 @@ class SupportUserQueryFiltersTest extends WP_UnitTestCase {
 				array( 'number' => 1, 'fields' => 'ID', 'meta_key' => $key, 'meta_compare' => 'EXISTS' ) + $network,
 				function () use ( $support_user ) {
 					$this->call_private( $support_user, 'has_support_users_on_network' );
+				},
+			),
+			'cloned_role_has_users()'        => array(
+				array( 'role' => $role_name, 'number' => 1, 'fields' => 'ID' ),
+				function () use ( $support_user ) {
+					$this->call_private( $support_user, 'cloned_role_has_users' );
 				},
 			),
 			'support_user_ids()'             => array(
