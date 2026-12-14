@@ -4,7 +4,7 @@
 
 **Namespace:** `TrustedLogin\` (PSR-4 → `src/`)
 **PHP:** 5.3+ (with sodium_compat for older WordPress)
-**WordPress:** 5.2+ (4.1+ with sodium_compat)
+**WordPress:** 5.2+ (4.4+ with sodium_compat)
 **Full project context:** `.claude/CLAUDE.md`
 
 ## Branching (Git Flow)

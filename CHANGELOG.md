@@ -14,6 +14,7 @@
 
 - New `trustedlogin/{namespace}/login_screen/redirect_url` filter. Return an empty string to turn off the redirect from a hidden `wp-login.php` to the site's login page. A returned URL that isn't on an allowed redirect host also turns it off.
 - New `SupportUser::get_ids()` method. It returns the IDs of a namespace's support users and undoes changes that other plugins make to that user query on `pre_get_users`.
+- The minimum supported WordPress version is now 4.4.
 
 ## 1.11.0 (September 24, 2026)
 

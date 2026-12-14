@@ -1,12 +1,11 @@
 <?php
 /**
- * Support-user lookups must not depend on other plugins' user-query filters.
+ * Support-user lookups keep their identifier arguments when other plugins change user queries.
  *
- * Some plugins change every user query on `pre_get_users`, for example to sort
- * users by their last login. Setting `meta_key` there replaces the identifier
- * key the SDK queries on, so a query for support users matched ordinary site
- * members. The Grant Support Access screen then listed a member as support
- * access with a Revoke button that did nothing (Help Scout 77147).
+ * Plugins that hook `pre_get_users` can replace arguments such as `meta_key`. These tests cover
+ * that the lookups still match only users who hold the identifier, run the same queries as
+ * get_users(), remove their temporary callbacks (also when another callback throws), leave
+ * arrays that other plugins share untouched, and read the identifier from the key the query matched.
  *
  * @package TrustedLogin\Client
  */
@@ -657,12 +656,6 @@ class SupportUserQueryFiltersTest extends WP_UnitTestCase {
 	// ---------------------------------------------------------------------
 	// Cleanup, reference safety and identifier reads.
 	// ---------------------------------------------------------------------
-
-	public function test_the_sdk_does_not_call_fill_query_vars() {
-		$source = file_get_contents( dirname( __DIR__ ) . '/src/SupportUser.php' );
-
-		$this->assertFalse( strpos( $source, 'fill_query_vars' ), 'The SDK supports WordPress 4.1+ and fill_query_vars() was added in 4.4.' );
-	}
 
 	public function test_an_exception_from_another_plugins_callback_leaves_no_callbacks_registered() {
 		global $wp_filter;

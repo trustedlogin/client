@@ -469,7 +469,7 @@ final class SupportUser {
 		$support_users = array();
 
 		foreach ( $users as $user ) {
-			$user_identifier = get_user_option( $this->user_identifier_meta_key, $user->ID );
+			$user_identifier = get_user_meta( $user->ID, $this->user_identifier_meta_key, true );
 
 			if ( ! is_string( $user_identifier ) || '' === $user_identifier ) {
 				continue;
@@ -485,9 +485,8 @@ final class SupportUser {
 	 * Returns the IDs of users who hold this namespace's identifier.
 	 *
 	 * Other plugins change user queries on `pre_get_users`, for example setting `meta_key`
-	 * to sort users by last login. That replaces the identifier key, and the query then
-	 * returns ordinary site members as support users. The lookup runs through
-	 * {@see SupportUser::query_users()}, which puts our arguments back.
+	 * to sort users by last login. The lookup runs through {@see SupportUser::query_users()},
+	 * which keeps those changes from replacing the identifier key.
 	 *
 	 * @since 1.12.0
 	 *
@@ -512,18 +511,20 @@ final class SupportUser {
 	}
 
 	/**
-	 * Runs a user query that other plugins cannot rewrite.
+	 * Runs a user query whose arguments other plugins cannot rewrite.
 	 *
-	 * Plugins that hook `pre_get_users` can replace our `meta_key`, for example to sort users
-	 * by last login, and the query then returns ordinary members as support users. A callback
-	 * on the last priority puts our arguments back, on our own query object only. Other
-	 * plugins' callbacks still run first, and the query uses the same SQL and cache as get_users().
+	 * Plugins that hook `pre_get_users` can replace arguments such as `meta_key`, for example
+	 * to sort users by last login, and a support-user query would then match ordinary members.
+	 * A callback on the last priority puts our arguments back, on our own query object only.
+	 * Other plugins' callbacks still run first, and the query uses the same SQL and cache as get_users().
 	 *
 	 * @since 1.12.0
 	 *
 	 * @param array $args WP_User_Query arguments.
 	 *
 	 * @return array User IDs or WP_User objects, depending on `fields`.
+	 *
+	 * @throws \Exception When a `pre_get_users` callback throws; our callbacks are removed first.
 	 */
 	private function query_users( $args ) {
 
@@ -534,12 +535,22 @@ final class SupportUser {
 
 		$restore_args = function ( $current_query ) use ( $query, $args ) {
 			if ( $current_query === $query ) {
-				$current_query->query_vars = WP_User_Query::fill_query_vars( $args );
+				// Bind query_vars to a new array so a shared array another plugin set stays untouched.
+				$restored                  = WP_User_Query::fill_query_vars( $args );
+				$current_query->query_vars =& $restored;
 			}
 		};
 
 		add_action( 'pre_get_users', $restore_args, PHP_INT_MAX );
-		$query->prepare_query( $args );
+
+		try {
+			$query->prepare_query( $args );
+		} catch ( \Exception $e ) {
+			remove_action( 'pre_get_users', $restore_args, PHP_INT_MAX );
+
+			throw $e;
+		}
+
 		remove_action( 'pre_get_users', $restore_args, PHP_INT_MAX );
 
 		$query->query();
@@ -583,7 +594,7 @@ final class SupportUser {
 				continue;
 			}
 
-			$user_identifier = get_user_option( $this->user_identifier_meta_key, $support_user->ID );
+			$user_identifier = get_user_meta( $support_user->ID, $this->user_identifier_meta_key, true );
 
 			if ( ! is_string( $user_identifier ) || '' === $user_identifier ) {
 				continue;
