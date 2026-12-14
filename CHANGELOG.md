@@ -1,6 +1,6 @@
 ## 1.12.0 (December 14, 2026)
 
-The Grant Access popup now works for logged-in admins on sites that hide the login page, and on sites that install WordPress in its own folder. A support agent whose login fails goes back to your site to see why. Plugins that change every user list, for example to sort users by last login, no longer make a site member look like a support user. The minimum supported WordPress version is now 4.4.
+The Grant Access popup now works for logged-in admins on sites that hide the login page, and on sites that install WordPress in its own folder. A support agent whose login fails goes back to your site to see why. Plugins that change every user list, for example to sort users by last login, no longer make a site member look like a support user. The minimum supported WordPress version is now 4.5.
 
 #### 🐛 Fixed
 
@@ -17,7 +17,7 @@ The Grant Access popup now works for logged-in admins on sites that hide the log
 
 - New `trustedlogin/{namespace}/login_screen/redirect_url` filter. Return an empty string to turn off the redirect from a hidden `wp-login.php` to the site's login page. A returned URL that isn't on an allowed redirect host also turns it off.
 - New `SupportUser::get_ids()` method. It returns the IDs of a namespace's support users and undoes changes that other plugins make to that user query on `pre_get_users`.
-- The minimum supported WordPress version is now 4.4.
+- The minimum supported WordPress version is now 4.5.
 
 ## 1.11.0 (September 24, 2026)
 

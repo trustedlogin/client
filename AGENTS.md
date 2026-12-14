@@ -4,7 +4,7 @@
 
 **Namespace:** `TrustedLogin\` (PSR-4 → `src/`)
 **PHP:** 5.3+ (with sodium_compat for older WordPress)
-**WordPress:** 5.2+ (4.4+ with sodium_compat)
+**WordPress:** 5.2+ (4.5+ with sodium_compat)
 **Full project context:** `.claude/CLAUDE.md`
 
 ## Branching (Git Flow)
@@ -109,7 +109,7 @@ What follows from that:
 - Each lookup passes the same arguments as the equivalent `get_users()` call, so the SQL, the query count and the user-query cache match it.
 - Changes made on `pre_user_query` (the SQL clauses) or `users_pre_query` (a short circuit) still apply, as they do for `get_users()`.
 - A callback that another plugin adds at `PHP_INT_MAX` while `pre_get_users` is running runs after ours, so its changes still apply. `exists()` can then return a member, and `Client::grant_access()` returns an error without changing that member (`SupportUser::extend()` refuses a user with no site hash). Running ours again after it would run every other callback twice, and checking each result would add a query to every lookup.
-- `WP_User_Query::fill_query_vars()` was added in WordPress 4.4, which sets the SDK's minimum WordPress version.
+- `WP_User_Query::fill_query_vars()` was added in WordPress 4.4. The SDK's minimum is 4.5, set by `wp_add_inline_script()` on the Grant Access screen.
 
 These do not work here:
 
@@ -154,4 +154,4 @@ Default to writing no comments. A well-named identifier and the code that follow
 
 The SDK runtime supports **PHP 5.3+** (per `composer.json` and `.phpcs.xml.dist`'s `testVersion`). New code must run on 5.3 — no `\Throwable`, no `finally`, no `static function () {}`, no `??` null coalesce, no return-type hints, no arrow functions. Build/test environments are PHP 7.4+ (PHPStan `phpVersion: 70400`, PHPUnit on 8.2), but anything the SDK actually ships has to clear the 5.3 bar.
 
-The SDK also supports **WordPress 4.4+**. Use `Utils::doing_ajax()`, `Utils::doing_cron()` and `Utils::get_url_part()` instead of `wp_doing_ajax()` (4.7), `wp_doing_cron()` (4.8) and the component argument of `wp_parse_url()` (4.7).
+The SDK also supports **WordPress 4.5+**. Use `Utils::doing_ajax()`, `Utils::doing_cron()` and `Utils::get_url_part()` instead of `wp_doing_ajax()` (4.7), `wp_doing_cron()` (4.8) and the component argument of `wp_parse_url()` (4.7).
