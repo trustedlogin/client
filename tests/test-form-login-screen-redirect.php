@@ -808,6 +808,68 @@ class TrustedLoginFormLoginScreenRedirectTest extends WP_UnitTestCase {
 		);
 	}
 
+	public function test_logged_out_redirect_to_restores_the_folder_a_proxy_removed() {
+		$redirect_to = $this->logged_out_redirect_to(
+			'/wp-login.php?action=trustedlogin&ns=' . self::NS . '&origin=https%3A%2F%2Fvendor.example.test',
+			'http://example.org/blog'
+		);
+
+		$this->assertSame(
+			'http://example.org/blog/wp-login.php' . $this->logged_out_grant_query(),
+			$redirect_to
+		);
+	}
+
+	public function test_logged_out_redirect_to_treats_a_sibling_folder_as_outside_the_site_path() {
+		$redirect_to = $this->logged_out_redirect_to(
+			'/blogger/wp-login.php?action=trustedlogin&ns=' . self::NS . '&origin=https%3A%2F%2Fvendor.example.test',
+			'http://example.org/blog'
+		);
+
+		$this->assertSame(
+			'http://example.org/blog/wp-login.php' . $this->logged_out_grant_query(),
+			$redirect_to
+		);
+	}
+
+	public function test_logged_out_redirect_to_keeps_a_renamed_slug_outside_the_site_path() {
+		$redirect_to = $this->logged_out_redirect_to(
+			'/secret-login/?action=trustedlogin&ns=' . self::NS . '&origin=https%3A%2F%2Fvendor.example.test',
+			'http://example.org/blog'
+		);
+
+		$this->assertSame(
+			'http://example.org/secret-login/' . $this->logged_out_grant_query(),
+			$redirect_to
+		);
+	}
+
+	public function test_logged_out_redirect_to_uses_the_site_login_page_for_a_request_that_names_another_host() {
+		$redirect_to = $this->logged_out_redirect_to(
+			'//evil.example.test/wp-login.php?action=trustedlogin&ns=' . self::NS . '&origin=https%3A%2F%2Fvendor.example.test'
+		);
+
+		$this->assertSame(
+			untrailingslashit( site_url() ) . '/wp-login.php' . $this->logged_out_grant_query(),
+			$redirect_to
+		);
+	}
+
+	public function test_logged_out_redirect_to_uses_the_site_login_page_without_a_request_uri() {
+		$this->grant_request( array( 'origin' => 'https://vendor.example.test' ) );
+		unset( $_SERVER['REQUEST_URI'], $_REQUEST['redirect_to'] );
+
+		global $wp_actions;
+		$wp_actions['login_init'] = 1; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+
+		$this->form->maybe_print_request_screen();
+
+		$this->assertSame(
+			untrailingslashit( site_url() ) . '/wp-login.php' . $this->logged_out_grant_query(),
+			$_REQUEST['redirect_to']
+		);
+	}
+
 	public function test_logged_out_redirect_to_keeps_only_the_grant_screen_args() {
 		$redirect_to = $this->logged_out_redirect_to(
 			'/wp-login.php?action=trustedlogin&ns=' . self::NS . '&origin=https%3A%2F%2Fvendor.example.test&unrelated=x&redirect_to=https%3A%2F%2Fevil.example.test'
