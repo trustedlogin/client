@@ -394,10 +394,6 @@ class Utils {
 	 * @return bool
 	 */
 	public static function doing_ajax() {
-		if ( function_exists( 'wp_doing_ajax' ) ) {
-			return wp_doing_ajax();
-		}
-
 		// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WordPress core hook.
 		return (bool) apply_filters( 'wp_doing_ajax', defined( 'DOING_AJAX' ) && DOING_AJAX );
 	}
@@ -412,10 +408,6 @@ class Utils {
 	 * @return bool
 	 */
 	public static function doing_cron() {
-		if ( function_exists( 'wp_doing_cron' ) ) {
-			return wp_doing_cron();
-		}
-
 		// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WordPress core hook.
 		return (bool) apply_filters( 'wp_doing_cron', defined( 'DOING_CRON' ) && DOING_CRON );
 	}
