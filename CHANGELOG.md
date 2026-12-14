@@ -9,6 +9,7 @@
 - On sites where WordPress is installed in its own folder, logging in from the Grant Access popup led to a broken address with the folder name twice (for example `/wp/wp/wp-login.php`).
 - On sites with a plugin that changes every user list (for example, to sort users by last login), the Grant Access screen showed an ordinary site member as having support access, with a Revoke Access button that did nothing.
 - On those multisite networks, uninstalling could delete users who belonged to no site even though they were not support users.
+- On sites with such a plugin, when expired support access was removed while access was being granted again, the new support user could lose its role.
 
 #### 💻 Developer Updates
 

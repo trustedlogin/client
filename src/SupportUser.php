@@ -649,7 +649,7 @@ final class SupportUser {
 			return false;
 		}
 
-		$holders = get_users(
+		$holders = $this->query_users(
 			array(
 				'role'   => $this->role->get_name(),
 				'number' => 1,

@@ -95,7 +95,7 @@ Don't switch one read to `get_user_meta()`. For anything the SDK stored, the two
 
 ### Querying for support users
 
-Every user query that looks for support users goes through the private `SupportUser::query_users( $args )`: `exists()`, `get()`, `get_all()`, `get_ids()` and `has_support_users_on_network()` all call it. Don't call `get_users()` or `new WP_User_Query( $args )` for them.
+Every user query that looks for support users goes through the private `SupportUser::query_users( $args )`: `exists()`, `get()`, `get_all()`, `get_ids()`, `has_support_users_on_network()` and `cloned_role_has_users()` (which looks for users who hold the cloned role) all call it. Don't call `get_users()` or `new WP_User_Query( $args )` for them.
 
 Plugins change every user query on `pre_get_users`, for example setting `meta_key` to sort users by last login. That replaces the identifier key, and the query then returns ordinary members as support users. `query_users()` undoes those changes on its own query only:
 
