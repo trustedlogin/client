@@ -399,7 +399,7 @@ class Endpoint {
 	 * @return bool Whether the redirect was sent.
 	 */
 	private function redirect_to_trusted_url( $url ) {
-		$host = wp_parse_url( $url, PHP_URL_HOST );
+		$host = Utils::get_url_part( $url, 'host' );
 
 		$allow_host = function ( $hosts ) use ( $host ) {
 			$hosts[] = $host;
@@ -464,7 +464,7 @@ class Endpoint {
 		if ( ! is_string( $raw_referer ) || '' === $raw_referer ) {
 			return '';
 		}
-		$referer_host = wp_parse_url( $raw_referer, PHP_URL_HOST );
+		$referer_host = Utils::get_url_part( $raw_referer, 'host' );
 		if ( ! $referer_host ) {
 			return '';
 		}
@@ -510,7 +510,7 @@ class Endpoint {
 			if ( '' === $allowed_url ) {
 				continue;
 			}
-			$allowed_host = wp_parse_url( $allowed_url, PHP_URL_HOST );
+			$allowed_host = Utils::get_url_part( $allowed_url, 'host' );
 			if ( $allowed_host && strcasecmp( $allowed_host, $referer_host ) === 0 ) {
 				// Render the CONFIGURED URL (drops attacker-chosen
 				// path/query). esc_url_raw also gates scheme.

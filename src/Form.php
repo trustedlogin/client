@@ -280,8 +280,8 @@ final class Form {
 		$request_method = isset( $_SERVER['REQUEST_METHOD'] ) ? strtoupper( sanitize_text_field( wp_unslash( $_SERVER['REQUEST_METHOD'] ) ) ) : 'GET';
 		$is_get_request = in_array( $request_method, array( 'GET', 'HEAD' ), true );
 
-		$is_background_request = wp_doing_ajax()
-			|| wp_doing_cron()
+		$is_background_request = Utils::doing_ajax()
+			|| Utils::doing_cron()
 			|| ( defined( 'REST_REQUEST' ) && REST_REQUEST )
 			|| ( defined( 'WP_CLI' ) && WP_CLI );
 
@@ -311,7 +311,7 @@ final class Form {
 			$login_path = '/';
 		}
 
-		$default_login_path = (string) wp_parse_url( untrailingslashit( get_option( 'siteurl' ) ) . '/wp-login.php', PHP_URL_PATH );
+		$default_login_path = (string) Utils::get_url_part( untrailingslashit( get_option( 'siteurl' ) ) . '/wp-login.php', 'path' );
 
 		$login_page_moved = ( $login_path !== $default_login_path ) || ( '' !== $login_query );
 

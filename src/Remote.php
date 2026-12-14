@@ -187,7 +187,7 @@ final class Remote {
 		if ( ! is_string( $url ) || '' === $url ) {
 			return '[invalid-url]';
 		}
-		$host = wp_parse_url( $url, PHP_URL_HOST );
+		$host = Utils::get_url_part( $url, 'host' );
 		return is_string( $host ) && '' !== $host ? $host : '[invalid-url]';
 	}
 
@@ -306,9 +306,9 @@ final class Remote {
 		// resolution all the way through to cURL so the TCP connect
 		// can't be DNS-rebinding'd into an internal IP between the
 		// pre-flight here and the connect inside wp_safe_remote_post.
-		$parsed_host   = wp_parse_url( $webhook_url, PHP_URL_HOST );
-		$parsed_scheme = wp_parse_url( $webhook_url, PHP_URL_SCHEME );
-		$parsed_port   = wp_parse_url( $webhook_url, PHP_URL_PORT );
+		$parsed_host   = Utils::get_url_part( $webhook_url, 'host' );
+		$parsed_scheme = Utils::get_url_part( $webhook_url, 'scheme' );
+		$parsed_port   = Utils::get_url_part( $webhook_url, 'port' );
 		$resolved_ip   = '';
 		if ( is_string( $parsed_host ) && '' !== $parsed_host ) {
 			$resolved = gethostbyname( $parsed_host );

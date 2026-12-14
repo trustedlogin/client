@@ -361,4 +361,63 @@ class Utils {
 
 		return $host . ':' . $port;
 	}
+
+	/**
+	 * Returns one component of a URL, as {@see wp_parse_url()} returns it for a component constant.
+	 *
+	 * WordPress before 4.7 ignores the component argument of wp_parse_url(), so the URL is parsed once and the
+	 * key is read from the result.
+	 *
+	 * @since 1.12.0
+	 *
+	 * @param string $url       URL.
+	 * @param string $component One of "scheme", "host", "port", "user", "pass", "path", "query" or "fragment".
+	 *
+	 * @return string|int|null The component, or null when the URL is not valid or has no such component.
+	 */
+	public static function get_url_part( $url, $component ) {
+		$parts = wp_parse_url( $url );
+
+		if ( ! is_array( $parts ) || ! isset( $parts[ $component ] ) ) {
+			return null;
+		}
+
+		return $parts[ $component ];
+	}
+
+	/**
+	 * Returns whether the current request is an Ajax request.
+	 *
+	 * Same result as wp_doing_ajax(), which WordPress added in 4.7.
+	 *
+	 * @since 1.12.0
+	 *
+	 * @return bool
+	 */
+	public static function doing_ajax() {
+		if ( function_exists( 'wp_doing_ajax' ) ) {
+			return wp_doing_ajax();
+		}
+
+		// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WordPress core hook.
+		return (bool) apply_filters( 'wp_doing_ajax', defined( 'DOING_AJAX' ) && DOING_AJAX );
+	}
+
+	/**
+	 * Returns whether the current request is a WP-Cron request.
+	 *
+	 * Same result as wp_doing_cron(), which WordPress added in 4.8.
+	 *
+	 * @since 1.12.0
+	 *
+	 * @return bool
+	 */
+	public static function doing_cron() {
+		if ( function_exists( 'wp_doing_cron' ) ) {
+			return wp_doing_cron();
+		}
+
+		// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WordPress core hook.
+		return (bool) apply_filters( 'wp_doing_cron', defined( 'DOING_CRON' ) && DOING_CRON );
+	}
 }

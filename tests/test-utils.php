@@ -244,6 +244,35 @@ class TrustedLoginUtilsTest extends WP_UnitTestCase {
 		);
 	}
 
+	/**
+	 * @covers \TrustedLogin\Utils::get_url_part
+	 */
+	public function test_get_url_part_returns_the_component_or_null() {
+		$url = 'https://example.test:8443/wp/wp-login.php?a=1';
+
+		$this->assertSame( 'https', Utils::get_url_part( $url, 'scheme' ) );
+		$this->assertSame( 'example.test', Utils::get_url_part( $url, 'host' ) );
+		$this->assertSame( 8443, Utils::get_url_part( $url, 'port' ) );
+		$this->assertSame( '/wp/wp-login.php', Utils::get_url_part( $url, 'path' ) );
+		$this->assertNull( Utils::get_url_part( $url, 'fragment' ) );
+		$this->assertNull( Utils::get_url_part( 'http:///', 'host' ) );
+	}
+
+	/**
+	 * @covers \TrustedLogin\Utils::doing_ajax
+	 * @covers \TrustedLogin\Utils::doing_cron
+	 */
+	public function test_doing_ajax_and_doing_cron_follow_the_wordpress_filters() {
+		$this->assertSame( wp_doing_ajax(), Utils::doing_ajax() );
+		$this->assertSame( wp_doing_cron(), Utils::doing_cron() );
+
+		add_filter( 'wp_doing_ajax', '__return_true' );
+		add_filter( 'wp_doing_cron', '__return_true' );
+
+		$this->assertTrue( Utils::doing_ajax() );
+		$this->assertTrue( Utils::doing_cron() );
+	}
+
 	public function tearDown(): void {
 		parent::tearDown();
 	}
