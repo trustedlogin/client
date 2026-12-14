@@ -4,7 +4,7 @@
 
 **Namespace:** `TrustedLogin\` (PSR-4 → `src/`)
 **PHP:** 5.3+ (with sodium_compat for older WordPress)
-**WordPress:** 5.2+ (4.1+ with sodium_compat)
+**WordPress:** 5.2+ (4.4+ with sodium_compat)
 **Full project context:** `.claude/CLAUDE.md`
 
 ## Branching (Git Flow)
@@ -78,12 +78,55 @@ Each of these was asserted wrongly here first, then checked in WordPress core.
 - **WP-Cron unschedules a single event before firing it, and never checks that anyone is listening.** In `wp-cron.php`, recurring events are rescheduled first, then single events are unscheduled, then `do_action_ref_array()` runs. An event whose handler is not registered — because the plugin is inactive — is consumed and gone. Anything relying on a one-shot event to enforce expiry needs a backstop that survives the plugin being off.
 - **`wp_privacy_delete_old_export_files` is the only hourly event core schedules**, and `default-filters.php` re-creates it on every `init` guarded only by `wp_installing()`. Everything else core schedules is twicedaily or slower, and the two daily cleanup events are scheduled from `wp-admin/admin.php`, so they only exist once someone loads an admin page.
 
+## Finding support users
+
+A support user is a user who holds this namespace's identifier meta, `tl_{ns}_id`. `src/SupportUser.php` and `src/Uninstaller.php` follow the rules below, and `tests/test-supportuser-query-filters.php` tests the query rules.
+
+### Where the meta lives
+
+- `tl_{ns}_id` and `tl_{ns}_site_hash` are network-wide. `SupportUser::setup()` writes them with `update_user_option( ..., true )`, which stores the plain key.
+- `tl_{ns}_expires` and `tl_{ns}_created_by` are per site. `update_user_option()` without `true` stores them as `{blog_prefix}tl_{ns}_expires`.
+
+### Reading the identifier
+
+Read it with `get_user_option( $this->user_identifier_meta_key, $user_id )`, as every read in the SDK does. For a network-wide key it returns the plain value.
+
+Don't switch one read to `get_user_meta()`. For anything the SDK stored, the two return the same value, and a mix lets two reads of the same user disagree. Change how a key is read only for a case stored data can reach: check every write of the key first, for example `git log -p -S'user_identifier_meta_key' -- src/`.
+
+### Querying for support users
+
+Every user query that looks for support users goes through the private `SupportUser::query_users( $args )`: `exists()`, `get()`, `get_all()`, `get_ids()`, `has_support_users_on_network()` and `cloned_role_has_users()` (which looks for users who hold the cloned role) all call it. Don't call `get_users()` or `new WP_User_Query( $args )` for them.
+
+Plugins change every user query on `pre_get_users`, for example setting `meta_key` to sort users by last login. That replaces the identifier key, and the query then returns ordinary members as support users. `query_users()` undoes those changes on its own query only:
+
+1. It creates an empty `WP_User_Query` and adds a `pre_get_users` callback at `PHP_INT_MAX`.
+2. `prepare_query( $args )` runs every plugin's callback, then ours. When the query is our own object, ours replaces `query_vars` with a new array from `WP_User_Query::fill_query_vars( $args )`, so an array another plugin shares between queries keeps its values.
+3. It removes the callback, also when another plugin's callback throws, then runs `query()`.
+
+What follows from that:
+
+- Other plugins' callbacks still run, on our query and on theirs, including when a lookup runs inside another plugin's `pre_get_users` callback.
+- Each lookup passes the same arguments as the equivalent `get_users()` call, so the SQL, the query count and the user-query cache match it.
+- Changes made on `pre_user_query` (the SQL clauses) or `users_pre_query` (a short circuit) still apply, as they do for `get_users()`.
+- A callback that another plugin adds at `PHP_INT_MAX` while `pre_get_users` is running runs after ours, so its changes still apply. `exists()` can then return a member, and `Client::grant_access()` returns an error without changing that member (`SupportUser::extend()` refuses a user with no site hash). Running ours again after it would run every other callback twice, and checking each result would add a query to every lookup.
+- `WP_User_Query::fill_query_vars()` was added in WordPress 4.4, which sets the SDK's minimum WordPress version.
+
+These do not work here:
+
+- **Raw SQL on `usermeta`.** It has to rebuild the per-site capabilities join and the cache that `get_users()` already has. Checking membership with `is_user_member_of_blog()` instead misses users of archived, spam and deleted sites: it returns false for those sites, while `get_users( array( 'blog_id' => $id ) )` still finds their users.
+- **`remove_all_filters( 'pre_get_users' )`, then adding the callbacks back.** A lookup can run while WordPress is running that hook (inside another plugin's callback), and emptying the hook then skips the rest of its callbacks for the outer query. It also turns off every other plugin's callbacks during our query, and covers only the hooks it names.
+- **Adding a `meta_query` next to the plugin's `meta_key`.** WordPress joins the two with AND, so a support user without the plugin's meta (one who has never logged in) drops out.
+
+Two checks catch what `query_users()` does not undo: `get_all()` drops any user it gets back without an identifier, and network uninstall (`Uninstaller::delete_unclaimed_support_users()`) deletes only users who hold one. `exists()` and `get()` return the first match without that check.
+
+A change to a lookup or to an identifier read needs a test that fails without it. Run the tests on multisite (the default) and on single site (see `tests/AGENTS.md`, Multisite test-environment quirks).
+
 ## Testing traps
 
 - **`update_user_option()` prefixes the meta key with the blog name unless you pass `$global = true`.** `SupportUser::setup()` passes it for the identifier and site-hash keys but not for `expires`/`created_by`. A fixture that seeds meta without the flag writes `wp_tl_{ns}_id` while the code queries `tl_{ns}_id`, so `get_all()` returns nothing and the test fails for a reason that has nothing to do with the code under test.
 - **`SupportUser::get()` re-hashes any identifier longer than 32 characters.** `Encryption::hash()` emits exactly 32 (16 bytes hex), so a stored identifier passes through untouched — but a fixture seeded with `wp_generate_uuid4()` (36 chars) gets hashed again and never matches. Seed identifiers at 32 characters.
 - **`phpstan` must run inside the wp-env container.** On a PHP 8.4 host it fatals inside its own phar (`ReflectionClassConstant::IS_PUBLIC` type incompatibility) — a tooling failure that reads like a code error. Use `wp-env run tests-cli --env-cwd=wp-content/plugins/client vendor/bin/phpstan analyse`.
-- **`phpcs` currently aborts on `src/SupportUser.php`** with `An error occurred during processing; checking has been aborted. (Internal.Exception)` from a sniff crash, so that file is not actually being linted. This predates any recent change; a clean phpcs run on it is not evidence the file is clean.
+- **On a PHP 8.4 host, `phpcs` aborts on `src/SupportUser.php`** with `An error occurred during processing; checking has been aborted. (Internal.Exception)`, so the file is not linted. Run it inside the wp-env container, where it lints the file: `wp-env run tests-cli --env-cwd=wp-content/plugins/client vendor/bin/phpcs`.
 
 ## Comment Discipline
 

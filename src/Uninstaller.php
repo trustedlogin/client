@@ -346,18 +346,7 @@ final class Uninstaller {
 
 		$support_user = new SupportUser( $this->config, $this->logging );
 
-		$args = array(
-			'meta_key'     => $support_user->user_identifier_meta_key, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key -- @phpstan-ignore-line
-			'meta_compare' => 'EXISTS',
-			'fields'       => 'ID',
-			'number'       => -1,
-		);
-
-		if ( $network_wide && is_multisite() ) {
-			$args['blog_id'] = 0;
-		}
-
-		return array_map( 'intval', (array) get_users( $args ) );
+		return $support_user->get_ids( $network_wide );
 	}
 
 	/**
@@ -413,9 +402,17 @@ final class Uninstaller {
 		require_once ABSPATH . 'wp-admin/includes/user.php';
 		require_once ABSPATH . 'wp-admin/includes/ms.php';
 
-		$deleted = 0;
+		$support_user = new SupportUser( $this->config, $this->logging );
+		$deleted      = 0;
 
 		foreach ( $user_ids as $user_id ) {
+			$identifier = get_user_option( $support_user->user_identifier_meta_key, $user_id ); // @phpstan-ignore-line
+
+			// Delete only users who carry this namespace's identifier.
+			if ( ! is_string( $identifier ) || '' === $identifier ) {
+				continue;
+			}
+
 			$sites = get_blogs_of_user( $user_id, true );
 
 			if ( ! empty( $sites ) ) {
