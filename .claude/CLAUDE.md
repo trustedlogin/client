@@ -30,7 +30,7 @@ composer phpstan                # Run static analysis
 2. **Config** (`src/Config.php`) - Validates and stores configuration (API keys, vendor info, decay time, capabilities).
 3. **SiteAccess** (`src/SiteAccess.php`) - Manages syncing encrypted secrets to TrustedLogin SaaS.
 4. **Endpoint** (`src/Endpoint.php`) - Creates the unique login endpoint URL for support access.
-5. **SupportUser** (`src/SupportUser.php`) - Creates/manages the temporary WordPress admin user with custom role.
+5. **SupportUser** (`src/SupportUser.php`) - Creates/manages the temporary WordPress admin user with custom role. Every query for support users goes through `query_users()`; see "Finding support users" in `AGENTS.md`.
 
 ### Supporting Components
 - **Encryption** (`src/Encryption.php`) - Sodium-based encryption for secure credential exchange with TrustedLogin servers.
@@ -56,6 +56,7 @@ Tests are in `tests/` directory with `test-` prefix. Key test files:
 - `test-encryption.php` - Encryption/decryption
 - `test-siteaccess.php` - SaaS sync operations
 - `test-users.php` - Support user creation/deletion
+- `test-supportuser-query-filters.php` - Support-user lookups when other plugins change user queries
 
 The `TL_DOING_TESTS` constant must be defined for tests to run (handled by `tests/bootstrap.php`).
 
