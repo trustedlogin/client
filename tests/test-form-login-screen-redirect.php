@@ -667,7 +667,7 @@ class FormLoginScreenRedirectTest extends WP_UnitTestCase {
 	public function test_logged_out_redirect_to_keeps_wordpress_subfolder_once() {
 		global $wp_actions;
 
-		update_option( 'siteurl', 'http://example.org/wp' );
+		$this->set_siteurl( 'http://example.org/wp' );
 
 		$_SERVER['REQUEST_URI'] = '/wp/wp-login.php?action=trustedlogin&ns=' . self::NS . '&origin=https%3A%2F%2Fvendor.example.test&redirect_to=https%3A%2F%2Fevil.example.test';
 		$this->grant_request(
@@ -684,6 +684,138 @@ class FormLoginScreenRedirectTest extends WP_UnitTestCase {
 		$this->assertSame(
 			'http://example.org/wp/wp-login.php?action=trustedlogin&ns=' . self::NS . '&origin=https%3A%2F%2Fvendor.example.test',
 			$_REQUEST['redirect_to']
+		);
+	}
+
+	/**
+	 * Runs maybe_print_request_screen() for a logged-out visitor and returns the redirect_to it sets.
+	 *
+	 * @param string      $request_uri Request path and query.
+	 * @param string|null $siteurl     Value for the siteurl option, or null to keep it.
+	 */
+	private function logged_out_redirect_to( $request_uri, $siteurl = null ) {
+		global $wp_actions;
+
+		if ( null !== $siteurl ) {
+			$this->set_siteurl( $siteurl );
+		}
+
+		$_SERVER['REQUEST_URI'] = $request_uri;
+		$this->grant_request(
+			array(
+				'origin'      => 'https://vendor.example.test',
+				'redirect_to' => 'https://evil.example.test',
+			)
+		);
+
+		unset( $_REQUEST['redirect_to'] );
+		$wp_actions['login_init'] = 1; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+
+		$this->form->maybe_print_request_screen();
+
+		return $_REQUEST['redirect_to'];
+	}
+
+	/**
+	 * Sets siteurl through a filter, which also works when the test environment defines WP_SITEURL.
+	 */
+	private function set_siteurl( $siteurl ) {
+		add_filter(
+			'pre_option_siteurl',
+			function () use ( $siteurl ) {
+				return $siteurl;
+			},
+			20
+		);
+	}
+
+	private function logged_out_grant_query() {
+		return '?action=trustedlogin&ns=' . self::NS . '&origin=https%3A%2F%2Fvendor.example.test';
+	}
+
+	public function test_logged_out_redirect_to_keeps_the_login_page_of_a_root_install() {
+		$redirect_to = $this->logged_out_redirect_to(
+			'/wp-login.php?action=trustedlogin&ns=' . self::NS . '&origin=https%3A%2F%2Fvendor.example.test&redirect_to=https%3A%2F%2Fevil.example.test'
+		);
+
+		$this->assertSame(
+			untrailingslashit( site_url() ) . '/wp-login.php' . $this->logged_out_grant_query(),
+			$redirect_to
+		);
+	}
+
+	public function test_logged_out_redirect_to_keeps_the_blog_subfolder_once() {
+		$redirect_to = $this->logged_out_redirect_to(
+			'/blog/wp-login.php?action=trustedlogin&ns=' . self::NS . '&origin=https%3A%2F%2Fvendor.example.test',
+			'http://example.org/blog'
+		);
+
+		$this->assertSame(
+			'http://example.org/blog/wp-login.php' . $this->logged_out_grant_query(),
+			$redirect_to
+		);
+	}
+
+	public function test_logged_out_redirect_to_keeps_the_wordpress_folder_once_when_home_is_the_site_root() {
+		add_filter(
+			'pre_option_home',
+			function () {
+				return 'http://example.org';
+			},
+			20
+		);
+
+		$redirect_to = $this->logged_out_redirect_to(
+			'/wp/wp-login.php?action=trustedlogin&ns=' . self::NS . '&origin=https%3A%2F%2Fvendor.example.test',
+			'http://example.org/wp'
+		);
+
+		$this->assertSame(
+			'http://example.org/wp/wp-login.php' . $this->logged_out_grant_query(),
+			$redirect_to
+		);
+	}
+
+	public function test_logged_out_redirect_to_ignores_a_login_url_filter_that_points_to_a_front_end_page() {
+		add_filter(
+			'login_url',
+			function () {
+				return home_url( '/member-login/' );
+			}
+		);
+
+		$redirect_to = $this->logged_out_redirect_to(
+			'/wp-login.php?action=trustedlogin&ns=' . self::NS . '&origin=https%3A%2F%2Fvendor.example.test'
+		);
+
+		$this->assertSame(
+			untrailingslashit( site_url() ) . '/wp-login.php' . $this->logged_out_grant_query(),
+			$redirect_to
+		);
+		$this->assertStringNotContainsString( 'member-login', $redirect_to );
+	}
+
+	public function test_logged_out_redirect_to_stays_on_a_renamed_login_slug() {
+		$this->hide_login_page();
+
+		$redirect_to = $this->logged_out_redirect_to(
+			'/secret-login/?action=trustedlogin&ns=' . self::NS . '&origin=https%3A%2F%2Fvendor.example.test'
+		);
+
+		$this->assertSame(
+			untrailingslashit( site_url() ) . '/secret-login/' . $this->logged_out_grant_query(),
+			$redirect_to
+		);
+	}
+
+	public function test_logged_out_redirect_to_keeps_only_the_grant_screen_args() {
+		$redirect_to = $this->logged_out_redirect_to(
+			'/wp-login.php?action=trustedlogin&ns=' . self::NS . '&origin=https%3A%2F%2Fvendor.example.test&unrelated=x&redirect_to=https%3A%2F%2Fevil.example.test'
+		);
+
+		$this->assertSame(
+			untrailingslashit( site_url() ) . '/wp-login.php' . $this->logged_out_grant_query(),
+			$redirect_to
 		);
 	}
 }
