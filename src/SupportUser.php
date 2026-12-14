@@ -469,7 +469,7 @@ final class SupportUser {
 		$support_users = array();
 
 		foreach ( $users as $user ) {
-			$user_identifier = get_user_meta( $user->ID, $this->user_identifier_meta_key, true );
+			$user_identifier = get_user_option( $this->user_identifier_meta_key, $user->ID );
 
 			if ( ! is_string( $user_identifier ) || '' === $user_identifier ) {
 				continue;
@@ -594,7 +594,7 @@ final class SupportUser {
 				continue;
 			}
 
-			$user_identifier = get_user_meta( $support_user->ID, $this->user_identifier_meta_key, true );
+			$user_identifier = get_user_option( $this->user_identifier_meta_key, $support_user->ID );
 
 			if ( ! is_string( $user_identifier ) || '' === $user_identifier ) {
 				continue;

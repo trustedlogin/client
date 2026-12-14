@@ -358,7 +358,7 @@ final class Uninstaller {
 		$support_user = new SupportUser( $this->config, $this->logging );
 
 		foreach ( $this->support_user_ids() as $user_id ) {
-			$identifier = get_user_meta( $user_id, $support_user->user_identifier_meta_key, true ); // @phpstan-ignore-line
+			$identifier = get_user_option( $support_user->user_identifier_meta_key, $user_id ); // @phpstan-ignore-line
 
 			if ( ! is_string( $identifier ) || '' === $identifier ) {
 				continue;
@@ -406,7 +406,7 @@ final class Uninstaller {
 		$deleted      = 0;
 
 		foreach ( $user_ids as $user_id ) {
-			$identifier = get_user_meta( $user_id, $support_user->user_identifier_meta_key, true ); // @phpstan-ignore-line
+			$identifier = get_user_option( $support_user->user_identifier_meta_key, $user_id ); // @phpstan-ignore-line
 
 			// Delete only users who carry this namespace's identifier.
 			if ( ! is_string( $identifier ) || '' === $identifier ) {

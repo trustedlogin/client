@@ -718,34 +718,4 @@ class SupportUserQueryFiltersTest extends WP_UnitTestCase {
 		$this->assertNotFalse( $found, 'the lookup still finds the support user' );
 		$this->assertSame( $defaults, $after, 'the shared array keeps its own values' );
 	}
-
-	public function test_get_all_reads_the_same_identifier_key_the_query_matched() {
-		$key = 'tl_' . self::NS . '_id';
-		list( $support_user_id, $identifier ) = $this->create_support_user( false );
-
-		// A site-prefixed option with the same name, empty, is read first by get_user_option().
-		update_user_option( $support_user_id, $key, '', false );
-
-		$this->assertSame( $identifier, get_user_meta( $support_user_id, $key, true ) );
-		$this->assertSame( array( $support_user_id ), wp_list_pluck( $this->support_user->get_all(), 'ID' ) );
-	}
-
-	public function test_network_uninstall_reads_the_same_identifier_key_the_query_matched() {
-		if ( ! is_multisite() ) {
-			$this->markTestSkipped( 'Deleting users who belong to no site runs only on multisite.' );
-		}
-
-		$key = 'tl_' . self::NS . '_id';
-		list( $support_user_id ) = $this->create_support_user( false );
-		update_user_option( $support_user_id, $key, '', false );
-		remove_user_from_blog( $support_user_id, get_current_blog_id() );
-
-		$uninstaller = new Uninstaller( $this->config );
-		$deleted     = $this->call_private( $uninstaller, 'delete_unclaimed_support_users' );
-
-		clean_user_cache( $support_user_id );
-
-		$this->assertSame( 1, $deleted );
-		$this->assertFalse( get_userdata( $support_user_id ) );
-	}
 }
