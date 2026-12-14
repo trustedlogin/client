@@ -108,6 +108,7 @@ What follows from that:
 - Other plugins' callbacks still run, on our query and on theirs, including when a lookup runs inside another plugin's `pre_get_users` callback.
 - Each lookup passes the arguments its `get_users()` call used in 1.11.0 (`get_ids()` takes those of the old `Uninstaller::support_user_ids()`), so the SQL, the query count and the user-query cache match `get_users()`.
 - Changes made on `pre_user_query` (the SQL clauses) or `users_pre_query` (a short circuit) still apply, as they do for `get_users()`.
+- A callback that another plugin adds at `PHP_INT_MAX` while `pre_get_users` is running runs after ours, so its changes still apply. `exists()` can then return a member, and `Client::grant_access()` returns an error without changing that member (`SupportUser::extend()` refuses a user with no site hash). Running ours again after it would run every other callback twice, and checking each result would add a query to every lookup.
 - `WP_User_Query::fill_query_vars()` was added in WordPress 4.4, which sets the SDK's minimum WordPress version.
 
 These do not work here:
