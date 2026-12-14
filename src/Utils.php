@@ -363,14 +363,16 @@ class Utils {
 	}
 
 	/**
-	 * Returns one component of a URL, as {@see wp_parse_url()} returns it for a component constant.
+	 * Returns one component of a URL.
+	 *
+	 * The URL is parsed once with {@see wp_parse_url()} and the component is read from the result.
 	 *
 	 * @since 1.12.0
 	 *
 	 * @param string $url       URL.
 	 * @param string $component One of "scheme", "host", "port", "user", "pass", "path", "query" or "fragment".
 	 *
-	 * @return string|int|null The component, or null when the URL is not valid or has no such component.
+	 * @return string|int|null The component, or null when the URL does not parse or lacks that component.
 	 */
 	public static function get_url_part( $url, $component ) {
 		$parts = wp_parse_url( $url );
