@@ -186,7 +186,9 @@ final class Form {
 	 *
 	 * The scheme, host and port come from site_url(). The path comes from the request, so a login page that is
 	 * served at a renamed slug, in a subfolder or in its own folder is returned as it was requested, and filters
-	 * on login_url do not change it. Without a request path, it is the default wp-login.php of the site.
+	 * on login_url do not change it. Without a request path, or when the request is for wp-login.php outside the
+	 * site's folder (a proxy can remove the folder before the request reaches WordPress), it is the default
+	 * wp-login.php of the site.
 	 *
 	 * @return string
 	 */
@@ -201,7 +203,11 @@ final class Form {
 
 		$has_path = 0 === strpos( $request_path, '/' ) && 0 !== strpos( $request_path, '//' );
 
-		if ( ! $has_path || ! isset( $site['scheme'], $site['host'] ) ) {
+		$site_path       = isset( $site['path'] ) ? rtrim( $site['path'], '/' ) : '';
+		$is_inside_site  = '' === $site_path || 0 === strpos( $request_path, $site_path . '/' );
+		$is_default_page = '/wp-login.php' === substr( $request_path, -13 );
+
+		if ( ! $has_path || ( $is_default_page && ! $is_inside_site ) || ! isset( $site['scheme'], $site['host'] ) ) {
 			return untrailingslashit( $site_url ) . '/wp-login.php';
 		}
 
