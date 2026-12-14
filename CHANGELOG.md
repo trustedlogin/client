@@ -7,10 +7,13 @@
 - The page shown when a site refuses a support login showed its heading only in the browser tab.
 - On sites that hide the login page with WPS Hide Login or with All In One WP Security's "Rename login page" setting, the Grant Access popup showed "Page not found". Admins who are already logged in to their site now go to the Grant Access screen on the site's own login page. Admins who aren't logged in must log in to their site first; until then the popup still shows "Page not found", so the hidden login address stays hidden. This only works when the popup is opened from your website (the `vendor/website` setting).
 - On sites where WordPress is installed in its own folder, logging in from the Grant Access popup led to a broken address with the folder name twice (for example `/wp/wp/wp-login.php`).
+- On sites with a plugin that changes every user list (for example, to sort users by last login), the Grant Access screen showed an ordinary site member as having support access, with a Revoke Access button that did nothing.
+- On those multisite networks, uninstalling could delete users who belonged to no site even though they were not support users.
 
 #### 💻 Developer Updates
 
 - New `trustedlogin/{namespace}/login_screen/redirect_url` filter. Return an empty string to turn off the redirect from a hidden `wp-login.php` to the site's login page. A returned URL that isn't on an allowed redirect host also turns it off.
+- New `SupportUser::get_ids()` method. It returns the IDs of a namespace's support users by reading user meta directly, so filters on `pre_get_users` cannot change the result.
 
 ## 1.11.0 (September 24, 2026)
 

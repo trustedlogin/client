@@ -326,17 +326,21 @@ class TrustedLoginFormWebhookUrlReadChainTest extends WP_UnitTestCase {
 		$this->set_cached_url( self::URL_CACHED );
 		$form = $this->build_form( $this->build_config( array( 'create_ticket' => true ) ) );
 
+		// Count database queries for the identifier key. Support users are read
+		// straight from user meta, so pre_get_users does not see them.
 		$queries = 0;
-		$counter = function ( $query ) use ( &$queries ) {
-			if ( 'tl_' . self::NS . '_id' === $query->get( 'meta_key' ) ) {
+		$counter = function ( $sql ) use ( &$queries ) {
+			if ( false !== strpos( $sql, "'tl_" . self::NS . "_id'" ) ) {
 				++$queries;
 			}
+
+			return $sql;
 		};
-		add_action( 'pre_get_users', $counter );
+		add_filter( 'query', $counter );
 
 		$form->get_auth_screen();
 
-		remove_action( 'pre_get_users', $counter );
+		remove_filter( 'query', $counter );
 
 		$this->assertSame( 1, $queries );
 	}
