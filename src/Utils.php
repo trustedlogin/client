@@ -365,9 +365,6 @@ class Utils {
 	/**
 	 * Returns one component of a URL, as {@see wp_parse_url()} returns it for a component constant.
 	 *
-	 * WordPress before 4.7 ignores the component argument of wp_parse_url(), so the URL is parsed once and the
-	 * key is read from the result.
-	 *
 	 * @since 1.12.0
 	 *
 	 * @param string $url       URL.
@@ -388,7 +385,7 @@ class Utils {
 	/**
 	 * Returns whether the current request is an Ajax request.
 	 *
-	 * Same result as wp_doing_ajax(), which WordPress added in 4.7.
+	 * Same result as wp_doing_ajax().
 	 *
 	 * @since 1.12.0
 	 *
@@ -406,7 +403,7 @@ class Utils {
 	/**
 	 * Returns whether the current request is a WP-Cron request.
 	 *
-	 * Same result as wp_doing_cron(), which WordPress added in 4.8.
+	 * Same result as wp_doing_cron().
 	 *
 	 * @since 1.12.0
 	 *
