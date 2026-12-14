@@ -11,7 +11,7 @@ namespace TrustedLogin;
 
 use WP_UnitTestCase;
 
-class FormLoginScreenRedirectTest extends WP_UnitTestCase {
+class TrustedLoginFormLoginScreenRedirectTest extends WP_UnitTestCase {
 
 	const NS = 'loginredirect-vendor';
 
@@ -127,7 +127,7 @@ class FormLoginScreenRedirectTest extends WP_UnitTestCase {
 		add_filter(
 			'login_url',
 			function () {
-				return home_url( '/' . FormLoginScreenRedirectTest::HIDDEN_SLUG . '/' );
+				return home_url( '/' . TrustedLoginFormLoginScreenRedirectTest::HIDDEN_SLUG . '/' );
 			}
 		);
 	}
@@ -245,7 +245,7 @@ class FormLoginScreenRedirectTest extends WP_UnitTestCase {
 		add_filter(
 			'login_url',
 			function () {
-				return 'https://example.org/' . FormLoginScreenRedirectTest::HIDDEN_SLUG . '/';
+				return 'https://example.org/' . TrustedLoginFormLoginScreenRedirectTest::HIDDEN_SLUG . '/';
 			}
 		);
 		$this->grant_request();
@@ -282,7 +282,7 @@ class FormLoginScreenRedirectTest extends WP_UnitTestCase {
 		add_filter(
 			'login_url',
 			function () {
-				return home_url( '/?' . FormLoginScreenRedirectTest::HIDDEN_SLUG );
+				return home_url( '/?' . TrustedLoginFormLoginScreenRedirectTest::HIDDEN_SLUG );
 			}
 		);
 		$this->grant_request();
@@ -536,7 +536,7 @@ class FormLoginScreenRedirectTest extends WP_UnitTestCase {
 		add_filter(
 			'login_url',
 			function () {
-				return set_url_scheme( home_url( '/' . FormLoginScreenRedirectTest::HIDDEN_SLUG . '/' ), 'https' );
+				return set_url_scheme( home_url( '/' . TrustedLoginFormLoginScreenRedirectTest::HIDDEN_SLUG . '/' ), 'https' );
 			}
 		);
 		$this->grant_request();
@@ -553,7 +553,7 @@ class FormLoginScreenRedirectTest extends WP_UnitTestCase {
 		add_filter(
 			'login_url',
 			function () {
-				return '/' . FormLoginScreenRedirectTest::HIDDEN_SLUG . '/';
+				return '/' . TrustedLoginFormLoginScreenRedirectTest::HIDDEN_SLUG . '/';
 			}
 		);
 		$this->grant_request();

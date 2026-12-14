@@ -47,8 +47,7 @@ final class Form {
 	 * Query parameters the Grant Access screen reads. Only these are carried over when a request is sent on to
 	 * the site's login page, or back to the grant screen after logging in.
 	 *
-	 * A property, not a constant, because the SDK still supports PHP 5.3. Add a parameter here when the grant
-	 * screen starts reading a new one.
+	 * Add a parameter here when the grant screen starts reading a new one.
 	 *
 	 * @var string[]
 	 */
