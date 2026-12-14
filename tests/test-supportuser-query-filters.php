@@ -160,11 +160,9 @@ class SupportUserQueryFiltersTest extends WP_UnitTestCase {
 		add_action( 'pre_get_users', array( $this, 'sort_users_by_last_login' ) );
 
 		$uninstaller = new Uninstaller( $this->config );
-		$method      = new \ReflectionMethod( $uninstaller, 'support_user_ids' );
-		$method->setAccessible( true );
 
-		$this->assertSame( array( $support_user_id ), $method->invoke( $uninstaller ) );
-		$this->assertSame( array( $support_user_id ), $method->invoke( $uninstaller, true ) );
+		$this->assertSame( array( $support_user_id ), $this->call_private( $uninstaller, 'support_user_ids' ) );
+		$this->assertSame( array( $support_user_id ), $this->call_private( $uninstaller, 'support_user_ids', array( true ) ) );
 	}
 
 	public function test_network_uninstall_deletes_no_member_when_a_plugin_replaces_the_meta_key() {
@@ -177,10 +175,8 @@ class SupportUserQueryFiltersTest extends WP_UnitTestCase {
 		add_action( 'pre_get_users', array( $this, 'sort_users_by_last_login' ) );
 
 		$uninstaller = new Uninstaller( $this->config );
-		$method      = new \ReflectionMethod( $uninstaller, 'delete_unclaimed_support_users' );
-		$method->setAccessible( true );
 
-		$this->assertSame( 0, $method->invoke( $uninstaller ) );
+		$this->assertSame( 0, $this->call_private( $uninstaller, 'delete_unclaimed_support_users' ) );
 		$this->assertInstanceOf( 'WP_User', get_userdata( $member_id ) );
 	}
 
@@ -326,7 +322,6 @@ class SupportUserQueryFiltersTest extends WP_UnitTestCase {
 		$key          = 'tl_' . self::NS . '_id';
 		$support_user = $this->support_user;
 		$uninstaller  = new Uninstaller( $this->config );
-		$test         = $this;
 		$network      = is_multisite() ? array( 'blog_id' => 0 ) : array();
 
 		$cases = array(
@@ -350,20 +345,20 @@ class SupportUserQueryFiltersTest extends WP_UnitTestCase {
 			),
 			'has_support_users_on_network()' => array(
 				array( 'number' => 1, 'fields' => 'ID', 'meta_key' => $key, 'meta_compare' => 'EXISTS' ) + $network,
-				function () use ( $test, $support_user ) {
-					$test->call_private_public( $support_user, 'has_support_users_on_network' );
+				function () use ( $support_user ) {
+					$this->call_private( $support_user, 'has_support_users_on_network' );
 				},
 			),
 			'support_user_ids()'             => array(
 				array( 'meta_key' => $key, 'meta_compare' => 'EXISTS', 'fields' => 'ID', 'number' => -1 ),
-				function () use ( $test, $uninstaller ) {
-					$test->call_private_public( $uninstaller, 'support_user_ids' );
+				function () use ( $uninstaller ) {
+					$this->call_private( $uninstaller, 'support_user_ids' );
 				},
 			),
 			'support_user_ids( true )'       => array(
 				array( 'meta_key' => $key, 'meta_compare' => 'EXISTS', 'fields' => 'ID', 'number' => -1 ) + $network,
-				function () use ( $test, $uninstaller ) {
-					$test->call_private_public( $uninstaller, 'support_user_ids', array( true ) );
+				function () use ( $uninstaller ) {
+					$this->call_private( $uninstaller, 'support_user_ids', array( true ) );
 				},
 			),
 		);
@@ -381,19 +376,6 @@ class SupportUserQueryFiltersTest extends WP_UnitTestCase {
 			$this->assertSame( $expected, $actual, "$label: [cold, warm] query counts differ from get_users()" );
 			$this->assertSame( 0, $actual[1], "$label: a repeat call should be served from the cache" );
 		}
-	}
-
-	/**
-	 * Public wrapper so closures can call private methods.
-	 *
-	 * @param object $instance The object.
-	 * @param string $name     Method name.
-	 * @param array  $args     Arguments.
-	 *
-	 * @return mixed
-	 */
-	public function call_private_public( $instance, $name, array $args = array() ) {
-		return $this->call_private( $instance, $name, $args );
 	}
 
 	// ---------------------------------------------------------------------

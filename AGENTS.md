@@ -100,13 +100,13 @@ Every user query that looks for support users goes through the private `SupportU
 Plugins change every user query on `pre_get_users`, for example setting `meta_key` to sort users by last login. That replaces the identifier key, and the query then returns ordinary members as support users. `query_users()` undoes those changes on its own query only:
 
 1. It creates an empty `WP_User_Query` and adds a `pre_get_users` callback at `PHP_INT_MAX`.
-2. `prepare_query( $args )` runs every plugin's callback, then ours. When the query is our own object, ours replaces `query_vars` with `WP_User_Query::fill_query_vars( $args )`. It binds a new array, so an array another plugin shares between queries keeps its values.
+2. `prepare_query( $args )` runs every plugin's callback, then ours. When the query is our own object, ours replaces `query_vars` with a new array from `WP_User_Query::fill_query_vars( $args )`, so an array another plugin shares between queries keeps its values.
 3. It removes the callback, also when another plugin's callback throws, then runs `query()`.
 
 What follows from that:
 
 - Other plugins' callbacks still run, on our query and on theirs, including when a lookup runs inside another plugin's `pre_get_users` callback.
-- Each lookup passes the arguments its `get_users()` call used in 1.11.0 (`get_ids()` takes those of the old `Uninstaller::support_user_ids()`), so the SQL, the query count and the user-query cache match `get_users()`.
+- Each lookup passes the same arguments as the equivalent `get_users()` call, so the SQL, the query count and the user-query cache match it.
 - Changes made on `pre_user_query` (the SQL clauses) or `users_pre_query` (a short circuit) still apply, as they do for `get_users()`.
 - A callback that another plugin adds at `PHP_INT_MAX` while `pre_get_users` is running runs after ours, so its changes still apply. `exists()` can then return a member, and `Client::grant_access()` returns an error without changing that member (`SupportUser::extend()` refuses a user with no site hash). Running ours again after it would run every other callback twice, and checking each result would add a query to every lookup.
 - `WP_User_Query::fill_query_vars()` was added in WordPress 4.4, which sets the SDK's minimum WordPress version.
@@ -117,7 +117,7 @@ These do not work here:
 - **`remove_all_filters( 'pre_get_users' )`, then adding the callbacks back.** A lookup can run while WordPress is running that hook (inside another plugin's callback), and emptying the hook then skips the rest of its callbacks for the outer query. It also turns off every other plugin's callbacks during our query, and covers only the hooks it names.
 - **Adding a `meta_query` next to the plugin's `meta_key`.** WordPress joins the two with AND, so a support user without the plugin's meta (one who has never logged in) drops out.
 
-Two checks back this up. `get_all()` drops any user it gets back without an identifier, and network uninstall (`Uninstaller::delete_unclaimed_support_users()`) deletes only users who hold one.
+Two checks catch what `query_users()` does not undo: `get_all()` drops any user it gets back without an identifier, and network uninstall (`Uninstaller::delete_unclaimed_support_users()`) deletes only users who hold one. `exists()` and `get()` return the first match without that check.
 
 A change to a lookup or to an identifier read needs a test that fails without it. Run the tests on multisite (the default) and on single site (see `tests/AGENTS.md`, Multisite test-environment quirks).
 

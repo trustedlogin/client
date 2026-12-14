@@ -478,7 +478,7 @@ final class SupportUser {
 			$support_users[] = $user;
 		}
 
-		return array_values( $support_users );
+		return $support_users;
 	}
 
 	/**
