@@ -653,4 +653,106 @@ class SupportUserQueryFiltersTest extends WP_UnitTestCase {
 		$this->assertSame( array(), $this->support_user->get_all() );
 		$this->assertSame( array(), $this->call_private( $uninstaller, 'support_user_ids' ) );
 	}
+
+	// ---------------------------------------------------------------------
+	// Cleanup, reference safety and identifier reads.
+	// ---------------------------------------------------------------------
+
+	public function test_the_sdk_does_not_call_fill_query_vars() {
+		$source = file_get_contents( dirname( __DIR__ ) . '/src/SupportUser.php' );
+
+		$this->assertFalse( strpos( $source, 'fill_query_vars' ), 'The SDK supports WordPress 4.1+ and fill_query_vars() was added in 4.4.' );
+	}
+
+	public function test_an_exception_from_another_plugins_callback_leaves_no_callbacks_registered() {
+		global $wp_filter;
+
+		$saved_hook  = isset( $wp_filter['pre_get_users'] ) ? clone $wp_filter['pre_get_users'] : null;
+		$saved_stack = $GLOBALS['wp_current_filter'];
+		$thrower     = function () {
+			throw new \RuntimeException( 'Expected callback failure' );
+		};
+		add_action( 'pre_get_users', $thrower );
+		$before = $this->hook_snapshot( 'pre_get_users' );
+
+		try {
+			$thrown = 0;
+
+			for ( $i = 0; $i < 3; ++$i ) {
+				try {
+					$this->support_user->get_all();
+				} catch ( \RuntimeException $expected ) {
+					++$thrown;
+				}
+			}
+
+			$after = $this->hook_snapshot( 'pre_get_users' );
+		} finally {
+			if ( null === $saved_hook ) {
+				unset( $wp_filter['pre_get_users'] );
+			} else {
+				$wp_filter['pre_get_users'] = $saved_hook;
+			}
+			$GLOBALS['wp_current_filter'] = $saved_stack;
+		}
+
+		$this->assertSame( 3, $thrown, 'the exception reaches the caller' );
+		$this->assertSame( $before, $after, 'no temporary callback stays registered' );
+	}
+
+	public function test_a_query_template_another_plugin_shares_is_left_alone() {
+		$this->create_support_user();
+
+		$defaults = array(
+			'fields'  => 'ID',
+			'number'  => 1,
+			'orderby' => 'display_name',
+			'order'   => 'DESC',
+		);
+		$template = $defaults;
+		$plugin   = function ( $query ) use ( &$template ) {
+			$query->query_vars =& $template;
+		};
+		add_action( 'pre_get_users', $plugin );
+
+		try {
+			$found = $this->support_user->exists();
+			$after = array_intersect_key( $template, $defaults );
+		} finally {
+			remove_action( 'pre_get_users', $plugin );
+		}
+
+		$this->assertNotFalse( $found, 'the lookup still finds the support user' );
+		$this->assertSame( $defaults, $after, 'the shared array keeps its own values' );
+	}
+
+	public function test_get_all_reads_the_same_identifier_key_the_query_matched() {
+		$key = 'tl_' . self::NS . '_id';
+		list( $support_user_id, $identifier ) = $this->create_support_user( false );
+
+		// A site-prefixed option with the same name, empty, is read first by get_user_option().
+		update_user_option( $support_user_id, $key, '', false );
+
+		$this->assertSame( $identifier, get_user_meta( $support_user_id, $key, true ) );
+		$this->assertSame( array( $support_user_id ), wp_list_pluck( $this->support_user->get_all(), 'ID' ) );
+	}
+
+	public function test_network_uninstall_reads_the_same_identifier_key_the_query_matched() {
+		if ( ! is_multisite() ) {
+			$this->markTestSkipped( 'Deleting users who belong to no site runs only on multisite.' );
+		}
+
+		$key = 'tl_' . self::NS . '_id';
+		list( $support_user_id ) = $this->create_support_user( false );
+		update_user_option( $support_user_id, $key, '', false );
+		remove_user_from_blog( $support_user_id, get_current_blog_id() );
+
+		$uninstaller = new Uninstaller( $this->config );
+		$deleted     = $this->call_private( $uninstaller, 'delete_unclaimed_support_users' );
+
+		clean_user_cache( $support_user_id );
+
+		$this->assertSame( 1, $deleted );
+		$this->assertFalse( get_userdata( $support_user_id ) );
+	}
 }
