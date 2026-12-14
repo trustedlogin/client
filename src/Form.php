@@ -170,7 +170,7 @@ final class Form {
 
 		// Once logged-in, take user back to auth request screen.
 		if ( ! is_user_logged_in() ) {
-			$_REQUEST['redirect_to'] = add_query_arg( rawurlencode_deep( $this->get_grant_screen_args() ), wp_login_url() );
+			$_REQUEST['redirect_to'] = add_query_arg( rawurlencode_deep( $this->get_grant_screen_args() ), $this->get_request_login_url() );
 
 			return;
 		}
@@ -180,6 +180,35 @@ final class Form {
 		}
 
 		$this->print_request_screen();
+	}
+
+	/**
+	 * Returns the URL of the page the current request is for, without its query.
+	 *
+	 * The scheme, host and port come from site_url(). The path comes from the request, so a login page that is
+	 * served at a renamed slug, in a subfolder or in its own folder is returned as it was requested, and filters
+	 * on login_url do not change it. Without a request path, it is the default wp-login.php of the site.
+	 *
+	 * @return string
+	 */
+	private function get_request_login_url() {
+		$site_url = site_url();
+		$site     = wp_parse_url( $site_url );
+		$site     = is_array( $site ) ? $site : array();
+
+		$request_uri   = isset( $_SERVER['REQUEST_URI'] ) ? esc_url_raw( wp_unslash( $_SERVER['REQUEST_URI'] ) ) : '';
+		$request_parts = wp_parse_url( $request_uri );
+		$request_path  = ( is_array( $request_parts ) && isset( $request_parts['path'] ) ) ? $request_parts['path'] : '';
+
+		$has_path = 0 === strpos( $request_path, '/' ) && 0 !== strpos( $request_path, '//' );
+
+		if ( ! $has_path || ! isset( $site['scheme'], $site['host'] ) ) {
+			return untrailingslashit( $site_url ) . '/wp-login.php';
+		}
+
+		$port = isset( $site['port'] ) ? ':' . $site['port'] : '';
+
+		return $site['scheme'] . '://' . $site['host'] . $port . $request_path;
 	}
 
 	/**
