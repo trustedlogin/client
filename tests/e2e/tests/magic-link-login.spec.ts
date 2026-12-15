@@ -218,12 +218,12 @@ test( 'already-logged-in user hitting the endpoint → redirected to admin (no s
 	// Confirm: still admin, not the support user. Admin-bar text is
 	// the user-visible authoritative signal — REST cookie auth would
 	// require the X-WP-Nonce dance and isn\'t the production wire.
-	// textContent concatenates "Howdy, [display_name]" with the avatar
-	// tooltip "[user_login]" (both render "admin"), producing
-	// "Howdy, adminadmin..." — anchor to the prefix, don\'t use \b.
+	// textContent joins the avatar text, "Howdy, [display_name]" and the
+	// profile menu, and the order changes between WordPress versions
+	// ("adminHowdy, admin..." on newer ones), so don't anchor the match.
 	const adminBar = await adminPage.locator( '#wp-admin-bar-my-account' ).first().textContent();
 	expect( adminBar, 'admin must remain admin — session must NOT be swapped' )
-		.toMatch( /^\s*Howdy,\s*admin/i );
+		.toMatch( /Howdy,\s*admin/i );
 	expect( adminBar, 'admin-bar must NOT show the support user' )
 		.not.toMatch( /pro block builder support/i );
 

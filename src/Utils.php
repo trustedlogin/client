@@ -306,4 +306,59 @@ class Utils {
 
 		return map_deep( $value, $sanitize_callback );
 	}
+
+	/**
+	 * Returns the site part of an http(s) URL, for checking whether two URLs are on the same site.
+	 *
+	 * The host is lowercased and a leading "www." removed; the port is dropped when it is the scheme's default.
+	 * So "https://WWW.Example.com:443/support/" and "https://example.com" both return "example.com:".
+	 *
+	 * Returns null for a URL that browsers could read as a different host than PHP does: one with a user name or
+	 * password ("https://evil.test\@example.com"), or one whose text doesn't start with the scheme and host
+	 * that wp_parse_url() found (control characters, which PHP replaces).
+	 *
+	 * @since 1.12.0
+	 *
+	 * @param mixed $url URL.
+	 *
+	 * @return string|null "host:port", with an empty port for the default. Null when the URL isn't a plain http(s) URL.
+	 */
+	public static function get_url_site( $url ) {
+		if ( ! is_string( $url ) ) {
+			return null;
+		}
+
+		$parts = wp_parse_url( $url );
+
+		$is_http_url = is_array( $parts )
+			&& isset( $parts['scheme'], $parts['host'] )
+			&& in_array( strtolower( $parts['scheme'] ), array( 'http', 'https' ), true )
+			&& ! isset( $parts['user'] )
+			&& ! isset( $parts['pass'] );
+
+		if ( ! $is_http_url ) {
+			return null;
+		}
+
+		$has_port  = isset( $parts['port'] );
+		$authority = $parts['scheme'] . '://' . $parts['host'] . ( $has_port ? ':' . $parts['port'] : '' );
+		$rest      = (string) substr( $url, strlen( $authority ) );
+
+		$is_plain_url = 0 === strpos( $url, $authority ) && ( '' === $rest || false !== strpos( '/?#', $rest[0] ) );
+
+		if ( ! $is_plain_url ) {
+			return null;
+		}
+
+		$scheme       = strtolower( $parts['scheme'] );
+		$host         = strtolower( $parts['host'] );
+		$default_port = ( 'https' === $scheme ) ? 443 : 80;
+		$port         = ( $has_port && $default_port !== (int) $parts['port'] ) ? (string) $parts['port'] : '';
+
+		if ( 0 === strpos( $host, 'www.' ) ) {
+			$host = substr( $host, 4 );
+		}
+
+		return $host . ':' . $port;
+	}
 }

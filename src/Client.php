@@ -98,6 +98,13 @@ final class Client {
 	private $admin;
 
 	/**
+	 * Instance of Compatibility
+	 *
+	 * @var Compatibility $compatibility
+	 */
+	private $compatibility;
+
+	/**
 	 * Instance of Ajax
 	 *
 	 * @var Ajax
@@ -162,6 +169,8 @@ final class Client {
 
 		$this->admin = new Admin( $this->config, $form, $this->support_user );
 
+		$this->compatibility = new Compatibility( $form );
+
 		$this->ajax = new Ajax( $this->config, $this->logging, $this );
 
 		if ( $init ) {
@@ -209,6 +218,7 @@ final class Client {
 	 */
 	public function init() {
 		$this->admin->init();
+		$this->compatibility->init();
 		$this->endpoint->init();
 		$this->remote->init();
 		$this->cron->init();

@@ -16,6 +16,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 use WP_Error;
 use WP_User;
+use WP_User_Query;
 
 /**
  * The TrustedLogin all-in-one drop-in class.
@@ -157,7 +158,7 @@ final class SupportUser {
 			'fields'       => 'ID',
 		);
 
-		$user_ids = get_users( $args );
+		$user_ids = $this->query_users( $args );
 
 		return empty( $user_ids ) ? false : (int) $user_ids[0];
 	}
@@ -422,9 +423,9 @@ final class SupportUser {
 			'meta_value' => $user_identifier_hash, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
 		);
 
-		$user = get_users( $args );
+		$users = $this->query_users( $args );
 
-		return empty( $user ) ? null : $user[0];
+		return empty( $users ) ? null : $users[0];
 	}
 
 	/**
@@ -459,14 +460,103 @@ final class SupportUser {
 
 		$args = array(
 			'number'       => - 1,
-			'meta_key'     => $this->user_identifier_meta_key,  // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+			'meta_key'     => $this->user_identifier_meta_key, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
 			'meta_compare' => 'EXISTS',
 			'meta_value'   => '', // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
 		);
 
-		return get_users( $args );
+		$users         = $this->query_users( $args );
+		$support_users = array();
+
+		foreach ( $users as $user ) {
+			$user_identifier = get_user_option( $this->user_identifier_meta_key, $user->ID );
+
+			if ( ! is_string( $user_identifier ) || '' === $user_identifier ) {
+				continue;
+			}
+
+			$support_users[] = $user;
+		}
+
+		return $support_users;
 	}
 
+	/**
+	 * Returns the IDs of users who hold this namespace's identifier.
+	 *
+	 * Other plugins change user queries on `pre_get_users`, for example setting `meta_key`
+	 * to sort users by last login. The lookup runs through {@see SupportUser::query_users()},
+	 * which keeps those changes from replacing the identifier key.
+	 *
+	 * @since 1.12.0
+	 *
+	 * @param bool $network_wide On multisite, include users who are not members of the current site. Default: false.
+	 *
+	 * @return int[]
+	 */
+	public function get_ids( $network_wide = false ) {
+
+		$args = array(
+			'meta_key'     => $this->user_identifier_meta_key, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+			'meta_compare' => 'EXISTS',
+			'fields'       => 'ID',
+			'number'       => - 1,
+		);
+
+		if ( $network_wide && is_multisite() ) {
+			$args['blog_id'] = 0;
+		}
+
+		return array_map( 'intval', $this->query_users( $args ) );
+	}
+
+	/**
+	 * Runs a user query whose arguments other plugins cannot rewrite.
+	 *
+	 * Plugins that hook `pre_get_users` can replace arguments such as `meta_key`, for example
+	 * to sort users by last login, and a support-user query would then match ordinary members.
+	 * A callback on the last priority puts our arguments back, on our own query object only.
+	 * Other plugins' callbacks still run first, and the query uses the same SQL and cache as get_users().
+	 *
+	 * @since 1.12.0
+	 *
+	 * @param array $args WP_User_Query arguments.
+	 *
+	 * @return array User IDs or WP_User objects, depending on `fields`.
+	 *
+	 * @throws \Exception When a `pre_get_users` callback throws; our callbacks are removed first.
+	 */
+	private function query_users( $args ) {
+
+		$args['count_total'] = false;
+
+		// No arguments, so the constructor runs nothing yet.
+		$query = new WP_User_Query();
+
+		$restore_args = function ( $current_query ) use ( $query, $args ) {
+			if ( $current_query === $query ) {
+				// Bind query_vars to a new array so a shared array another plugin set stays untouched.
+				$restored                  = WP_User_Query::fill_query_vars( $args );
+				$current_query->query_vars =& $restored;
+			}
+		};
+
+		add_action( 'pre_get_users', $restore_args, PHP_INT_MAX );
+
+		try {
+			$query->prepare_query( $args );
+		} catch ( \Exception $e ) {
+			remove_action( 'pre_get_users', $restore_args, PHP_INT_MAX );
+
+			throw $e;
+		}
+
+		remove_action( 'pre_get_users', $restore_args, PHP_INT_MAX );
+
+		$query->query();
+
+		return (array) $query->get_results();
+	}
 
 	/**
 	 * Returns the identifiers of support users on the current site whose
@@ -559,7 +649,7 @@ final class SupportUser {
 			return false;
 		}
 
-		$holders = get_users(
+		$holders = $this->query_users(
 			array(
 				'role'   => $this->role->get_name(),
 				'number' => 1,
@@ -589,7 +679,7 @@ final class SupportUser {
 			$args['blog_id'] = 0;
 		}
 
-		$user_ids = get_users( $args );
+		$user_ids = $this->query_users( $args );
 
 		return ! empty( $user_ids );
 	}

@@ -31,9 +31,9 @@ Make sure to install [wp-env](https://developer.wordpress.org/block-editor/refer
 - `composer test` Runs PHPUnit tests
 - `composer phpstan` Runs PHPStan static analysis
 
-#### WordPress 4.1+ support
+#### WordPress 4.4+ support
 
-By default, TrustedLogin supports WordPress 5.2 or newer; this is the first version that includes the Sodium cryptography library. To support earlier versions of WordPress (version 4.1 or greater), add the following libraries to your Composer `require` definitions:
+By default, TrustedLogin supports WordPress 5.2 or newer; this is the first version that includes the Sodium cryptography library. To support earlier versions of WordPress (version 4.4 or greater), add the following libraries to your Composer `require` definitions:
 
 ```json
 "paragonie/random_compat": "<9.99",
