@@ -19,6 +19,8 @@ use WP_Error;
 
 /**
  * The TrustedLogin all-in-one drop-in class.
+ *
+ * @since 1.0.0
  */
 final class Remote {
 
@@ -33,6 +35,8 @@ final class Remote {
 	/**
 	 * Config object.
 	 *
+	 * @since 1.0.0
+	 *
 	 * @var Config $config
 	 */
 	private $config;
@@ -40,12 +44,16 @@ final class Remote {
 	/**
 	 * Logging object.
 	 *
+	 * @since 1.0.0
+	 *
 	 * @var Logging $logging
 	 */
 	private $logging;
 
 	/**
 	 * Remote constructor.
+	 *
+	 * @since 1.0.0
 	 *
 	 * @param Config  $config Config object.
 	 * @param Logging $logging Logging object.
@@ -362,7 +370,7 @@ final class Remote {
 			 * Lets integrators adjust headers, swap the body format, attach
 			 * bearer tokens, etc. — without forking the Client SDK.
 			 *
-			 * @since 1.9.1
+			 * @since 1.10.0
 			 *
 			 * @param array  $args        Request args. Default body = JSON-encoded $data
 			 *                            with `Content-Type: application/json`.
@@ -567,6 +575,8 @@ final class Remote {
 	 * Scrub list: Authorization, auth, api_key (case-insensitive) wherever
 	 * they appear at the top level or inside a `headers` array.
 	 *
+	 * @since 1.10.0
+	 *
 	 * @param array $request_options The raw options about to go to wp_remote_request().
 	 *
 	 * @return array Deep-copied options with sensitive fields replaced by '[redacted]'.
@@ -613,6 +623,8 @@ final class Remote {
 		/**
 		 * Modifies the endpoint URL for the TrustedLogin service.
 		 *
+		 * @since 1.0.0
+		 *
 		 * @internal This allows pointing requests to testing servers.
 		 *
 		 * @param string $url URL to TrustedLogin API.
@@ -624,6 +636,8 @@ final class Remote {
 
 	/**
 	 * Translates response codes to more nuanced error descriptions specific to TrustedLogin.
+	 *
+	 * @since 1.0.0
 	 *
 	 * @param array|WP_Error $api_response Response from HTTP API.
 	 *

@@ -16,11 +16,15 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 /**
  * Class Ajax
+ *
+ * @since 1.0.0
  */
 final class Ajax {
 
 	/**
 	 * Config instance.
+	 *
+	 * @since 1.0.0
 	 *
 	 * @var \TrustedLogin\Config
 	 */
@@ -28,6 +32,8 @@ final class Ajax {
 
 	/**
 	 * Logging instance.
+	 *
+	 * @since 1.0.0
 	 *
 	 * @var null|\TrustedLogin\Logging $logging
 	 */
@@ -38,12 +44,16 @@ final class Ajax {
 	 * handler can reuse the already-constructed object graph instead of
 	 * rebuilding it on every request.
 	 *
+	 * @since 1.10.0
+	 *
 	 * @var null|\TrustedLogin\Client
 	 */
 	private $client;
 
 	/**
 	 * Fields that may be included in the support data.
+	 *
+	 * @since 1.5.0
 	 *
 	 * @var string[]
 	 * @see grantAccess() in trustedlogin.js
@@ -60,6 +70,8 @@ final class Ajax {
 	/**
 	 * Ajax constructor.
 	 *
+	 * @since 1.0.0
+	 *
 	 * @param Config      $config  Config instance.
 	 * @param Logging     $logging Logging instance.
 	 * @param Client|null $client  (optional) Live Client. If provided, the ajax handler
@@ -75,6 +87,8 @@ final class Ajax {
 
 	/**
 	 * Add hooks to process the AJAX requests.
+	 *
+	 * @since 1.0.0
 	 */
 	public function init() {
 		add_action( 'wp_ajax_tl_' . $this->config->ns() . '_gen_support', array( $this, 'ajax_generate_support' ) );

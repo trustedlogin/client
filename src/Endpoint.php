@@ -13,11 +13,15 @@ use WP_Error;
 
 /**
  * Class Endpoint
+ *
+ * @since 1.0.0
  */
 class Endpoint {
 
 	/**
 	 * The query string parameter used to revoke users.
+	 *
+	 * @since 1.0.0
 	 *
 	 * @var string
 	 */
@@ -26,12 +30,16 @@ class Endpoint {
 	/**
 	 * Site option used to track whether permalinks have been flushed.
 	 *
+	 * @since 1.0.0
+	 *
 	 * @var string
 	 */
 	const PERMALINK_FLUSH_OPTION_NAME = 'tl_permalinks_flushed';
 
 	/**
 	 * Expected value of $_POST['action'] before adding the endpoint and starting a login flow.
+	 *
+	 * @since 1.2.0
 	 *
 	 * @var string
 	 */
@@ -40,6 +48,8 @@ class Endpoint {
 	/**
 	 * The $_POST key in the TrustedLogin request related to the action being performed.
 	 *
+	 * @since 1.2.0
+	 *
 	 * @var string
 	 */
 	const POST_ACTION_KEY = 'action';
@@ -47,12 +57,16 @@ class Endpoint {
 	/**
 	 * The $_POST key in the TrustedLogin request that contains the value of the expected endpoint.
 	 *
+	 * @since 1.2.0
+	 *
 	 * @var string
 	 */
 	const POST_ENDPOINT_KEY = 'endpoint';
 
 	/**
 	 * The $_POST key in the TrustedLogin request related to the action being performed.
+	 *
+	 * @since 1.2.0
 	 *
 	 * @var string
 	 */
@@ -71,11 +85,15 @@ class Endpoint {
 	 * Status code for the standalone fallback page rendered by
 	 * render_standalone_failure_page(). 200 (not 4xx/5xx) — some
 	 * browsers replace error statuses with their own chrome.
+	 *
+	 * @since 1.10.0
 	 */
 	const STANDALONE_PAGE_HTTP_STATUS = 200;
 
 	/**
 	 * Config instance.
+	 *
+	 * @since 1.0.0
 	 *
 	 * @var Config $config
 	 */
@@ -84,6 +102,8 @@ class Endpoint {
 	/**
 	 * Reports a failed support-login attempt to the SaaS.
 	 *
+	 * @since 1.10.0
+	 *
 	 * @var LoginAttempts
 	 */
 	private $login_attempts;
@@ -91,12 +111,16 @@ class Endpoint {
 	/**
 	 * The support-user resolver, used to capture the site_hash for failed logins.
 	 *
+	 * @since 1.0.0
+	 *
 	 * @var SupportUser
 	 */
 	private $support_user;
 
 	/**
 	 * The namespaced setting name for storing part of the auto-login endpoint
+	 *
+	 * @since 1.0.0
 	 *
 	 * @example `tl_{vendor/namespace}_endpoint`.
 	 *
@@ -107,12 +131,16 @@ class Endpoint {
 	/**
 	 * Logging instance.
 	 *
+	 * @since 1.0.0
+	 *
 	 * @var Logging $logging
 	 */
 	private $logging;
 
 	/**
 	 * Endpoint constructor.
+	 *
+	 * @since 1.0.0
 	 *
 	 * @param Config             $config         Config instance.
 	 * @param Logging            $logging        Logging instance.
@@ -148,6 +176,8 @@ class Endpoint {
 
 	/**
 	 * Add hooks to initialize the endpoint.
+	 *
+	 * @since 1.0.0
 	 */
 	public function init() {
 
@@ -211,6 +241,8 @@ class Endpoint {
 		/**
 		 * Runs before the support user is (maybe) logged-in, but after the endpoint is verified.
 		 *
+		 * @since 1.0.0
+		 *
 		 * @param string $user_identifier Unique identifier for support user, sanitized using {@see sanitize_text_field}.
 		 */
 		do_action( 'trustedlogin/' . $this->config->ns() . '/login/before', $user_identifier );
@@ -224,6 +256,8 @@ class Endpoint {
 
 			/**
 			 * Runs after the identifier fails security checks.
+			 *
+			 * @since 1.0.0
 			 *
 			 * @param string $user_identifier Unique identifier for support user.
 			 * @param WP_Error $is_verified The error encountered when verifying the identifier.
@@ -276,6 +310,8 @@ class Endpoint {
 			/**
 			 * Runs after the support user fails to log in
 			 *
+			 * @since 1.0.0
+			 *
 			 * @param string $user_identifier Unique Identifier for support user.
 			 * @param WP_Error $is_logged_in The error encountered when logging-in.
 			 */
@@ -296,6 +332,8 @@ class Endpoint {
 
 		/**
 		 * Runs after the support user is logged-in.
+		 *
+		 * @since 1.0.0
 		 *
 		 * @param string $user_identifier Unique Identifier for support user.
 		 */
@@ -322,6 +360,8 @@ class Endpoint {
 	 *     the expired-user path inside maybe_login deletes the user),
 	 *     then passes it here. We derive secret_id, POST to SaaS, and
 	 *     on success redirect with ?tl_attempt=lpat_…
+	 *
+	 * @since 1.10.0
 	 *
 	 * @param string      $error_code           One of the documented enum codes.
 	 * @param string      $detailed_reason      Internal log + SaaS forensics; never shown to the user.
@@ -403,6 +443,8 @@ class Endpoint {
 	 * Pass only a URL from {@see resolve_safe_referer()}: its host comes from
 	 * the vendor's configured URLs, never from the request.
 	 *
+	 * @since 1.12.0
+	 *
 	 * @param string $url Trusted URL to send the agent back to.
 	 *
 	 * @return bool Whether the redirect was sent.
@@ -432,6 +474,8 @@ class Endpoint {
 	 *
 	 * Returns HTTP 200 (not 4xx/5xx) — some browsers replace 4xx/5xx
 	 * with their own error chrome.
+	 *
+	 * @since 1.10.0
 	 */
 	private function render_standalone_failure_page() {
 		$heading = __( 'Support login could not complete', 'trustedlogin' );
@@ -465,6 +509,8 @@ class Endpoint {
 	 * staging) add URLs via the
 	 * `trustedlogin/{ns}/login_feedback/allowed_referer_urls` filter.
 	 * Only HOSTS in the returned list are accepted.
+	 *
+	 * @since 1.10.0
 	 *
 	 * @param string $raw_referer Raw HTTP_REFERER header value.
 	 * @return string Trusted URL to render as the back link, or '' if no match.
@@ -579,6 +625,8 @@ class Endpoint {
 		/**
 		 * Trigger action to revoke access based on Support User identifier.
 		 *
+		 * @since 1.0.0
+		 *
 		 * @used-by Cron::revoke
 		 *
 		 * @param string $user_identifier Unique ID for TrustedLogin support user or "all".
@@ -594,6 +642,8 @@ class Endpoint {
 
 		/**
 		 * Only triggered when all access has been successfully revoked and no users exist with identifier $identifier.
+		 *
+		 * @since 1.0.0
 		 *
 		 * @param string $user_identifier Unique TrustedLogin ID for the Support User or "all"
 		 */
@@ -688,6 +738,8 @@ class Endpoint {
 	/**
 	 * Get the site option value at {@see option_name}
 	 *
+	 * @since 1.0.0
+	 *
 	 * @return string
 	 */
 	public function get() {
@@ -699,7 +751,7 @@ class Endpoint {
 	 *
 	 * Note: This is not a security check. It is only used to determine whether the request contains the expected keys.
 	 *
-	 * @since 1.1
+	 * @since 1.2.0
 	 *
 	 * @return false|array{action:string, endpoint:string, identifier: string, tl_locale: string} If false, the request is not from TrustedLogin. If the request is from TrustedLogin, an array with the posted keys, santiized.
 	 */
@@ -730,6 +782,8 @@ class Endpoint {
 	/**
 	 * Generate the secret_id parameter as a hash of the endpoint with the identifier.
 	 *
+	 * @since 1.0.0
+	 *
 	 * @param string $site_identifier_hash The site identifier hash.
 	 * @param string $endpoint_hash Optional. The hash of the endpoint. If not provided, it will be generated.
 	 *
@@ -751,6 +805,8 @@ class Endpoint {
 	/**
 	 * Generate the endpoint parameter as a hash of the site URL along with the identifier.
 	 *
+	 * @since 1.0.0
+	 *
 	 * @param string $site_identifier_hash The site identifier hash, used to generate the endpoint hash.
 	 *
 	 * @return string|WP_Error This hash will be used as the first part of the URL and also a part of $secret_id.
@@ -761,6 +817,8 @@ class Endpoint {
 
 	/**
 	 * Updates the site's endpoint to listen for logins. Flushes rewrite rules after updating.
+	 *
+	 * @since 1.0.0
 	 *
 	 * @param string $endpoint The endpoint to add to the site.
 	 *
@@ -777,6 +835,8 @@ class Endpoint {
 
 	/**
 	 * Deletes the site's endpoint and soft-flushes rewrite rules.
+	 *
+	 * @since 1.0.0
 	 *
 	 * @return void
 	 */

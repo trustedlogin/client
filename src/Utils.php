@@ -11,6 +11,8 @@ namespace TrustedLogin;
 
 /**
  * Class Utils
+ *
+ * @since 1.7.0
  */
 class Utils {
 
@@ -182,6 +184,8 @@ class Utils {
 	/**
 	 * Returns the HTTP user agent, sanitized.
 	 *
+	 * @since 1.8.0
+	 *
 	 * @param int $max_length The maximum length of the returned user agent string.
 	 *
 	 * @return string The user agent string, sanitized. Truncated at $max_length, if set.
@@ -206,7 +210,7 @@ class Utils {
 	/**
 	 * Returns the IP address of the requester
 	 *
-	 * @since 1.7.1 Moved from SecurityChecks class to Utils class.
+	 * @since 1.8.0 Moved from SecurityChecks class to Utils class.
 	 *
 	 * @return null|string Returns null if REMOTE_ADDR isn't set, string IP address otherwise.
 	 */
