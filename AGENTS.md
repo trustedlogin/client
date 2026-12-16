@@ -27,7 +27,8 @@ Short-lived branches:
 
 - Default PR target is `develop`. Targeting `main` is reserved for the `develop` release PR and `hotfix/*` only.
 - After a release lands on `main` and is tagged, fast-forward-push `origin/main` → `origin/develop` (`git push origin origin/main:develop`) so the two branches converge.
-- The `Tests` / `PHP CI Tests` / `E2E` workflows run on PRs to both `main` and `develop`, so feature work is gated identically regardless of target.
+- The `Tests` and `PHP CI Tests` workflows run on every push and PR.
+- The `E2E` browser tests take about 20 minutes, so they run only on PRs to `main` or `develop` that change the SDK (`src/`) or the browser tests and their setup; the `paths` list in `.github/workflows/e2e.yml` is the full list. They don't run after a merge. Every release PR runs them, because each release changes `VERSION` in `src/Client.php`. To run them on any other branch: `gh workflow run e2e.yml --ref <branch>`.
 
 ## Security Commit & Comment Hygiene
 
