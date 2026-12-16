@@ -255,6 +255,35 @@ class Utils {
 	}
 
 	/**
+	 * The format of a WordPress locale: a language, then an optional region and an optional variant.
+	 *
+	 * Matches "ja", "de_DE", "de_DE_formal", and "ca_valencia".
+	 *
+	 * @since 1.13.0
+	 */
+	const LOCALE_PATTERN = '/^[a-z]{2,3}(_[A-Z]{2})?(_[a-z0-9]{3,8})?$/D';
+
+	/**
+	 * Returns the locale if it has the format of a WordPress locale.
+	 *
+	 * @since 1.13.0
+	 *
+	 * @param mixed $locale Value to check.
+	 *
+	 * @return string The locale, or an empty string.
+	 */
+	public static function sanitize_locale( $locale ) {
+
+		if ( ! is_string( $locale ) ) {
+			return '';
+		}
+
+		$is_valid = preg_match( self::LOCALE_PATTERN, $locale );
+
+		return $is_valid ? $locale : '';
+	}
+
+	/**
 	 * Retrieves and sanitizes a parameter from $_POST or $_GET.
 	 *
 	 * Use this instead of $_REQUEST to avoid potential security issues related

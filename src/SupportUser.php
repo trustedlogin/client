@@ -282,7 +282,7 @@ final class SupportUser {
 	 */
 	private function get_login_locale( $requested_locale ) {
 
-		$requested_locale = $this->sanitize_locale( $requested_locale );
+		$requested_locale = Utils::sanitize_locale( $requested_locale );
 
 		$locale = $this->find_usable_locale( $requested_locale );
 
@@ -301,7 +301,7 @@ final class SupportUser {
 		 */
 		$locale = apply_filters( 'trustedlogin/' . $this->config->ns() . '/support_user/locale', $locale, $this->config, $requested_locale );
 
-		$sanitized_locale = $this->sanitize_locale( $locale );
+		$sanitized_locale = Utils::sanitize_locale( $locale );
 
 		if ( '' === $sanitized_locale && ! empty( $locale ) ) {
 			$this->logging->log( 'The support_user/locale value is not a WordPress locale such as "en_US"; using the site\'s language.', __METHOD__, 'warning' );
@@ -347,27 +347,6 @@ final class SupportUser {
 		}
 
 		return '';
-	}
-
-	/**
-	 * Returns the locale if it has the format of a WordPress locale.
-	 *
-	 * @since 1.13.0
-	 *
-	 * @param mixed $locale Value to check.
-	 *
-	 * @return string The locale, or an empty string.
-	 */
-	private function sanitize_locale( $locale ) {
-
-		if ( ! is_string( $locale ) ) {
-			return '';
-		}
-
-		// Language, optional region, optional variant: de_DE, de_DE_formal, ca_valencia.
-		$is_valid = preg_match( '/^[a-z]{2,3}(_[A-Z]{2})?(_[a-z0-9]{3,8})?$/D', $locale );
-
-		return $is_valid ? $locale : '';
 	}
 
 	/**

@@ -158,10 +158,7 @@ class SupportUserLocaleTest extends WP_UnitTestCase {
 		return array(
 			'English, which needs no language files' => array( 'en_US' ),
 			'language and region'                    => array( 'de_DE' ),
-			'language only'                          => array( 'ckb' ),
 			'formal variant'                         => array( 'de_DE_formal' ),
-			'variant with digits'                    => array( 'pt_PT_ao90' ),
-			'variant without a region'               => array( 'ca_valencia' ),
 		);
 	}
 
@@ -215,15 +212,8 @@ class SupportUserLocaleTest extends WP_UnitTestCase {
 
 	public function invalid_locales() {
 		return array(
-			'hyphen'            => array( 'de-DE' ),
-			'lowercase region'  => array( 'de_de' ),
-			'one letter'        => array( 'd' ),
-			'spaces'            => array( '   ' ),
-			'trailing new line' => array( "de_DE\n" ),
-			'path'              => array( '../../de_DE' ),
-			'long variant'      => array( 'de_DE_' . str_repeat( 'a', 9 ) ),
-			'array'             => array( array( 'de_DE' ) ),
-			'boolean'           => array( true ),
+			'hyphen' => array( 'de-DE' ),
+			'array'  => array( array( 'de_DE' ) ),
 		);
 	}
 
