@@ -7,7 +7,7 @@
  */
 
 import { execSync, spawnSync } from 'child_process';
-import type { Page } from '@playwright/test';
+import type { Browser, Page } from '@playwright/test';
 import * as path from 'path';
 
 export const E2E_DIR = path.resolve( __dirname, '..' );
@@ -182,4 +182,59 @@ export async function fillWpLogin( page: Page, user = 'admin', pass = 'admin' ):
     }
 
     throw new Error( 'fillWpLogin: the password field was cleared after every fill.' );
+}
+
+/**
+ * Exchanges an access key for the client site's login endpoint and
+ * identifier, the way a support agent does: signed in to the vendor site
+ * in a browser, through the Access Key Log-In page's own REST request.
+ *
+ * The connector accepts access-key logins only from a signed-in browser
+ * session, so this can't run through wp-cli. It uses its own browser
+ * context, so no vendor cookies reach the calling test.
+ */
+export async function exchangeAccessKey(
+    browser: Browser,
+    vendorUrl: string,
+    accessKey: string,
+    accountId = '999',
+): Promise<{ endpoint: string; identifier: string }> {
+    const ctx = await browser.newContext();
+
+    try {
+        const page = await ctx.newPage();
+        await page.goto( `${ vendorUrl }/wp-login.php`, { waitUntil: 'domcontentloaded' } );
+        await fillWpLogin( page );
+        await Promise.all( [
+            page.waitForURL( /\/wp-admin\//, { timeout: 15_000 } ),
+            page.locator( '#wp-submit' ).click(),
+        ] );
+
+        await page.goto( `${ vendorUrl }/wp-admin/admin.php?page=trustedlogin_access_key_login`, { waitUntil: 'load' } );
+
+        const result = await page.evaluate( async ( { ak, account } ) => {
+            const { wp, tlVendor } = window as any;
+
+            try {
+                const response = await wp.apiFetch( {
+                    path:   '/trustedlogin/v1/access_key',
+                    method: 'POST',
+                    data:   { ak, ak_account_id: account, _tl_ak_nonce: tlVendor.accessKey._tl_ak_nonce },
+                } );
+                const site = Object.values( response.data )[ 0 ] as any;
+
+                return { endpoint: site?.endpoint, identifier: site?.identifier, error: '' };
+            } catch ( e: any ) {
+                return { endpoint: '', identifier: '', error: `${ e?.code ?? '' } ${ e?.message ?? e }` };
+            }
+        }, { ak: accessKey, account: accountId } );
+
+        if ( result.error || ! result.endpoint || ! result.identifier ) {
+            throw new Error( `exchangeAccessKey failed: ${ result.error || 'the response has no endpoint or identifier' }` );
+        }
+
+        return { endpoint: result.endpoint, identifier: result.identifier };
+    } finally {
+        await ctx.close();
+    }
 }

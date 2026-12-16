@@ -18,7 +18,7 @@ import { test, expect, BrowserContext, Page } from '@playwright/test';
 import { execSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
-import { wpCli, resetClientState as resetClientStateShared, fillWpLogin } from './_helpers';
+import { wpCli, exchangeAccessKey, resetClientState as resetClientStateShared, fillWpLogin } from './_helpers';
 
 // ---------------------------------------------------------------------------
 //  Fixtures + named constants (no magic numbers)
@@ -139,27 +139,7 @@ async function grantAndCaptureSecrets( ctx: BrowserContext ): Promise<{
 	const key = await vp.evaluate( () => document.querySelector( '.tl-site-key' )!.textContent! );
 	await vp.close();
 
-	const out = wpCli(
-		'wp-cli-vendor',
-		`wp_set_current_user( get_user_by( "login", "admin" )->ID );`
-		+ `$parts = ( new \\TrustedLogin\\Vendor\\AccessKeyLogin() )->handle( array(`
-		+ `  \\TrustedLogin\\Vendor\\AccessKeyLogin::ACCOUNT_ID_INPUT_NAME => "999",`
-		+ `  \\TrustedLogin\\Vendor\\AccessKeyLogin::ACCESS_KEY_INPUT_NAME => ${ JSON.stringify( key ) },`
-		// $trusted=true — CLI invocation has no $_REQUEST nonce.
-		// Connector commit ca4e4b7 made nonce-check unconditional.
-		+ `), true );`
-		+ `if ( is_wp_error( $parts ) ) { echo "ERR:" . $parts->get_error_code() . ":" . $parts->get_error_message(); exit; }`
-		+ `$first = reset( $parts );`
-		+ `echo $first["endpoint"] . "|" . $first["identifier"];`,
-		'grantAndCaptureSecrets:handle',
-	);
-	if ( out.startsWith( 'ERR:' ) ) {
-		throw new Error( 'AccessKeyLogin::handle() failed: ' + out );
-	}
-	const [ endpoint, identifier ] = out.split( '|' );
-	if ( ! endpoint || ! identifier ) {
-		throw new Error( 'Failed to parse handle() output: ' + out );
-	}
+	const { endpoint, identifier } = await exchangeAccessKey( ctx.browser()!, VENDOR_STATE.vendor_url, key );
 	return { key, endpoint, identifier };
 }
 
