@@ -244,8 +244,6 @@ final class SupportUser {
 			}
 
 			// If the user already exists and the email matches the hash, use that user.
-			$this->set_locale( $user_id_of_email );
-
 			return $user_id_of_email;
 		}
 
@@ -266,69 +264,110 @@ final class SupportUser {
 			return $new_user_id;
 		}
 
-		$this->set_locale( $new_user_id );
-
 		$this->logging->log( 'Support User #' . $new_user_id, __METHOD__, 'info' );
 
 		return $new_user_id;
 	}
 
 	/**
-	 * Sets the language a support user sees in the WordPress admin.
+	 * Returns the locale to give a support user who is logging in.
 	 *
-	 * Does nothing when no locale is configured: the support user then sees the site's language.
-	 *
-	 * @since 1.13.0
-	 *
-	 * @param int $user_id The support user's ID.
-	 *
-	 * @return void
-	 */
-	private function set_locale( $user_id ) {
-
-		$locale = $this->get_configured_locale();
-
-		if ( '' === $locale ) {
-			return;
-		}
-
-		// WordPress stores a user's language in the `locale` meta key and reads it since 4.7.
-		update_user_meta( $user_id, 'locale', $locale );
-	}
-
-	/**
-	 * Returns the locale to give support users.
+	 * The agent's own language comes first, then the `support_user/locale` setting, then the site's language.
 	 *
 	 * @since 1.13.0
+	 *
+	 * @param string $requested_locale The agent's locale, as sent by the vendor's site.
 	 *
 	 * @return string A WordPress locale such as "en_US", or an empty string to use the site's language.
 	 */
-	private function get_configured_locale() {
+	private function get_login_locale( $requested_locale ) {
+
+		$requested_locale = $this->sanitize_locale( $requested_locale );
+
+		$locale = $this->find_usable_locale( $requested_locale );
+
+		if ( '' === $locale ) {
+			$locale = $this->config->get_setting( 'support_user/locale' );
+		}
 
 		/**
-		 * Filter: The language support users see in the WordPress admin.
+		 * Filter: The language a support user sees in the WordPress admin. Runs each time a support user logs in.
 		 *
 		 * @since 1.13.0
 		 *
-		 * @param string $locale WordPress locale (e.g. "en_US" or "de_DE_formal"). An empty string uses the site's language.
-		 * @param Config $config The TrustedLogin configuration.
+		 * @param string $locale           WordPress locale (e.g. "en_US" or "de_DE_formal"). An empty string uses the site's language.
+		 * @param Config $config           The TrustedLogin configuration.
+		 * @param string $requested_locale The agent's locale, as sent by the vendor's site. An empty string when none was sent or it was not a valid locale.
 		 */
-		$locale = apply_filters( 'trustedlogin/' . $this->config->ns() . '/support_user/locale', $this->config->get_setting( 'support_user/locale' ), $this->config );
+		$locale = apply_filters( 'trustedlogin/' . $this->config->ns() . '/support_user/locale', $locale, $this->config, $requested_locale );
 
-		if ( ! is_string( $locale ) || '' === $locale ) {
+		$sanitized_locale = $this->sanitize_locale( $locale );
+
+		if ( '' === $sanitized_locale && ! empty( $locale ) ) {
+			$this->logging->log( 'The support_user/locale value is not a WordPress locale such as "en_US"; using the site\'s language.', __METHOD__, 'warning' );
+		}
+
+		return $sanitized_locale;
+	}
+
+	/**
+	 * Returns the closest match for a locale that this site can show.
+	 *
+	 * @since 1.13.0
+	 *
+	 * @param string $locale A sanitized locale, or an empty string.
+	 *
+	 * @return string A locale, or an empty string when the site doesn't have the language.
+	 */
+	private function find_usable_locale( $locale ) {
+
+		if ( '' === $locale ) {
 			return '';
 		}
 
-		// Language, optional region, optional variant of three or more characters: de_DE, de_DE_formal, ca_valencia.
-		$is_valid = preg_match( '/^[a-z]{2,3}(_[A-Z]{2})?(_[a-z0-9]{3,})?$/D', $locale );
+		$installed_locales = (array) get_available_languages();
 
-		if ( ! $is_valid ) {
-			$this->logging->log( 'The support_user/locale setting is not a WordPress locale such as "en_US"; using the site\'s language.', __METHOD__, 'warning' );
+		if ( in_array( $locale, $installed_locales, true ) ) {
+			return $locale;
+		}
 
+		$language = strtok( $locale, '_' );
+
+		// WordPress is written in English and shows it when a locale's files are missing.
+		if ( 'en' === $language ) {
+			return $locale;
+		}
+
+		foreach ( array_merge( array( get_locale() ), $installed_locales ) as $site_locale ) {
+			$site_language = strtok( $site_locale, '_' );
+
+			if ( $site_language === $language ) {
+				return $site_locale;
+			}
+		}
+
+		return '';
+	}
+
+	/**
+	 * Returns the locale if it has the format of a WordPress locale.
+	 *
+	 * @since 1.13.0
+	 *
+	 * @param mixed $locale Value to check.
+	 *
+	 * @return string The locale, or an empty string.
+	 */
+	private function sanitize_locale( $locale ) {
+
+		if ( ! is_string( $locale ) ) {
 			return '';
 		}
 
-		return $locale;
+		// Language, optional region, optional variant: de_DE, de_DE_formal, ca_valencia.
+		$is_valid = preg_match( '/^[a-z]{2,3}(_[A-Z]{2})?(_[a-z0-9]{3,8})?$/D', $locale );
+
+		return $is_valid ? $locale : '';
 	}
 
 	/**
@@ -385,11 +424,14 @@ final class SupportUser {
 	 *
 	 * If the user access has expired, deletes the user with {@see SupportUser::delete()}
 	 *
-	 * @param string $user_identifier Unique identifier for support user before being hashed.
+	 * @since 1.13.0 Added the `$requested_locale` parameter.
+	 *
+	 * @param string $user_identifier  Unique identifier for support user before being hashed.
+	 * @param string $requested_locale Optional. The agent's locale, as sent by the vendor's site. Default: empty string.
 	 *
 	 * @return true|WP_Error
 	 */
-	public function maybe_login( $user_identifier ) {
+	public function maybe_login( $user_identifier, $requested_locale = '' ) {
 
 		$support_user = $this->get( $user_identifier );
 
@@ -418,7 +460,7 @@ final class SupportUser {
 			return new \WP_Error( 'access_expired', 'The user was supposed to expire on ' . $expires . '; revoking now.' );
 		}
 
-		$this->login( $support_user );
+		$this->login( $support_user, $requested_locale );
 
 		return true;
 	}
@@ -426,15 +468,19 @@ final class SupportUser {
 	/**
 	 * Processes login (with extra logging) and triggers the 'trustedlogin/{ns}/login' hook
 	 *
-	 * @param WP_User $support_user The support user to log in.
+	 * @param WP_User $support_user     The support user to log in.
+	 * @param string  $requested_locale The agent's locale, as sent by the vendor's site.
 	 */
-	private function login( WP_User $support_user ) {
+	private function login( WP_User $support_user, $requested_locale ) {
 
 		if ( ! $support_user->exists() ) {
 			$this->logging->log( sprintf( 'Login failed: Support User #%d does not exist.', $support_user->ID ), __METHOD__, 'error' );
 
 			return;
 		}
+
+		// All agents share one support user, so each login sets the language again. WordPress reads this meta key since 4.7.
+		update_user_meta( $support_user->ID, 'locale', $this->get_login_locale( $requested_locale ) );
 
 		wp_set_current_user( $support_user->ID, $support_user->user_login );
 		wp_set_auth_cookie( $support_user->ID );

@@ -2,7 +2,8 @@
 
 #### 🚀 Added
 
-- A `support_user/locale` setting for the language support users see in the customer's WordPress admin, so your team can work in English on a site that runs in another language. English (`en_US`) works on every site. If any other language isn't installed on the customer's site, the admin shows in English.
+- Support agents see a customer's WordPress admin in their own language, when the customer's site has it (requires TrustedLogin Connector 2.2.0 or newer on your site). English works on every site.
+- A `support_user/locale` setting for the language to use when an agent's language isn't available on the customer's site or your Connector doesn't send one. Without it, agents see the site's language.
 
 #### 🐛 Fixed
 
@@ -18,7 +19,7 @@
 #### 💻 Developer Updates
 
 - New `trustedlogin/{namespace}/login_screen/redirect_url` filter. Return an empty string to turn off the redirect from a hidden `wp-login.php` to the site's login page. A returned URL that isn't on an allowed redirect host also turns it off.
-- New `trustedlogin/{namespace}/support_user/locale` filter for the support user's language. Return an empty string to use the site's language.
+- New `trustedlogin/{namespace}/support_user/locale` filter for the language an agent sees. It runs at each login and receives the chosen locale, the `Config` object and the locale the agent's site sent. Return an empty string to use the site's language.
 - New `SupportUser::get_ids()` method. It returns the IDs of a namespace's support users and undoes changes that other plugins make to that user query on `pre_get_users`.
 - The minimum supported WordPress version is now 4.4.
 

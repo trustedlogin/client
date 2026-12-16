@@ -59,6 +59,15 @@ class Endpoint {
 	const POST_IDENTIFIER_KEY = 'identifier';
 
 	/**
+	 * The optional $_POST key in the TrustedLogin request that contains the agent's locale, such as "en_US".
+	 *
+	 * @since 1.13.0
+	 *
+	 * @var string
+	 */
+	const POST_LOCALE_KEY = 'tl_locale';
+
+	/**
 	 * Status code for the standalone fallback page rendered by
 	 * render_standalone_failure_page(). 200 (not 4xx/5xx) — some
 	 * browsers replace error statuses with their own chrome.
@@ -260,7 +269,7 @@ class Endpoint {
 			}
 		}
 
-		$is_logged_in = $support_user->maybe_login( $user_identifier );
+		$is_logged_in = $support_user->maybe_login( $user_identifier, $request[ self::POST_LOCALE_KEY ] );
 
 		if ( is_wp_error( $is_logged_in ) ) {
 
@@ -692,7 +701,7 @@ class Endpoint {
 	 *
 	 * @since 1.1
 	 *
-	 * @return false|array{action:string, endpoint:string, identifier: string} If false, the request is not from TrustedLogin. If the request is from TrustedLogin, an array with the posted keys, santiized.
+	 * @return false|array{action:string, endpoint:string, identifier: string, tl_locale: string} If false, the request is not from TrustedLogin. If the request is from TrustedLogin, an array with the posted keys, santiized.
 	 */
 	private function get_trustedlogin_request() {
 
@@ -714,6 +723,7 @@ class Endpoint {
 			self::POST_ACTION_KEY     => $_sanitized_post_data[ self::POST_ACTION_KEY ],
 			self::POST_ENDPOINT_KEY   => $_sanitized_post_data[ self::POST_ENDPOINT_KEY ],
 			self::POST_IDENTIFIER_KEY => $_sanitized_post_data[ self::POST_IDENTIFIER_KEY ],
+			self::POST_LOCALE_KEY     => isset( $_sanitized_post_data[ self::POST_LOCALE_KEY ] ) ? $_sanitized_post_data[ self::POST_LOCALE_KEY ] : '',
 		);
 	}
 
