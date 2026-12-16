@@ -701,10 +701,14 @@ class TrustedLoginFormLoginScreenRedirectTest extends WP_UnitTestCase {
 		}
 
 		$_SERVER['REQUEST_URI'] = $request_uri;
+		parse_str( (string) wp_parse_url( $request_uri, PHP_URL_QUERY ), $request_args );
 		$this->grant_request(
-			array(
-				'origin'      => 'https://vendor.example.test',
-				'redirect_to' => 'https://evil.example.test',
+			array_merge(
+				$request_args,
+				array(
+					'origin'      => 'https://vendor.example.test',
+					'redirect_to' => 'https://evil.example.test',
+				)
 			)
 		);
 
@@ -867,6 +871,43 @@ class TrustedLoginFormLoginScreenRedirectTest extends WP_UnitTestCase {
 		$this->assertSame(
 			untrailingslashit( site_url() ) . '/wp-login.php' . $this->logged_out_grant_query(),
 			$_REQUEST['redirect_to']
+		);
+	}
+
+	/**
+	 * @dataProvider sites_with_a_login_page_found_by_a_parameter
+	 */
+	public function test_logged_out_redirect_to_keeps_the_parameter_that_finds_the_login_page( $login_url, $request_uri, $expected ) {
+		add_filter(
+			'login_url',
+			function () use ( $login_url ) {
+				return $login_url;
+			}
+		);
+
+		$query = '&action=trustedlogin&ns=' . self::NS . '&origin=https%3A%2F%2Fvendor.example.test';
+
+		$this->assertSame( $expected . $query, $this->logged_out_redirect_to( $request_uri, 'http://example.org' ) );
+	}
+
+	public function sites_with_a_login_page_found_by_a_parameter() {
+		return array(
+			'without a value' => array( 'http://example.org/?hidden-login', '/?hidden-login&action=trustedlogin', 'http://example.org/?hidden-login' ),
+			'with a value'    => array( 'http://example.org/?page=sign%20in', '/?page=sign%20in&action=trustedlogin', 'http://example.org/?page=sign%20in' ),
+		);
+	}
+
+	public function test_logged_out_redirect_to_ignores_login_url_parameters_that_the_request_does_not_have() {
+		add_filter(
+			'login_url',
+			function () {
+				return 'http://example.org/?hidden-login&redirect_to=https%3A%2F%2Fexample.org%2F&list[]=1';
+			}
+		);
+
+		$this->assertSame(
+			'http://example.org/wp-login.php' . $this->logged_out_grant_query(),
+			$this->logged_out_redirect_to( '/wp-login.php?hidden-login=other&list[]=1', 'http://example.org' )
 		);
 	}
 
