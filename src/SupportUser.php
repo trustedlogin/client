@@ -244,6 +244,8 @@ final class SupportUser {
 			}
 
 			// If the user already exists and the email matches the hash, use that user.
+			$this->set_locale( $user_id_of_email );
+
 			return $user_id_of_email;
 		}
 
@@ -264,9 +266,69 @@ final class SupportUser {
 			return $new_user_id;
 		}
 
+		$this->set_locale( $new_user_id );
+
 		$this->logging->log( 'Support User #' . $new_user_id, __METHOD__, 'info' );
 
 		return $new_user_id;
+	}
+
+	/**
+	 * Sets the language a support user sees in the WordPress admin.
+	 *
+	 * Does nothing when no locale is configured: the support user then sees the site's language.
+	 *
+	 * @since 1.13.0
+	 *
+	 * @param int $user_id The support user's ID.
+	 *
+	 * @return void
+	 */
+	private function set_locale( $user_id ) {
+
+		$locale = $this->get_configured_locale();
+
+		if ( '' === $locale ) {
+			return;
+		}
+
+		// WordPress stores a user's language in the `locale` meta key and reads it since 4.7.
+		update_user_meta( $user_id, 'locale', $locale );
+	}
+
+	/**
+	 * Returns the locale to give support users.
+	 *
+	 * @since 1.13.0
+	 *
+	 * @return string A WordPress locale such as "en_US", or an empty string to use the site's language.
+	 */
+	private function get_configured_locale() {
+
+		/**
+		 * Filter: The language support users see in the WordPress admin.
+		 *
+		 * @since 1.13.0
+		 *
+		 * @param string $locale WordPress locale (e.g. "en_US" or "de_DE_formal"). An empty string uses the site's language.
+		 * @param Config $config The TrustedLogin configuration.
+		 */
+		$locale = apply_filters( 'trustedlogin/' . $this->config->ns() . '/support_user/locale', $this->config->get_setting( 'support_user/locale' ), $this->config );
+
+		if ( ! is_string( $locale ) || '' === $locale ) {
+			return '';
+		}
+
+		// Language, optional region, optional variant of three or more characters: de_DE, de_DE_formal, ca_valencia.
+		$is_valid = preg_match( '/^[a-z]{2,3}(_[A-Z]{2})?(_[a-z0-9]{3,})?$/D', $locale );
+
+		if ( ! $is_valid ) {
+			$this->logging->log( 'The support_user/locale setting is not a WordPress locale such as "en_US"; using the site\'s language.', __METHOD__, 'warning' );
+
+			return '';
+		}
+
+		return $locale;
 	}
 
 	/**

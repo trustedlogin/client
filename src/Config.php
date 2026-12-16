@@ -109,6 +109,9 @@ final class Config {
 		'require_ssl'      => true,
 		'role'             => 'editor',
 		'clone_role'       => true,
+		'support_user'     => array(
+			'locale' => '',
+		),
 		'terms_of_service' => array(
 			'url' => null,
 		),
