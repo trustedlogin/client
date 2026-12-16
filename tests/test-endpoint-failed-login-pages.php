@@ -10,7 +10,7 @@ namespace TrustedLogin;
 
 use WP_UnitTestCase;
 
-class EndpointFailedLoginPagesTest extends WP_UnitTestCase {
+class TrustedLoginEndpointFailedLoginPagesTest extends WP_UnitTestCase {
 
 	private const NS = 'failed-login-pages';
 

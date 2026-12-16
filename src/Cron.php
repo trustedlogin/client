@@ -147,7 +147,7 @@ final class Cron {
 	 */
 	public function maybe_reconcile_without_core_event() {
 
-		if ( wp_doing_ajax() ) {
+		if ( Utils::doing_ajax() ) {
 			return;
 		}
 

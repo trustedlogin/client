@@ -262,10 +262,16 @@ class FormNamespaceIsolationTest extends WP_UnitTestCase {
 		$original_uri           = $_SERVER['REQUEST_URI'] ?? null;
 		$_SERVER['REQUEST_URI'] = $request_uri;
 
-		$this->form_a->register_assets();
-		$this->form_a->generate_button( array( 'tag' => 'button' ), false );
-
-		$_SERVER['REQUEST_URI'] = $original_uri;
+		try {
+			$this->form_a->register_assets();
+			$this->form_a->generate_button( array( 'tag' => 'button' ), false );
+		} finally {
+			if ( null === $original_uri ) {
+				unset( $_SERVER['REQUEST_URI'] );
+			} else {
+				$_SERVER['REQUEST_URI'] = $original_uri;
+			}
+		}
 
 		$before  = wp_scripts()->get_data( 'trustedlogin-' . self::NS_A, 'before' );
 		$payload = is_array( $before ) ? implode( "\n", array_filter( $before, 'is_string' ) ) : (string) $before;
