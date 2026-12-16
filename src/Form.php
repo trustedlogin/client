@@ -169,7 +169,9 @@ final class Form {
 
 		// Once logged-in, take user back to auth request screen.
 		if ( ! is_user_logged_in() ) {
-			$_REQUEST['redirect_to'] = add_query_arg( rawurlencode_deep( $this->get_grant_screen_args() ), $this->get_request_login_url() );
+			$args = $this->get_login_route_args() + $this->get_grant_screen_args();
+
+			$_REQUEST['redirect_to'] = add_query_arg( rawurlencode_deep( $args ), $this->get_request_login_url() );
 
 			return;
 		}
@@ -214,6 +216,29 @@ final class Form {
 		$port = isset( $site['port'] ) ? ':' . $site['port'] : '';
 
 		return $site['scheme'] . '://' . $site['host'] . $port . $request_path;
+	}
+
+	/**
+	 * Returns the request parameters that are also in the site's login URL, with the same value, as unencoded strings.
+	 *
+	 * Without pretty permalinks, plugins that move the login page find it by a parameter, such as "?hidden-login".
+	 *
+	 * @return array<string, string>
+	 */
+	private function get_login_route_args() {
+		wp_parse_str( (string) Utils::get_url_part( wp_login_url(), 'query' ), $login_args );
+
+		$args = array();
+
+		foreach ( $login_args as $param => $value ) {
+			$is_in_request = is_string( $value ) && Utils::get_request_param( $param, null ) === $value;
+
+			if ( $is_in_request ) {
+				$args[ $param ] = $value;
+			}
+		}
+
+		return $args;
 	}
 
 	/**

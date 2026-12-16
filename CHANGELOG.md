@@ -4,7 +4,7 @@ Support agents now see a customer's WordPress admin in their own language when t
 
 #### 🚀 Added
 
-- Support agents see a customer's WordPress admin in their own language, when the customer's site has it (requires TrustedLogin Connector 2.2.0 or newer on your site). English works on every site.
+- Support agents see a customer's WordPress admin in their own language, when the customer's site has it (requires WordPress 4.7 or newer on the customer's site and TrustedLogin Connector 2.2.0 or newer on yours). English is always available.
 - A `support_user/locale` setting for the language to use when an agent's language isn't available on the customer's site or your Connector doesn't send one. Without it, agents see the site's language.
 
 #### 🐛 Fixed
