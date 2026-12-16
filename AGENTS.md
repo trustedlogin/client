@@ -4,7 +4,7 @@
 
 **Namespace:** `TrustedLogin\` (PSR-4 → `src/`)
 **PHP:** 5.3+ (with sodium_compat for older WordPress)
-**WordPress:** 5.2+ (4.4+ with sodium_compat)
+**WordPress:** 5.2+ (4.5+ with sodium_compat)
 **Full project context:** `.claude/CLAUDE.md`
 
 ## Branching (Git Flow)
@@ -18,12 +18,14 @@ Short-lived branches:
 
 - `feature/<issue>-<slug>` — new features. Branch from `develop`, PR back into `develop`.
 - `fix/<slug>`, `chore/<slug>`, `refactor/<slug>`, `test/<slug>`, `docs/<slug>`, `build/<slug>` — non-feature work. Same flow: branch from `develop`, PR back into `develop`.
-- `release/<x.y.z>` — release prep (version bump, changelog finalization). Branch from `develop`, PR into `main`, tag `v<x.y.z>` on the merge commit, then fast-forward `develop` to match `main`.
+- `chore/release-<x.y.z>` — release prep (version bump, changelog finalization). Branch from `develop`, PR back into `develop`.
 - `hotfix/<x.y.z>` — urgent fix against a released version. Branch from `main`, PR into `main`, tag, then merge back into `develop`.
+
+**Releases go from `develop` to `main`:** once the release prep is merged, open a `develop` → `main` PR titled `Release v<x.y.z>`, merge it with a merge commit, tag `v<x.y.z>` on that commit, then fast-forward `develop` to match `main`. Fixes found while the release PR is open go into `develop`, which updates the PR. Everything on `develop` ships in the release, so merge work for a later version after the release.
 
 **Practical rules:**
 
-- Default PR target is `develop`. Targeting `main` is reserved for `release/*` and `hotfix/*` only.
+- Default PR target is `develop`. Targeting `main` is reserved for the `develop` release PR and `hotfix/*` only.
 - After a release lands on `main` and is tagged, fast-forward-push `origin/main` → `origin/develop` (`git push origin origin/main:develop`) so the two branches converge.
 - The `Tests` / `PHP CI Tests` / `E2E` workflows run on PRs to both `main` and `develop`, so feature work is gated identically regardless of target.
 
@@ -109,7 +111,7 @@ What follows from that:
 - Each lookup passes the same arguments as the equivalent `get_users()` call, so the SQL, the query count and the user-query cache match it.
 - Changes made on `pre_user_query` (the SQL clauses) or `users_pre_query` (a short circuit) still apply, as they do for `get_users()`.
 - A callback that another plugin adds at `PHP_INT_MAX` while `pre_get_users` is running runs after ours, so its changes still apply. `exists()` can then return a member, and `Client::grant_access()` returns an error without changing that member (`SupportUser::extend()` refuses a user with no site hash). Running ours again after it would run every other callback twice, and checking each result would add a query to every lookup.
-- `WP_User_Query::fill_query_vars()` was added in WordPress 4.4, which sets the SDK's minimum WordPress version.
+- `WP_User_Query::fill_query_vars()` was added in WordPress 4.4. The SDK's minimum is 4.5, set by `wp_add_inline_script()` on the Grant Access screen.
 
 These do not work here:
 
@@ -125,7 +127,7 @@ A change to a lookup or to an identifier read needs a test that fails without it
 
 - **`update_user_option()` prefixes the meta key with the blog name unless you pass `$global = true`.** `SupportUser::setup()` passes it for the identifier and site-hash keys but not for `expires`/`created_by`. A fixture that seeds meta without the flag writes `wp_tl_{ns}_id` while the code queries `tl_{ns}_id`, so `get_all()` returns nothing and the test fails for a reason that has nothing to do with the code under test.
 - **`SupportUser::get()` re-hashes any identifier longer than 32 characters.** `Encryption::hash()` emits exactly 32 (16 bytes hex), so a stored identifier passes through untouched — but a fixture seeded with `wp_generate_uuid4()` (36 chars) gets hashed again and never matches. Seed identifiers at 32 characters.
-- **`phpstan` must run inside the wp-env container.** On a PHP 8.4 host it fatals inside its own phar (`ReflectionClassConstant::IS_PUBLIC` type incompatibility) — a tooling failure that reads like a code error. Use `wp-env run tests-cli --env-cwd=wp-content/plugins/client vendor/bin/phpstan analyse`.
+- **`phpstan` must run inside the wp-env container.** On a PHP 8.4 host it fatals inside its own phar (`ReflectionClassConstant::IS_PUBLIC` type incompatibility) — a tooling failure that reads like a code error. Use `wp-env run tests-cli --env-cwd=wp-content/plugins/client vendor/bin/phpstan analyse --memory-limit=2048M` (the `composer phpstan` limit). With the default 128M it crashes with "reached configured PHP memory limit".
 - **On a PHP 8.4 host, `phpcs` aborts on `src/SupportUser.php`** with `An error occurred during processing; checking has been aborted. (Internal.Exception)`, so the file is not linted. Run it inside the wp-env container, where it lints the file: `wp-env run tests-cli --env-cwd=wp-content/plugins/client vendor/bin/phpcs`.
 
 ## Comment Discipline
@@ -153,3 +155,5 @@ Default to writing no comments. A well-named identifier and the code that follow
 ### PHP version target
 
 The SDK runtime supports **PHP 5.3+** (per `composer.json` and `.phpcs.xml.dist`'s `testVersion`). New code must run on 5.3 — no `\Throwable`, no `finally`, no `static function () {}`, no `??` null coalesce, no return-type hints, no arrow functions. Build/test environments are PHP 7.4+ (PHPStan `phpVersion: 70400`, PHPUnit on 8.2), but anything the SDK actually ships has to clear the 5.3 bar.
+
+The SDK also supports **WordPress 4.5+**. Use `Utils::doing_ajax()`, `Utils::doing_cron()` and `Utils::get_url_part()` instead of `wp_doing_ajax()` (4.7), `wp_doing_cron()` (4.8) and the component argument of `wp_parse_url()` (4.7).

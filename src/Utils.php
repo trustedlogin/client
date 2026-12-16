@@ -259,14 +259,14 @@ class Utils {
 	 *
 	 * Matches "ja", "de_DE", "de_DE_formal", and "ca_valencia".
 	 *
-	 * @since 1.13.0
+	 * @since 1.12.0
 	 */
 	const LOCALE_PATTERN = '/^[a-z]{2,3}(_[A-Z]{2})?(_[a-z0-9]{3,8})?$/D';
 
 	/**
 	 * Returns the locale if it has the format of a WordPress locale.
 	 *
-	 * @since 1.13.0
+	 * @since 1.12.0
 	 *
 	 * @param mixed $locale Value to check.
 	 *
@@ -389,5 +389,55 @@ class Utils {
 		}
 
 		return $host . ':' . $port;
+	}
+
+	/**
+	 * Returns one component of a URL.
+	 *
+	 * The URL is parsed once with {@see wp_parse_url()} and the component is read from the result.
+	 *
+	 * @since 1.12.0
+	 *
+	 * @param string $url       URL.
+	 * @param string $component One of "scheme", "host", "port", "user", "pass", "path", "query" or "fragment".
+	 *
+	 * @return string|int|null The component, or null when the URL does not parse or lacks that component.
+	 */
+	public static function get_url_part( $url, $component ) {
+		$parts = wp_parse_url( $url );
+
+		if ( ! is_array( $parts ) || ! isset( $parts[ $component ] ) ) {
+			return null;
+		}
+
+		return $parts[ $component ];
+	}
+
+	/**
+	 * Returns whether the current request is an Ajax request.
+	 *
+	 * Same result as wp_doing_ajax().
+	 *
+	 * @since 1.12.0
+	 *
+	 * @return bool
+	 */
+	public static function doing_ajax() {
+		// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WordPress core hook.
+		return (bool) apply_filters( 'wp_doing_ajax', defined( 'DOING_AJAX' ) && DOING_AJAX );
+	}
+
+	/**
+	 * Returns whether the current request is a WP-Cron request.
+	 *
+	 * Same result as wp_doing_cron().
+	 *
+	 * @since 1.12.0
+	 *
+	 * @return bool
+	 */
+	public static function doing_cron() {
+		// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WordPress core hook.
+		return (bool) apply_filters( 'wp_doing_cron', defined( 'DOING_CRON' ) && DOING_CRON );
 	}
 }

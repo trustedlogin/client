@@ -47,8 +47,7 @@ final class Form {
 	 * Query parameters the Grant Access screen reads. Only these are carried over when a request is sent on to
 	 * the site's login page, or back to the grant screen after logging in.
 	 *
-	 * A property, not a constant, because the SDK still supports PHP 5.3. Add a parameter here when the grant
-	 * screen starts reading a new one.
+	 * Add a parameter here when the grant screen starts reading a new one.
 	 *
 	 * @var string[]
 	 */
@@ -170,7 +169,7 @@ final class Form {
 
 		// Once logged-in, take user back to auth request screen.
 		if ( ! is_user_logged_in() ) {
-			$_REQUEST['redirect_to'] = add_query_arg( rawurlencode_deep( $this->get_grant_screen_args() ), wp_login_url() );
+			$_REQUEST['redirect_to'] = add_query_arg( rawurlencode_deep( $this->get_grant_screen_args() ), $this->get_request_login_url() );
 
 			return;
 		}
@@ -180,6 +179,41 @@ final class Form {
 		}
 
 		$this->print_request_screen();
+	}
+
+	/**
+	 * Returns the URL of the page the current request is for, without its query.
+	 *
+	 * The scheme, host and port come from site_url(). The path comes from the request, so a login page that is
+	 * served at a renamed slug, in a subfolder or in its own folder is returned as it was requested, and filters
+	 * on login_url do not change it. Without a request path, or when the request is for wp-login.php outside the
+	 * site's folder (a proxy can remove the folder before the request reaches WordPress), it is the default
+	 * wp-login.php of the site.
+	 *
+	 * @return string
+	 */
+	private function get_request_login_url() {
+		$site_url = site_url();
+		$site     = wp_parse_url( $site_url );
+		$site     = is_array( $site ) ? $site : array();
+
+		$request_uri   = isset( $_SERVER['REQUEST_URI'] ) ? esc_url_raw( wp_unslash( $_SERVER['REQUEST_URI'] ) ) : '';
+		$request_parts = wp_parse_url( $request_uri );
+		$request_path  = ( is_array( $request_parts ) && isset( $request_parts['path'] ) ) ? $request_parts['path'] : '';
+
+		$has_path = 0 === strpos( $request_path, '/' ) && 0 !== strpos( $request_path, '//' );
+
+		$site_path       = isset( $site['path'] ) ? rtrim( $site['path'], '/' ) : '';
+		$is_inside_site  = '' === $site_path || 0 === strpos( $request_path, $site_path . '/' );
+		$is_default_page = '/wp-login.php' === substr( $request_path, -13 );
+
+		if ( ! $has_path || ( $is_default_page && ! $is_inside_site ) || ! isset( $site['scheme'], $site['host'] ) ) {
+			return untrailingslashit( $site_url ) . '/wp-login.php';
+		}
+
+		$port = isset( $site['port'] ) ? ':' . $site['port'] : '';
+
+		return $site['scheme'] . '://' . $site['host'] . $port . $request_path;
 	}
 
 	/**
@@ -251,8 +285,8 @@ final class Form {
 		$request_method = isset( $_SERVER['REQUEST_METHOD'] ) ? strtoupper( sanitize_text_field( wp_unslash( $_SERVER['REQUEST_METHOD'] ) ) ) : 'GET';
 		$is_get_request = in_array( $request_method, array( 'GET', 'HEAD' ), true );
 
-		$is_background_request = wp_doing_ajax()
-			|| wp_doing_cron()
+		$is_background_request = Utils::doing_ajax()
+			|| Utils::doing_cron()
 			|| ( defined( 'REST_REQUEST' ) && REST_REQUEST )
 			|| ( defined( 'WP_CLI' ) && WP_CLI );
 
@@ -282,7 +316,7 @@ final class Form {
 			$login_path = '/';
 		}
 
-		$default_login_path = (string) wp_parse_url( untrailingslashit( get_option( 'siteurl' ) ) . '/wp-login.php', PHP_URL_PATH );
+		$default_login_path = (string) Utils::get_url_part( untrailingslashit( get_option( 'siteurl' ) ) . '/wp-login.php', 'path' );
 
 		$login_page_moved = ( $login_path !== $default_login_path ) || ( '' !== $login_query );
 
