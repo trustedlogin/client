@@ -61,7 +61,7 @@ class Endpoint {
 	/**
 	 * The optional $_POST key in the TrustedLogin request that contains the agent's locale, such as "en_US".
 	 *
-	 * @since 1.13.0
+	 * @since 1.12.0
 	 *
 	 * @var string
 	 */

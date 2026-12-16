@@ -18,12 +18,14 @@ Short-lived branches:
 
 - `feature/<issue>-<slug>` — new features. Branch from `develop`, PR back into `develop`.
 - `fix/<slug>`, `chore/<slug>`, `refactor/<slug>`, `test/<slug>`, `docs/<slug>`, `build/<slug>` — non-feature work. Same flow: branch from `develop`, PR back into `develop`.
-- `release/<x.y.z>` — release prep (version bump, changelog finalization). Branch from `develop`, PR into `main`, tag `v<x.y.z>` on the merge commit, then fast-forward `develop` to match `main`.
+- `chore/release-<x.y.z>` — release prep (version bump, changelog finalization). Branch from `develop`, PR back into `develop`.
 - `hotfix/<x.y.z>` — urgent fix against a released version. Branch from `main`, PR into `main`, tag, then merge back into `develop`.
+
+**Releases go from `develop` to `main`:** once the release prep is merged, open a `develop` → `main` PR titled `Release v<x.y.z>`, merge it with a merge commit, tag `v<x.y.z>` on that commit, then fast-forward `develop` to match `main`. Fixes found while the release PR is open go into `develop`, which updates the PR. Everything on `develop` ships in the release, so merge work for a later version after the release.
 
 **Practical rules:**
 
-- Default PR target is `develop`. Targeting `main` is reserved for `release/*` and `hotfix/*` only.
+- Default PR target is `develop`. Targeting `main` is reserved for the `develop` release PR and `hotfix/*` only.
 - After a release lands on `main` and is tagged, fast-forward-push `origin/main` → `origin/develop` (`git push origin origin/main:develop`) so the two branches converge.
 - The `Tests` / `PHP CI Tests` / `E2E` workflows run on PRs to both `main` and `develop`, so feature work is gated identically regardless of target.
 

@@ -274,7 +274,7 @@ final class SupportUser {
 	 *
 	 * The agent's own language comes first, then the `support_user/locale` setting, then the site's language.
 	 *
-	 * @since 1.13.0
+	 * @since 1.12.0
 	 *
 	 * @param string $requested_locale The agent's locale, as sent by the vendor's site.
 	 *
@@ -293,7 +293,7 @@ final class SupportUser {
 		/**
 		 * Filter: The language a support user sees in the WordPress admin. Runs each time a support user logs in.
 		 *
-		 * @since 1.13.0
+		 * @since 1.12.0
 		 *
 		 * @param string $locale           WordPress locale (e.g. "en_US" or "de_DE_formal"). An empty string uses the site's language.
 		 * @param Config $config           The TrustedLogin configuration.
@@ -313,7 +313,7 @@ final class SupportUser {
 	/**
 	 * Returns the closest match for a locale that this site can show.
 	 *
-	 * @since 1.13.0
+	 * @since 1.12.0
 	 *
 	 * @param string $locale A sanitized locale, or an empty string.
 	 *
@@ -403,7 +403,7 @@ final class SupportUser {
 	 *
 	 * If the user access has expired, deletes the user with {@see SupportUser::delete()}
 	 *
-	 * @since 1.13.0 Added the `$requested_locale` parameter.
+	 * @since 1.12.0 Added the `$requested_locale` parameter.
 	 *
 	 * @param string $user_identifier  Unique identifier for support user before being hashed.
 	 * @param string $requested_locale Optional. The agent's locale, as sent by the vendor's site. Default: empty string.

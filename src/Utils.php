@@ -259,14 +259,14 @@ class Utils {
 	 *
 	 * Matches "ja", "de_DE", "de_DE_formal", and "ca_valencia".
 	 *
-	 * @since 1.13.0
+	 * @since 1.12.0
 	 */
 	const LOCALE_PATTERN = '/^[a-z]{2,3}(_[A-Z]{2})?(_[a-z0-9]{3,8})?$/D';
 
 	/**
 	 * Returns the locale if it has the format of a WordPress locale.
 	 *
-	 * @since 1.13.0
+	 * @since 1.12.0
 	 *
 	 * @param mixed $locale Value to check.
 	 *
