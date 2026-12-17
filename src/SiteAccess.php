@@ -281,7 +281,12 @@ class SiteAccess {
 			return true;
 		}
 
-		$api_response = $remote->send( 'sites/' . $secret_id, array(), 'DELETE', array(), $timeout );
+		try {
+			$api_response = $remote->send( 'sites/' . $secret_id, array(), 'DELETE', array(), $timeout );
+		} catch ( \Error $error ) {
+			// An HTTP filter can throw a PHP error. Local removal must still run.
+			return new \WP_Error( 'wp_remote_request_exception', 'The revoke request could not be sent.' );
+		}
 
 		if ( is_wp_error( $api_response ) ) {
 			return $api_response;

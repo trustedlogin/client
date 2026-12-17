@@ -15,6 +15,10 @@ if ( defined( 'COMPAT_OLDER_SUPPORT_USER' ) ) {
 	require '/cache/client-1.11.0/src/SupportUser.php';
 }
 
+if ( defined( 'COMPAT_OLDER_CRON' ) ) {
+	require '/cache/client-1.11.0/src/Cron.php';
+}
+
 spl_autoload_register(
 	function ( $class_name ) {
 		$file = __DIR__ . '/src/' . substr( $class_name, strlen( 'TrustedLogin\\' ) ) . '.php';

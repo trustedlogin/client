@@ -83,10 +83,11 @@ final class Revoker {
 	 *
 	 * @param string $identifier     Unique ID or "all".
 	 * @param bool   $admin_recovery Share delivery with the admin page's other pending notifications.
+	 * @param bool   $expiry_only    Preserve an extension that completes during automatic cleanup.
 	 *
 	 * @return bool|WP_Error True: access was removed, or "all" was passed and nobody has access. False: the identifier is empty or matches no support user. WP_Error: a support user was not removed.
 	 */
-	public function revoke( $identifier, $admin_recovery = false ) {
+	public function revoke( $identifier, $admin_recovery = false, $expiry_only = false ) {
 
 		if ( empty( $identifier ) ) {
 			$this->logging->log( 'Missing the revoke access identifier.', __METHOD__, 'error' );
@@ -124,7 +125,21 @@ final class Revoker {
 			return false;
 		}
 
-		$this->revoke_at_saas( $user->ID, $admin_recovery );
+		$retry_id = $this->revoke_at_saas( $user->ID, $admin_recovery );
+
+		// A slow DELETE can overlap a grant extension in another PHP process.
+		if ( $expiry_only ) {
+			wp_cache_delete( $user->ID, 'user_meta' );
+			$extended = (int) $this->support_user->get_expiration( $user ) > time();
+			if ( $extended ) {
+				return false;
+			}
+		}
+
+		if ( $retry_id ) {
+			$cron = new Cron( $this->config, $this->logging );
+			$cron->queue_saas_revoke_retry( $retry_id );
+		}
 
 		$deleted = $this->support_user->delete( $identifier, true, true );
 
@@ -185,7 +200,7 @@ final class Revoker {
 	 * @param int  $user_id        Support user on this site.
 	 * @param bool $admin_recovery Queue the notification for the admin fallback.
 	 *
-	 * @return void
+	 * @return string|null The secret ID to retry if the request failed.
 	 */
 	private function revoke_at_saas( $user_id, $admin_recovery ) {
 
@@ -193,32 +208,42 @@ final class Revoker {
 		$hash_failed = is_wp_error( $secret_id );
 		if ( $hash_failed ) {
 			$this->logging->log( sprintf( 'Could not generate the secret ID for the TrustedLogin revoke (%s): %s', $secret_id->get_error_code(), $secret_id->get_error_message() ), __METHOD__, 'error' );
-			return;
+			return null;
 		}
 
-		$cron          = new Cron( $this->config, $this->logging );
+		$cron        = new Cron( $this->config, $this->logging );
+		$needs_https = ! $this->config->meets_ssl_requirement();
+		$has_queue   = method_exists( $cron, 'queue_saas_revoke' );
+
+		// A shared prefix can load an older Cron that only knows how to queue retries.
+		if ( ! $has_queue && ( $needs_https || $admin_recovery ) ) {
+			return $secret_id;
+		}
+
 		$cron_disabled = defined( 'DISABLE_WP_CRON' ) && DISABLE_WP_CRON;
-		$can_defer     = $admin_recovery || ( ! $cron_disabled && ! Utils::doing_cron() );
-		$queued        = $can_defer && $cron->queue_saas_revoke( $secret_id, $admin_recovery );
+		$must_queue    = $admin_recovery || $needs_https;
+		$can_defer     = $has_queue && ( $must_queue || ( ! $cron_disabled && ! Utils::doing_cron() ) );
+		$queued        = $can_defer && $cron->queue_saas_revoke( $secret_id, $must_queue );
 		if ( $queued ) {
-			return;
+			return null;
 		}
 
-		// A direct send here would bypass the shared limit for the admin page.
-		if ( $admin_recovery ) {
-			$this->logging->log( 'Could not save the admin recovery notification.', __METHOD__, 'error' );
-			return;
+		// If storage fails, use the page's one attempt only if another integration hasn't taken it.
+		$cannot_send = $needs_https || ( $admin_recovery && ! Cron::claim_admin_recovery_attempt() );
+		if ( $cannot_send ) {
+			$this->logging->log( 'Could not save or send the revoke notification.', __METHOD__, 'error' );
+			return null;
 		}
 
 		$revoked = $this->send_saas_revoke( $secret_id, self::FOREGROUND_TIMEOUT );
 
 		if ( ! is_wp_error( $revoked ) ) {
-			return;
+			return null;
 		}
 
-		$this->logging->log( 'SaaS revoke sync failed (' . $revoked->get_error_code() . '). Queueing retry; local revoke will continue.', __METHOD__, 'error' );
+		$this->logging->log( 'SaaS revoke sync failed (' . $revoked->get_error_code() . ').', __METHOD__, 'error' );
 
-		$cron->queue_saas_revoke_retry( $secret_id );
+		return $secret_id;
 	}
 
 	/**

@@ -311,6 +311,63 @@ class TrustedLoginClientTest extends WP_UnitTestCase {
 		};
 	}
 
+	public function test_delivery_manual_revoke_on_http_waits_for_https() {
+		list( $user_id, $identifier ) = $this->_seed_support_user();
+		$ns     = $this->config->ns();
+		$ssl    = 'trustedlogin/' . $ns . '/meets_ssl_requirement';
+		$queue  = 'tl_' . $ns . '_pending_saas_revoke';
+		$methods = array();
+		add_filter( $ssl, '__return_false', 20 );
+		add_filter(
+			'pre_http_request',
+			function ( $pre, $args ) use ( &$methods ) {
+				$methods[] = $args['method'];
+				return array( 'response' => array( 'code' => 204 ), 'body' => '', 'headers' => array() );
+			},
+			9,
+			2
+		);
+
+		$this->assertTrue( $this->TrustedLogin->revoke_access( $identifier ) );
+		$this->assertFalse( get_userdata( $user_id ) );
+		$this->assertSame( array( 'POST' ), $methods, 'Only the separate vendor webhook may run.' );
+		$this->assertCount( 1, get_option( $queue, array() ) );
+
+		remove_filter( $ssl, '__return_false', 20 );
+		add_filter( $ssl, '__return_true' );
+		$cron = new Cron( $this->config, $this->logging );
+		$cron->retry_saas_revoke( 'initial' );
+		$cron->retry_saas_revoke();
+		$this->assertSame( array( 'POST', 'DELETE' ), $methods );
+		$this->assertFalse( get_option( $queue ) );
+	}
+
+	public function test_delivery_successful_extension_supersedes_only_its_own_old_revoke() {
+		$admin = self::factory()->user->create( array( 'role' => 'administrator' ) );
+		wp_set_current_user( $admin );
+		if ( is_multisite() ) {
+			grant_super_admin( $admin );
+		}
+		$cleanup = $this->_stub_saas_sites_post();
+		try {
+			$grant = $this->TrustedLogin->grant_access();
+			$this->assertIsArray( $grant );
+			$ns     = $this->config->ns();
+			$stored = get_user_option( 'tl_' . $ns . '_revoke_id', $grant['user_id'] );
+			$cron   = new Cron( $this->config, $this->logging );
+			$this->assertTrue( $cron->queue_saas_revoke_retry( $stored['id'], 2 ) );
+			$this->assertTrue( $cron->queue_saas_revoke_retry( 'unrelated' ) );
+
+			$extension = $this->TrustedLogin->grant_access();
+			$this->assertSame( 'extend', $extension['type'] );
+			$this->assertSame( $stored, get_user_option( 'tl_' . $ns . '_revoke_id', $extension['user_id'] ) );
+			$this->assertSame( array( 'unrelated' => 1 ), get_option( 'tl_' . $ns . '_pending_saas_revoke' ) );
+		} finally {
+			$cleanup();
+			wp_set_current_user( 0 );
+		}
+	}
+
 	public function test_revoke_uses_the_confirmed_grant_id_when_the_site_hash_is_unavailable() {
 		$admin = self::factory()->user->create( array( 'role' => 'administrator' ) );
 		wp_set_current_user( $admin );

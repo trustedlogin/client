@@ -17,6 +17,10 @@ if ( 'uninstall-older-support-user' === $check ) {
 	define( 'COMPAT_OLDER_SUPPORT_USER', true );
 }
 
+if ( 'revoke-older-cron' === $check ) {
+	define( 'COMPAT_OLDER_CRON', true );
+}
+
 if ( 'scheduled-removal-turned-off' === $check ) {
 	define( 'TRUSTEDLOGIN_DISABLE', true );
 }
@@ -259,6 +263,16 @@ switch ( $check ) {
 		$queries = $wpdb->num_queries - $before;
 		array_map( 'wp_delete_user', $user_ids );
 		compat_result( ! array_diff( $user_ids, $found ) && 3 >= $queries, count( $found ) . " users in $queries queries" );
+		break;
+
+	case 'revoke-older-cron':
+		$user_id = compat_create_support_user( $site_hash, $tomorrow );
+		$client  = new TrustedLogin\Client( $config, false );
+		$older   = ! method_exists( 'TrustedLogin\\Cron', 'queue_saas_revoke' );
+		$revoked = $client->revoke_access( $identifier );
+		$queue   = get_option( 'tl_pro-block-builder_pending_saas_revoke', array() );
+		$kept    = 1 === count( $queue ) && ! $client->retry_saas_revoke( key( $queue ) );
+		compat_result( $older && true === $revoked && ! get_userdata( $user_id ) && $kept, 'the revoke did not leave a retry for HTTPS' );
 		break;
 
 	// Every user query matches every user, as a user search plugin can make it do.

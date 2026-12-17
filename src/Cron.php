@@ -230,24 +230,9 @@ final class Cron {
 			}
 		}
 
-		// All copies of the SDK, including vendor-prefixed copies, share one HTTP attempt per page.
-		// Always run local cleanup above, even when another integration used the attempt.
-		if ( ! empty( $GLOBALS['trustedlogin_admin_recovery_attempted'] ) ) {
-			return;
-		}
-
 		// An integration loaded only in admin can miss its event even when core cron runs.
 		$pending = $this->get_pending_saas_revoke_queue();
 		if ( empty( $pending ) ) {
-			return;
-		}
-
-		// WordPress removes the event just before running its callback.
-		$lock             = (float) get_transient( 'doing_cron' );
-		$has_lock_timeout = defined( 'WP_CRON_LOCK_TIMEOUT' );
-		$timeout          = $has_lock_timeout ? (int) constant( 'WP_CRON_LOCK_TIMEOUT' ) : MINUTE_IN_SECONDS;
-		$busy             = $lock && $lock + $timeout > microtime( true );
-		if ( $busy ) {
 			return;
 		}
 
@@ -259,9 +244,39 @@ final class Cron {
 			return;
 		}
 
-		$GLOBALS['trustedlogin_admin_recovery_attempted'] = true;
+		$can_send = $this->config->meets_ssl_requirement() && self::claim_admin_recovery_attempt();
+		if ( ! $can_send ) {
+			return;
+		}
+
 		wp_clear_scheduled_hook( $this->retry_hook_name, $initial_due ? array( 'initial' ) : array() );
 		$this->send_pending_revokes( $initial_due, true );
+	}
+
+	/**
+	 * Reserve one HTTP attempt across vendor-prefixed SDKs, including when the queue cannot be saved.
+	 *
+	 * @internal
+	 * @since 1.13.0
+	 *
+	 * @return bool Whether this admin request can send a notification.
+	 */
+	public static function claim_admin_recovery_attempt() {
+		if ( ! empty( $GLOBALS['trustedlogin_admin_recovery_attempted'] ) ) {
+			return false;
+		}
+
+		// WordPress removes the event just before running its callback.
+		$lock             = (float) get_transient( 'doing_cron' );
+		$has_lock_timeout = defined( 'WP_CRON_LOCK_TIMEOUT' );
+		$timeout          = $has_lock_timeout ? (int) constant( 'WP_CRON_LOCK_TIMEOUT' ) : MINUTE_IN_SECONDS;
+		$busy             = $lock && $lock + $timeout > microtime( true );
+		if ( $busy ) {
+			return false;
+		}
+
+		$GLOBALS['trustedlogin_admin_recovery_attempted'] = true;
+		return true;
 	}
 
 	/**
@@ -323,7 +338,7 @@ final class Cron {
 			$error = null;
 
 			try {
-				$revoked = $revoker->revoke( $identifier, $admin_recovery );
+				$revoked = $revoker->revoke( $identifier, $admin_recovery, true );
 
 				if ( is_wp_error( $revoked ) ) {
 					$error = $revoked->get_error_message();
@@ -469,13 +484,13 @@ final class Cron {
 	 *
 	 * @since 1.13.0
 	 *
-	 * @param string $secret_id      Site secret identifier.
-	 * @param bool   $admin_recovery An admin visit can drain the queue even if scheduling fails.
+	 * @param string $secret_id  Site secret identifier.
+	 * @param bool   $must_queue Keep the notice for an HTTPS admin visit even if cron cannot run.
 	 *
 	 * @return bool Whether the notification is queued for delivery.
 	 */
-	public function queue_saas_revoke( $secret_id, $admin_recovery = false ) {
-		$valid = is_string( $secret_id ) && '' !== $secret_id && ( $admin_recovery || has_action( $this->retry_hook_name ) );
+	public function queue_saas_revoke( $secret_id, $must_queue = false ) {
+		$valid = is_string( $secret_id ) && '' !== $secret_id && ( $must_queue || has_action( $this->retry_hook_name ) );
 		if ( ! $valid ) {
 			return false;
 		}
@@ -487,7 +502,7 @@ final class Cron {
 		 *
 		 * @param bool $defer Return true to wait for a cron run. Default false.
 		 */
-		$defer = $admin_recovery || apply_filters( 'trustedlogin/' . $this->config->ns() . '/defer_revoke', false );
+		$defer = $must_queue || apply_filters( 'trustedlogin/' . $this->config->ns() . '/defer_revoke', false );
 		if ( ! $defer ) {
 			return false;
 		}
@@ -505,7 +520,7 @@ final class Cron {
 		}
 
 		$this->schedule_initial_revoke();
-		$needs_fallback = ! $admin_recovery && ! wp_next_scheduled( $this->retry_hook_name, array( 'initial' ) );
+		$needs_fallback = ! $must_queue && ! wp_next_scheduled( $this->retry_hook_name, array( 'initial' ) );
 		if ( $needs_fallback ) {
 			unset( $stored[ $secret_id ] );
 			$this->save_pending_saas_revoke_queue( $stored );
@@ -539,7 +554,7 @@ final class Cron {
 	 * @param string $secret_id Site secret identifier.
 	 * @param int    $attempt   1-indexed attempt counter.
 	 *
-	 * @return bool True if the retry was queued; false if input invalid.
+	 * @return bool Whether the retry was saved.
 	 */
 	public function queue_saas_revoke_retry( $secret_id, $attempt = 1 ) {
 		if ( ! is_string( $secret_id ) || '' === $secret_id ) {
@@ -551,6 +566,11 @@ final class Cron {
 
 		$queue[ $secret_id ] = $attempt;
 		$this->save_pending_saas_revoke_queue( $queue );
+		$stored = $this->get_pending_saas_revoke_queue();
+		if ( ! isset( $stored[ $secret_id ] ) || $stored[ $secret_id ] !== $attempt ) {
+			$this->logging->log( 'Could not save the pending revoke retry.', __METHOD__, 'error' );
+			return false;
+		}
 
 		if ( ! wp_next_scheduled( $this->retry_hook_name ) ) {
 			wp_schedule_single_event( time() + $this->retry_backoff_seconds( $attempt ), $this->retry_hook_name );
@@ -573,6 +593,16 @@ final class Cron {
 	 * @param string $batch 'initial' for new requests, empty for retries.
 	 */
 	public function retry_saas_revoke( $batch = '' ) {
+		// A vendor can start multiple Clients for one namespace. Each hook firing owns one batch.
+		$hook = $this->retry_hook_name;
+		if ( current_filter() === $hook ) {
+			$run = did_action( $hook );
+			if ( isset( $GLOBALS['trustedlogin_retry_runs'][ $hook ] ) && $GLOBALS['trustedlogin_retry_runs'][ $hook ] === $run ) {
+				return;
+			}
+			$GLOBALS['trustedlogin_retry_runs'][ $hook ] = $run;
+		}
+
 		$this->send_pending_revokes( 'initial' === $batch, false );
 	}
 
@@ -587,6 +617,12 @@ final class Cron {
 	private function send_pending_revokes( $initial, $admin_recovery ) {
 		$queue = $this->get_pending_saas_revoke_queue();
 		if ( empty( $queue ) ) {
+			return;
+		}
+
+		// CLI cron may lack HTTPS. Keep the queue for a later HTTPS request without spending a retry.
+		$blocked = ! $admin_recovery && ! $this->config->meets_ssl_requirement();
+		if ( $blocked ) {
 			return;
 		}
 
@@ -628,9 +664,15 @@ final class Cron {
 			return;
 		}
 
-		// Another request can queue a revoke while the HTTP requests are in flight.
+		// The request-local option cache predates any changes made by other PHP workers during HTTP.
+		wp_cache_delete( $this->pending_queue_option_key(), 'options' );
 		$remaining = $this->get_pending_saas_revoke_queue();
 		foreach ( $updates as $secret_id => $next_attempt ) {
+			// Another sender may already have completed this revoke or advanced its retry count.
+			if ( ! isset( $remaining[ $secret_id ] ) || $remaining[ $secret_id ] !== $queue[ $secret_id ] ) {
+				continue;
+			}
+
 			// Move a failed admin attempt behind the notifications still waiting their turn.
 			if ( $admin_recovery || null === $next_attempt ) {
 				unset( $remaining[ $secret_id ] );
@@ -649,7 +691,9 @@ final class Cron {
 		$highest_attempt = $remaining ? max( $remaining ) : 0;
 		$needs_retry     = $highest_attempt > 0 && ! wp_next_scheduled( $this->retry_hook_name );
 		if ( $needs_retry ) {
-			$next_delay = $this->retry_backoff_seconds( $highest_attempt );
+			// When the one admin retry leaves the queue, the other due retries need no new delay.
+			$continue_batch = $admin_recovery && ! $initial && null === reset( $updates );
+			$next_delay     = $continue_batch ? 0 : $this->retry_backoff_seconds( $highest_attempt );
 			wp_schedule_single_event( time() + $next_delay, $this->retry_hook_name );
 		}
 	}
@@ -756,6 +800,6 @@ final class Cron {
 		}
 
 		$revoker = new Revoker( $this->config, $this->logging );
-		$revoker->revoke( $identifier_hash );
+		$revoker->revoke( $identifier_hash, false, $scheduled );
 	}
 }

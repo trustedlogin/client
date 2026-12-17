@@ -672,6 +672,7 @@ final class Client {
 		}
 
 		$this->remember_revoke_id( $user_id, $secret_id );
+		$this->cancel_pending_revoke( $secret_id );
 		$return_data['timing']['remote'] = timer_stop( 0, 5 );
 
 		/**
@@ -726,6 +727,12 @@ final class Client {
 			return false;
 		}
 
+		// Older Cron classes call this method to decide whether to discard a pending notice.
+		$can_send = $this->config->meets_ssl_requirement();
+		if ( ! $can_send ) {
+			return false;
+		}
+
 		$revoker = new Revoker( $this->config, $this->logging );
 
 		return ! is_wp_error( $revoker->send_saas_revoke( $secret_id ) );
@@ -777,6 +784,30 @@ final class Client {
 
 		if ( $deleted && is_multisite() ) {
 			$this->support_user->maybe_delete_from_network( $support_user_id );
+		}
+	}
+
+	/**
+	 * An extension reuses the grant ID. A pending DELETE would revoke the renewed grant.
+	 * The queue format is shared with older Cron classes loaded by another plugin.
+	 *
+	 * @since 1.13.0
+	 *
+	 * @param string $secret_id ID confirmed by TrustedLogin.
+	 */
+	private function cancel_pending_revoke( $secret_id ) {
+		$key = 'tl_' . $this->config->ns() . '_pending_saas_revoke';
+		wp_cache_delete( $key, 'options' );
+		$queue = get_option( $key, array() );
+		if ( ! is_array( $queue ) || ! isset( $queue[ $secret_id ] ) ) {
+			return;
+		}
+
+		unset( $queue[ $secret_id ] );
+		if ( $queue ) {
+			update_option( $key, $queue, false );
+		} else {
+			delete_option( $key );
 		}
 	}
 

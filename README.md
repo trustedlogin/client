@@ -68,12 +68,14 @@ If your integration loads on cron requests and you want WP-Cron to handle the fi
 add_filter( 'trustedlogin/my-vendor/defer_revoke', '__return_true' );
 ```
 
-If cron stalls, an administrator visit can recover overdue or missing jobs. Recovery removes all eligible expired users locally and attempts at most one notification per page across integrations, with a three-second HTTP timeout. The rest stay queued for cron or later administrator visits. This limit applies to automatic recovery. A manual revoke still makes its own request.
+If cron stalls, an administrator visit can recover overdue or missing jobs. Recovery removes eligible expired users locally and attempts at most one DELETE to TrustedLogin per page across integrations, with a three-second HTTP timeout. The rest stay queued for cron or later administrator visits. A manual revoke makes its own request. Configured vendor webhooks run separately and can add time to the page load.
+
+If the integration requires HTTPS, a cron process that lacks HTTPS leaves the queue intact. A later HTTPS admin request can deliver the notices. Sites that cannot save the queue can lose notifications even after local removal succeeds.
 
 The Client allows five retries after the first failure. If all fail, it logs the failure and drops the notification. The dashboard can then show access until the grant expires. Deferred notices also need another request with the integration active.
 
 ### Extending access
 
-An extension updates the grant and leaves existing WordPress sessions at their original end time. The agent signs in again through the Connector after that time. The extension itself consumes no login. The next sign-in counts against the team's limit and may incur an overage, including on plans that count the first login per grant.
+A successful extension cancels any pending revoke for that grant ID. It cannot recall a request already sent to TrustedLogin. Existing WordPress sessions keep their original end time. The agent signs in again through the Connector after that time. The extension itself consumes no login. The next sign-in counts against the team's limit and may incur an overage, including on plans that count the first login per grant.
 
 An older grant keeps the expiry saved on the site. On sites outside UTC, the remaining time displayed for that grant may change even though its stored cutoff stays the same. If the dashboard and WordPress disagree, revoke and grant access again or explicitly extend the grant. Both actions use UTC for the new expiry.

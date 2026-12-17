@@ -141,6 +141,7 @@ check "expired access cleanup" expired-access-cleanup
 check "support user lookup in 3 queries" lookup-queries
 check "uninstall" uninstall
 check "uninstall, with an older SupportUser loaded" uninstall-older-support-user
+check "revoke, with an older Cron loaded" revoke-older-cron
 check "log folder that can't be written" log-folder-missing
 
 [ "$failures" -eq 0 ]

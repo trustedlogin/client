@@ -85,7 +85,7 @@ class TrustedLoginCronTest extends WP_UnitTestCase {
 
 		delete_option( 'tl_' . $this->ns . '_pending_saas_revoke' );
 
-		unset( $GLOBALS['trustedlogin_admin_recovery_attempted'] );
+		unset( $GLOBALS['trustedlogin_admin_recovery_attempted'], $GLOBALS['trustedlogin_retry_runs'][ $this->retry_hook_name ] );
 		parent::tearDown();
 	}
 
@@ -212,13 +212,17 @@ class TrustedLoginCronTest extends WP_UnitTestCase {
 	}
 
 	private function record_admin_recovery_requests( $response = null ) {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		wp_unschedule_hook( Cron::RECONCILE_HOOK );
+		$this->cron->init();
+		return $this->record_revoke_requests( $response );
+	}
+
+	private function record_revoke_requests( $response = null ) {
 		if ( null === $response ) {
 			$response = array( 'response' => array( 'code' => 204 ), 'headers' => array(), 'body' => '' );
 		}
 
-		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
-		wp_unschedule_hook( Cron::RECONCILE_HOOK );
-		$this->cron->init();
 		$requests = new \ArrayObject();
 		add_filter( 'trustedlogin/' . $this->ns . '/meets_ssl_requirement', '__return_true' );
 		add_filter(
@@ -305,6 +309,151 @@ class TrustedLoginCronTest extends WP_UnitTestCase {
 		wp_clear_scheduled_hook( $this->retry_hook_name );
 		do_action( $this->retry_hook_name );
 		$this->assertSame( array( array( 'one', 3 ), array( 'two', 15 ), array( 'three', 15 ) ), $requests->getArrayCopy() );
+		$this->assertFalse( get_option( $key ) );
+	}
+
+	public function test_delivery_waits_for_https_without_using_up_retries() {
+		$key      = 'tl_' . $this->ns . '_pending_saas_revoke';
+		$requests = $this->record_admin_recovery_requests();
+		$filter   = 'trustedlogin/' . $this->ns . '/meets_ssl_requirement';
+		add_filter( $filter, '__return_false', 20 );
+		$queue = array( 'last-chance' => Cron::MAX_SAAS_REVOKE_RETRIES, 'unsent' => 0 );
+		update_option( $key, $queue, false );
+
+		$this->cron->retry_saas_revoke();
+		$this->cron->maybe_reconcile_without_core_event();
+		$this->assertCount( 0, $requests );
+		$this->assertSame( $queue, get_option( $key ) );
+
+		remove_filter( $filter, '__return_false', 20 );
+		$this->cron->retry_saas_revoke( 'initial' );
+		$this->cron->retry_saas_revoke();
+		$this->assertCount( 2, $requests );
+		$this->assertFalse( get_option( $key ) );
+	}
+
+	public function test_delivery_two_clients_on_the_same_hook_cannot_spend_two_retries() {
+		$requests = $this->record_admin_recovery_requests( new \WP_Error( 'offline', 'offline' ) );
+		$other    = new Cron( $this->config, $this->logging );
+		$other->init();
+		$this->cron->queue_saas_revoke_retry( 'shared', 4 );
+		wp_clear_scheduled_hook( $this->retry_hook_name );
+		do_action( $this->retry_hook_name );
+		$this->assertCount( 1, $requests );
+		$this->assertSame( array( 'shared' => 5 ), get_option( 'tl_' . $this->ns . '_pending_saas_revoke' ) );
+		$this->assertGreaterThan( time(), wp_next_scheduled( $this->retry_hook_name ) );
+
+		wp_clear_scheduled_hook( $this->retry_hook_name );
+		do_action( $this->retry_hook_name );
+		$this->assertCount( 2, $requests );
+		$this->assertFalse( get_option( 'tl_' . $this->ns . '_pending_saas_revoke' ) );
+	}
+
+	public function test_delivery_preserves_another_sites_queue_during_a_blog_switch() {
+		if ( ! is_multisite() ) {
+			$this->markTestSkipped( 'Multisite only.' );
+		}
+
+		$key      = 'tl_' . $this->ns . '_pending_saas_revoke';
+		$other    = self::factory()->blog->create();
+		$original = get_current_blog_id();
+		$requests = $this->record_admin_recovery_requests();
+		$this->cron->queue_saas_revoke_retry( 'main' );
+		add_filter(
+			'pre_http_request',
+			function ( $response ) use ( $other ) {
+				switch_to_blog( $other );
+				try {
+					$this->cron->queue_saas_revoke_retry( 'other', 3 );
+				} finally {
+					restore_current_blog();
+				}
+				return $response;
+			},
+			10
+		);
+
+		$this->cron->retry_saas_revoke();
+		$this->assertCount( 1, $requests );
+		$this->assertSame( $original, get_current_blog_id() );
+		$this->assertFalse( get_option( $key ) );
+		$this->assertSame( array( 'other' => 3 ), get_blog_option( $other, $key ) );
+	}
+
+	public function test_overlap_preserves_a_notification_saved_outside_the_current_object_cache() {
+		global $wpdb;
+		$key = 'tl_' . $this->ns . '_pending_saas_revoke';
+		$this->cron->queue_saas_revoke_retry( 'first' );
+		$requests = $this->record_admin_recovery_requests();
+		add_filter(
+			'pre_http_request',
+			function ( $response ) use ( $key, $wpdb ) {
+				// Another PHP process commits a new notification during the DELETE.
+				$queue = array( 'first' => 1, 'second' => 0 );
+				$rows  = $wpdb->update( $wpdb->options, array( 'option_value' => maybe_serialize( $queue ) ), array( 'option_name' => $key ) );
+				$this->assertSame( 1, $rows, $wpdb->last_error );
+				return $response;
+			},
+			10
+		);
+
+		$this->cron->retry_saas_revoke();
+		$this->assertCount( 1, $requests );
+		wp_cache_delete( $key, 'options' );
+		$this->assertSame( array( 'second' => 0 ), get_option( $key ) );
+	}
+
+	public function test_overlap_does_not_restore_a_revoke_another_sender_completed() {
+		$key = 'tl_' . $this->ns . '_pending_saas_revoke';
+		$requests = $this->record_admin_recovery_requests( new \WP_Error( 'offline', 'offline' ) );
+		update_option( $key, array( 'first' => 1 ), false );
+		add_filter(
+			'pre_http_request',
+			function ( $response ) use ( $key ) {
+				delete_option( $key );
+				return $response;
+			},
+			10
+		);
+
+		$this->cron->maybe_reconcile_without_core_event();
+		$this->assertCount( 1, $requests );
+		$this->assertFalse( get_option( $key ) );
+		$this->assertFalse( wp_next_scheduled( $this->retry_hook_name ) );
+	}
+
+	public function test_refused_retry_write_does_not_claim_success_or_schedule_empty_work() {
+		$key = 'tl_' . $this->ns . '_pending_saas_revoke';
+		add_filter( 'pre_update_option_' . $key, '__return_false' );
+		$this->assertFalse( $this->cron->queue_saas_revoke_retry( 'failed' ) );
+		$this->assertFalse( get_option( $key ) );
+		$this->assertFalse( wp_next_scheduled( $this->retry_hook_name ) );
+	}
+
+	public function test_due_backlog_can_continue_on_the_next_page_after_a_success() {
+		$key      = 'tl_' . $this->ns . '_pending_saas_revoke';
+		$requests = $this->record_admin_recovery_requests();
+		update_option( $key, array( 'first' => 1, 'second' => 5 ), false );
+		$this->cron->maybe_reconcile_without_core_event();
+		$this->assertSame( array( 'second' => 5 ), get_option( $key ) );
+		$this->assertCount( 1, $requests );
+
+		unset( $GLOBALS['trustedlogin_admin_recovery_attempted'] );
+		$this->cron->maybe_reconcile_without_core_event();
+		$this->assertSame( array( array( 'first', 3 ), array( 'second', 3 ) ), $requests->getArrayCopy() );
+		$this->assertFalse( get_option( $key ) );
+	}
+
+	public function test_recovery_respects_a_running_cron_and_resumes_after_it_finishes() {
+		$key      = 'tl_' . $this->ns . '_pending_saas_revoke';
+		$requests = $this->record_admin_recovery_requests();
+		update_option( $key, array( 'pending' => 0 ), false );
+		set_transient( 'doing_cron', microtime( true ), MINUTE_IN_SECONDS );
+		$this->cron->maybe_reconcile_without_core_event();
+		delete_transient( 'doing_cron' );
+		$this->assertCount( 0, $requests );
+		$this->cron->maybe_reconcile_without_core_event();
+		$this->assertCount( 1, $requests );
 		$this->assertFalse( get_option( $key ) );
 	}
 
@@ -397,78 +546,20 @@ class TrustedLoginCronTest extends WP_UnitTestCase {
 	 * is dropped (or left empty).
 	 */
 	public function test_retry_saas_revoke_drains_queue_on_success() {
-		$secret_id = 'successcase-deadbeefdeadbeefdead';
-		$this->cron->queue_saas_revoke_retry( $secret_id );
+		$requests = $this->record_revoke_requests();
+		$this->cron->queue_saas_revoke_retry( 'success' );
+		$this->cron->retry_saas_revoke();
 
-		// Stub the SaaS DELETE to succeed.
-		$filter = static function ( $preempt, $args, $url ) {
-			if ( false !== strpos( (string) $url, '/api/v1/sites/' )
-				&& isset( $args['method'] ) && 'DELETE' === $args['method'] ) {
-				return array(
-					'response' => array( 'code' => 204, 'message' => '' ),
-					'body'     => '',
-					'headers'  => array(),
-					'cookies'  => array(),
-					'filename' => null,
-				);
-			}
-			return $preempt;
-		};
-		add_filter( 'pre_http_request', $filter, 9, 3 );
-
-		try {
-			$this->cron->retry_saas_revoke();
-
-			$queue = get_option( 'tl_' . $this->ns . '_pending_saas_revoke', 'deleted' );
-			$this->assertTrue(
-				'deleted' === $queue || ( is_array( $queue ) && empty( $queue ) ),
-				'queue must be cleared after successful retry'
-			);
-		} finally {
-			remove_filter( 'pre_http_request', $filter, 9 );
-		}
+		$this->assertSame( array( array( 'success', 15 ) ), $requests->getArrayCopy() );
+		$this->assertFalse( get_option( 'tl_' . $this->ns . '_pending_saas_revoke' ) );
 	}
 
-	/**
-	 * @covers \TrustedLogin\Cron::retry_saas_revoke()
-	 *
-	 * On failure, the attempt counter advances and a new retry event is
-	 * scheduled with backoff. After MAX_SAAS_REVOKE_RETRIES failed
-	 * attempts the secret_id is dropped from the queue (gives up cleanly).
-	 */
 	public function test_retry_saas_revoke_drops_after_max_retries() {
-		$secret_id = 'givesupcase-deadbeefdeadbeefdead';
+		$requests = $this->record_revoke_requests( array( 'response' => array( 'code' => 500 ), 'headers' => array(), 'body' => '' ) );
+		$this->cron->queue_saas_revoke_retry( 'last-try', Cron::MAX_SAAS_REVOKE_RETRIES );
+		$this->cron->retry_saas_revoke();
 
-		// Pre-seed the queue at the LAST allowable attempt so the next
-		// failed handler call exhausts the cap.
-		$this->cron->queue_saas_revoke_retry( $secret_id, Cron::MAX_SAAS_REVOKE_RETRIES );
-
-		// Force every SaaS DELETE to fail.
-		$filter = static function ( $preempt, $args, $url ) {
-			if ( false !== strpos( (string) $url, '/api/v1/sites/' )
-				&& isset( $args['method'] ) && 'DELETE' === $args['method'] ) {
-				return array(
-					'response' => array( 'code' => 500, 'message' => 'Internal' ),
-					'body'     => '',
-					'headers'  => array(),
-					'cookies'  => array(),
-					'filename' => null,
-				);
-			}
-			return $preempt;
-		};
-		add_filter( 'pre_http_request', $filter, 9, 3 );
-
-		try {
-			$this->cron->retry_saas_revoke();
-
-			$queue = get_option( 'tl_' . $this->ns . '_pending_saas_revoke', 'deleted' );
-			$this->assertTrue(
-				'deleted' === $queue || ( is_array( $queue ) && empty( $queue ) ),
-				'after MAX retries the secret_id must be dropped from the queue'
-			);
-		} finally {
-			remove_filter( 'pre_http_request', $filter, 9 );
-		}
+		$this->assertSame( array( array( 'last-try', 15 ) ), $requests->getArrayCopy() );
+		$this->assertFalse( get_option( 'tl_' . $this->ns . '_pending_saas_revoke' ) );
 	}
 }
