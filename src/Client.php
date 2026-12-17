@@ -521,6 +521,7 @@ final class Client {
 			return $created;
 		}
 
+		$this->remember_revoke_id( $support_user_id, $secret_id );
 		$return_data['timing']['remote'] = timer_stop( 0, 5 );
 
 		timer_start();
@@ -661,6 +662,7 @@ final class Client {
 			return $updated;
 		}
 
+		$this->remember_revoke_id( $user_id, $secret_id );
 		$return_data['timing']['remote'] = timer_stop( 0, 5 );
 
 		/**
@@ -767,6 +769,25 @@ final class Client {
 		if ( $deleted && is_multisite() ) {
 			$this->support_user->maybe_delete_from_network( $support_user_id );
 		}
+	}
+
+	/**
+	 * Keep the confirmed ID for cleanup if sodium later becomes unavailable.
+	 *
+	 * @since 1.13.0
+	 *
+	 * @param int    $user_id   Support user on this site.
+	 * @param string $secret_id Grant ID accepted by TrustedLogin.
+	 */
+	private function remember_revoke_id( $user_id, $secret_id ) {
+		update_user_option(
+			$user_id,
+			'tl_' . $this->config->ns() . '_revoke_id',
+			array(
+				'site' => get_site_url(),
+				'id'   => $secret_id,
+			)
+		);
 	}
 
 	/**

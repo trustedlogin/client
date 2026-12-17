@@ -383,18 +383,14 @@ final class Uninstaller {
 	private function delete_support_users() {
 
 		$support_user = new SupportUser( $this->config, $this->logging );
-		$endpoint     = new Endpoint( $this->config, $this->logging );
+		$revoker      = new Revoker( $this->config, $this->logging );
 		$user_ids     = $this->support_user_ids();
 
 		foreach ( $user_ids as $user_id ) {
-			$site_hash = $support_user->get_site_hash( $user_id );
-
-			if ( is_string( $site_hash ) && '' !== $site_hash ) {
-				$secret_id = $endpoint->generate_secret_id( $site_hash );
-
-				if ( is_string( $secret_id ) ) {
-					$this->revoke_at_saas( $secret_id );
-				}
+			$secret_id = $revoker->get_revoke_id( $user_id );
+			$has_id    = is_string( $secret_id );
+			if ( $has_id ) {
+				$this->revoke_at_saas( $secret_id );
 			}
 
 			$removed = $this->delete_support_user( $support_user, $user_id );

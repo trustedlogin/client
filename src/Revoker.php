@@ -100,13 +100,14 @@ final class Revoker {
 			return $result;
 		}
 
-		if ( null === $this->support_user->get( $identifier ) ) {
+		$user = $this->support_user->get( $identifier );
+		if ( ! $user ) {
 			$this->logging->log( 'User does not exist; access may have already been revoked.', __METHOD__, 'error' );
 
 			return false;
 		}
 
-		$this->revoke_at_saas( $identifier );
+		$this->revoke_at_saas( $user->ID );
 
 		$deleted = $this->support_user->delete( $identifier, true, true );
 
@@ -132,24 +133,45 @@ final class Revoker {
 	}
 
 	/**
-	 * Queues the notification to TrustedLogin, or sends it directly when cron is unavailable or already running.
+	 * Returns the ID accepted by TrustedLogin, or derives it for an older grant.
+	 * A copy of the site at another URL must not revoke the original site's grant.
 	 *
 	 * @since 1.13.0
 	 *
-	 * @param string $identifier Unique ID of the support user.
+	 * @param int $user_id Support user on this site.
+	 *
+	 * @return string|WP_Error
+	 */
+	public function get_revoke_id( $user_id ) {
+		$stored = get_user_option( 'tl_' . $this->config->ns() . '_revoke_id', $user_id );
+		$valid  = is_array( $stored ) && isset( $stored['site'], $stored['id'] ) && get_site_url() === $stored['site']
+			&& is_string( $stored['id'] ) && preg_match( '/^[a-f0-9]{32}$/D', $stored['id'] );
+		if ( $valid ) {
+			return $stored['id'];
+		}
+
+		$site_hash = $this->support_user->get_site_hash( $user_id );
+		$has_hash  = is_string( $site_hash ) && '' !== $site_hash;
+		if ( ! $has_hash ) {
+			return new WP_Error( 'missing_site_hash', 'Missing site hash for the support user.' );
+		}
+
+		$endpoint = new Endpoint( $this->config, $this->logging );
+		return $endpoint->generate_secret_id( $site_hash );
+	}
+
+	/**
+	 * Sends the notification during the request unless the integration opts into background delivery.
+	 *
+	 * @since 1.13.0
+	 *
+	 * @param int $user_id Support user on this site.
 	 *
 	 * @return void
 	 */
-	private function revoke_at_saas( $identifier ) {
+	private function revoke_at_saas( $user_id ) {
 
-		$secret_id = $this->support_user->get_secret_id( $identifier );
-
-		$missing_user = null === $secret_id;
-		if ( $missing_user ) {
-			$this->logging->log( 'Could not notify TrustedLogin of the revoke because the support user no longer exists.', __METHOD__, 'error' );
-			return;
-		}
-
+		$secret_id   = $this->get_revoke_id( $user_id );
 		$hash_failed = is_wp_error( $secret_id );
 		if ( $hash_failed ) {
 			$this->logging->log( sprintf( 'Could not generate the secret ID for the TrustedLogin revoke (%s): %s', $secret_id->get_error_code(), $secret_id->get_error_message() ), __METHOD__, 'error' );
@@ -162,7 +184,8 @@ final class Revoker {
 			return;
 		}
 
-		$revoked = $this->send_saas_revoke( $secret_id );
+		// Bound the wait before local removal. Background retries use the normal HTTP timeout.
+		$revoked = $this->send_saas_revoke( $secret_id, 3 );
 
 		if ( ! is_wp_error( $revoked ) ) {
 			return;
@@ -178,14 +201,15 @@ final class Revoker {
 	 *
 	 * @since 1.13.0
 	 *
-	 * @param string $secret_id Site secret identifier.
+	 * @param string   $secret_id Site secret identifier.
+	 * @param int|null $timeout   HTTP timeout in seconds, or null for the default.
 	 *
 	 * @return true|WP_Error
 	 */
-	public function send_saas_revoke( $secret_id ) {
+	public function send_saas_revoke( $secret_id, $timeout = null ) {
 
 		$site_access = new SiteAccess( $this->config, $this->logging );
 
-		return $site_access->revoke( $secret_id, new Remote( $this->config, $this->logging ) );
+		return $site_access->revoke( $secret_id, new Remote( $this->config, $this->logging ), $timeout );
 	}
 }

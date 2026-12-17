@@ -60,10 +60,18 @@ Use your plugin's PHP prefix if you bundle a prefixed Client. A disabled integra
 
 Call `$client->revoke_access( $identifier )` to end a grant from a scheduled job. WordPress also uses the `access/revoke` action for expiry timers. During cron, the timer leaves an extended grant in place.
 
-The local account is removed during the request. WP-Cron normally sends the notification to TrustedLogin on a later visit. If cron stalls, a site administrator's visit can deliver pending notifications once the hourly cleanup is overdue. Sites that need immediate notification can use the following filter before starting the Client. Replace `my-vendor` with the integration namespace.
+The Client tries to notify TrustedLogin during the revoke request with a three-second HTTP timeout. A failed request goes into the retry queue and local removal continues. A confirmed expiry needs no retry. Other 404 responses still go into the queue.
+
+If your integration loads on cron requests and you want WP-Cron to handle the first attempt too, add this filter before starting the Client. Replace `my-vendor` with your namespace.
 
 ```php
-add_filter( 'trustedlogin/my-vendor/defer_revoke', '__return_false' );
+add_filter( 'trustedlogin/my-vendor/defer_revoke', '__return_true' );
 ```
 
-With this filter the request waits for TrustedLogin to respond. A failed notification still enters the retry queue.
+An administrator visit can recover overdue or missing jobs. If the site gets no further requests or the plugin stays inactive, deferred notices can remain unsent.
+
+### Extending access
+
+An extension updates the grant and leaves existing WordPress sessions at their original end time. The agent signs in again through the Connector after that time. The extension itself consumes no login. The next sign-in counts against the team's limit and may incur an overage, including on plans that count the first login per grant.
+
+An older grant keeps the expiry saved on the site. If the dashboard and WordPress disagree, revoke and grant access again or explicitly extend the grant. Both actions use UTC for the new expiry.

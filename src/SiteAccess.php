@@ -287,6 +287,15 @@ class SiteAccess {
 			return $api_response;
 		}
 
+		// Only the service can distinguish an expired grant from a missing or misrouted one.
+		$status = (int) wp_remote_retrieve_response_code( $api_response );
+		if ( 404 === $status ) {
+			$body = json_decode( wp_remote_retrieve_body( $api_response ), true );
+			if ( isset( $body['code'] ) && 'grant_expired' === $body['code'] ) {
+				return true;
+			}
+		}
+
 		$response = $remote->handle_response( $api_response );
 
 		if ( is_wp_error( $response ) ) {

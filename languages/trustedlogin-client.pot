@@ -620,6 +620,11 @@ msgstr ""
 msgid "User not created; User with that email already exists"
 msgstr ""
 
-#: src/SupportUser.php:1082
+#: src/SupportUser.php:878
+#: src/SupportUser.php:940
+msgid "The access expiration could not be saved."
+msgstr ""
+
+#: src/SupportUser.php:946
 msgid "The access expiration could not be rescheduled."
 msgstr ""

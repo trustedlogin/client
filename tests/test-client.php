@@ -311,6 +311,150 @@ class TrustedLoginClientTest extends WP_UnitTestCase {
 		};
 	}
 
+	public function test_revoke_uses_the_confirmed_grant_id_when_the_site_hash_is_unavailable() {
+		$admin = self::factory()->user->create( array( 'role' => 'administrator' ) );
+		wp_set_current_user( $admin );
+		if ( is_multisite() ) {
+			grant_super_admin( $admin );
+		}
+
+		$cleanup = $this->_stub_saas_sites_post();
+		$sent    = array();
+		add_filter(
+			'pre_http_request',
+			function ( $pre, $args, $url ) use ( &$sent ) {
+				if ( 'DELETE' === $args['method'] ) {
+					$this->assertSame( 3, (int) $args['timeout'] );
+					$sent[] = basename( $url );
+					return array( 'response' => array( 'code' => 204 ), 'headers' => array(), 'body' => '' );
+				}
+				if ( 'POST' === $args['method'] && false !== strpos( $url, '/api/v1/sites' ) ) {
+					$sent[] = json_decode( $args['body'], true )['secretId'];
+				}
+				return $pre;
+			},
+			8,
+			3
+		);
+		$ns = $this->config->ns();
+		$cron = new Cron( $this->config, $this->logging );
+		$cron->init();
+		try {
+			$grant = $this->TrustedLogin->grant_access();
+			$this->assertIsArray( $grant );
+			$id = get_user_option( 'tl_' . $ns . '_id', $grant['user_id'] );
+			delete_user_option( $grant['user_id'], 'tl_' . $ns . '_site_hash', true );
+			$this->assertTrue( $this->TrustedLogin->revoke_access( $id ) );
+			$this->assertFalse( get_userdata( $grant['user_id'] ) );
+			$this->assertCount( 2, $sent );
+			$this->assertSame( $sent[0], $sent[1] );
+		} finally {
+			$cleanup();
+			wp_set_current_user( 0 );
+		}
+	}
+
+	public function test_revoke_ignores_a_stored_id_for_a_different_site_or_an_invalid_record() {
+		list( $user_id, $raw ) = $this->_seed_support_user();
+		$revoker  = new Revoker( $this->config, $this->logging );
+		$endpoint = new Endpoint( $this->config, $this->logging );
+		$expected = $endpoint->generate_secret_id( $raw );
+		$this->assertIsString( $expected );
+		$other = array( 'site' => 'https://different.example', 'id' => str_repeat( 'b', 32 ) );
+		foreach ( array( $other, (object) $other, array( 'site' => get_site_url(), 'id' => 'invalid' ) ) as $stored ) {
+			update_user_option( $user_id, 'tl_' . $this->config->ns() . '_revoke_id', $stored );
+			$this->assertSame( $expected, $revoker->get_revoke_id( $user_id ) );
+		}
+	}
+
+	public function test_an_unscheduled_grant_keeps_its_expiry_and_can_be_extended() {
+		$admin = self::factory()->user->create( array( 'role' => 'administrator' ) );
+		wp_set_current_user( $admin );
+		if ( is_multisite() ) {
+			grant_super_admin( $admin );
+		}
+		$cleanup = $this->_stub_saas_sites_post();
+		$hook    = 'trustedlogin/' . $this->config->ns() . '/access/revoke';
+		$block   = function ( $pre, $event ) use ( $hook ) {
+			return $hook === $event->hook ? false : $pre;
+		};
+		add_filter( 'pre_schedule_event', $block, 10, 2 );
+		try {
+			$grant = $this->TrustedLogin->grant_access();
+			remove_filter( 'pre_schedule_event', $block );
+			$this->assertIsArray( $grant );
+			$user = new SupportUser( $this->config, $this->logging );
+			$args = array( $user->get_user_identifier( $grant['user_id'] ) );
+			$this->assertFalse( wp_next_scheduled( $hook, $args ) );
+			$this->assertSame( $grant['expiry'], (int) $user->get_expiration( get_userdata( $grant['user_id'] ) ) );
+			$extended = $this->TrustedLogin->grant_access();
+			$this->assertIsArray( $extended );
+			$this->assertSame( 'extend', $extended['type'] );
+			$this->assertSame( $extended['expiry'], wp_next_scheduled( $hook, $args ) );
+		} finally {
+			$cleanup();
+			wp_set_current_user( 0 );
+		}
+	}
+
+	public function test_extension_replaces_a_legacy_local_timestamp_without_guessing_its_offset() {
+		$admin = self::factory()->user->create( array( 'role' => 'administrator' ) );
+		wp_set_current_user( $admin );
+		if ( is_multisite() ) {
+			grant_super_admin( $admin );
+		}
+		$cleanup = $this->_stub_saas_sites_post();
+		try {
+			update_option( 'timezone_string', '' );
+			update_option( 'gmt_offset', 9.5 );
+			list( $user_id, $raw ) = $this->_seed_support_user();
+			$user   = new SupportUser( $this->config, $this->logging );
+			$legacy = $this->config->get_expiration_timestamp( DAY_IN_SECONDS, false );
+			$this->assertTrue( $user->extend( $user_id, $raw, $legacy ) );
+			update_option( 'gmt_offset', -8 );
+			$this->assertSame( $legacy, (int) $user->get_expiration( get_userdata( $user_id ) ) );
+
+			$extended = $this->TrustedLogin->grant_access();
+			$this->assertIsArray( $extended );
+			$this->assertSame( 'extend', $extended['type'] );
+			$this->assertSame( $user_id, $extended['user_id'] );
+			$this->assertEqualsWithDelta( time() + WEEK_IN_SECONDS, $extended['expiry'], 5 );
+			$this->assertSame( $extended['expiry'], (int) $user->get_expiration( get_userdata( $user_id ) ) );
+			$hook = 'trustedlogin/' . $this->config->ns() . '/access/revoke';
+			$this->assertSame( $extended['expiry'], wp_next_scheduled( $hook, array( $user->get_user_identifier( $user_id ) ) ) );
+		} finally {
+			$cleanup();
+			wp_set_current_user( 0 );
+		}
+	}
+
+	public function test_grant_stops_when_wordpress_cannot_store_its_expiry() {
+		$admin = self::factory()->user->create( array( 'role' => 'administrator' ) );
+		wp_set_current_user( $admin );
+		if ( is_multisite() ) {
+			grant_super_admin( $admin );
+		}
+		$cleanup = $this->_stub_saas_sites_post();
+		$key     = 'tl_' . $this->config->ns() . '_expires';
+		add_filter(
+			'update_user_metadata',
+			function ( $pre, $user_id, $meta_key ) use ( $key ) {
+				return substr( $meta_key, -strlen( $key ) ) === $key ? false : $pre;
+			},
+			10,
+			3
+		);
+		try {
+			$grant = $this->TrustedLogin->grant_access();
+			$this->assertWPError( $grant );
+			$this->assertSame( 'expiration_not_saved', $grant->get_error_code() );
+			$this->assertFalse( email_exists( $this->config->get_setting( 'vendor/email' ) ) );
+		} finally {
+			$cleanup();
+			wp_set_current_user( 0 );
+		}
+	}
+
 	public function test_grant_and_extension_use_one_utc_expiry_across_timezones() {
 		$admin_id = self::factory()->user->create( array( 'role' => 'administrator' ) );
 		wp_set_current_user( $admin_id );

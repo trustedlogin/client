@@ -176,6 +176,7 @@ class TrustedLoginCronTest extends WP_UnitTestCase {
 	}
 
 	public function test_new_revokes_run_in_the_background_without_advancing_existing_retries() {
+		add_filter( 'trustedlogin/' . $this->ns . '/defer_revoke', '__return_true' );
 		$this->cron->init();
 		$this->cron->queue_saas_revoke_retry( 'older', 3 );
 		$retry_time = wp_next_scheduled( $this->retry_hook_name );
@@ -209,6 +210,7 @@ class TrustedLoginCronTest extends WP_UnitTestCase {
 	}
 
 	public function test_admin_fallback_delivers_a_notification_when_cron_is_overdue() {
+		add_filter( 'trustedlogin/' . $this->ns . '/defer_revoke', '__return_true' );
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
 		$this->cron->init();
 		$this->assertTrue( $this->cron->queue_saas_revoke( 'pending' ) );
@@ -233,6 +235,7 @@ class TrustedLoginCronTest extends WP_UnitTestCase {
 	}
 
 	public function test_admin_recovers_a_consumed_event_while_core_cron_is_running() {
+		add_filter( 'trustedlogin/' . $this->ns . '/defer_revoke', '__return_true' );
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
 		$this->cron->init();
 		wp_unschedule_hook( Cron::RECONCILE_HOOK );
@@ -275,14 +278,14 @@ class TrustedLoginCronTest extends WP_UnitTestCase {
 		$this->assertFalse( get_option( 'tl_' . $this->ns . '_pending_saas_revoke' ) );
 	}
 
-	public function test_vendors_can_choose_immediate_delivery() {
+	public function test_a_registered_cron_hook_alone_does_not_defer_delivery() {
 		$this->cron->init();
-		add_filter( 'trustedlogin/' . $this->ns . '/defer_revoke', '__return_false' );
 		$this->assertFalse( $this->cron->queue_saas_revoke( 'immediate' ) );
 		$this->assertFalse( get_option( 'tl_' . $this->ns . '_pending_saas_revoke' ) );
 	}
 
 	public function test_hourly_cleanup_recovers_a_missed_initial_revoke() {
+		add_filter( 'trustedlogin/' . $this->ns . '/defer_revoke', '__return_true' );
 		$this->cron->init();
 		$this->assertTrue( $this->cron->queue_saas_revoke( 'missed' ) );
 		wp_clear_scheduled_hook( $this->retry_hook_name, array( 'initial' ) );
@@ -302,6 +305,7 @@ class TrustedLoginCronTest extends WP_UnitTestCase {
 	}
 
 	public function test_new_revoke_falls_back_when_scheduling_is_rejected() {
+		add_filter( 'trustedlogin/' . $this->ns . '/defer_revoke', '__return_true' );
 		$this->cron->init();
 		add_filter( 'pre_schedule_event', '__return_false' );
 		$this->assertFalse( $this->cron->queue_saas_revoke( 'first' ) );
@@ -311,6 +315,35 @@ class TrustedLoginCronTest extends WP_UnitTestCase {
 	// -----------------------------------------------------------------
 	//  retry_saas_revoke
 	// -----------------------------------------------------------------
+
+	public function test_only_a_confirmed_expiry_stops_revoke_retries() {
+		$responses = array(
+			'expired' => array( 404, '{"error":"Site not found","message":"Site not found","code":"grant_expired"}' ),
+			'unknown' => array( 404, '{"error":"Site not found","message":"Site not found"}' ),
+			'html'    => array( 404, '<html>Not found</html>' ),
+			'failure' => array( 503, '{"code":"grant_expired"}' ),
+		);
+		add_filter( 'trustedlogin/' . $this->ns . '/meets_ssl_requirement', '__return_true' );
+		add_filter(
+			'pre_http_request',
+			function ( $pre, $args, $url ) use ( $responses ) {
+				$this->assertSame( 'DELETE', $args['method'] );
+				list( $status, $body ) = $responses[ basename( $url ) ];
+				return array( 'response' => array( 'code' => $status, 'message' => 'Error' ), 'headers' => array(), 'body' => $body );
+			},
+			9,
+			3
+		);
+
+		foreach ( array_keys( $responses ) as $id ) {
+			$this->cron->queue_saas_revoke_retry( $id );
+		}
+		$this->cron->retry_saas_revoke();
+		$this->assertSame(
+			array( 'unknown' => 2, 'html' => 2, 'failure' => 2 ),
+			get_option( 'tl_' . $this->ns . '_pending_saas_revoke' )
+		);
+	}
 
 	/**
 	 * @covers \TrustedLogin\Cron::retry_saas_revoke()

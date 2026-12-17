@@ -522,8 +522,8 @@ if ( $method === 'DELETE' && preg_match( '#^sites/([a-f0-9]+)/?$#', $endpoint, $
 		}
 		$state['envelopes'] = $kept;
 		if ( ! $found ) {
-			// Match production: idempotent delete returns success even
-			// when the row was already gone.
+			// The retry fixture uses a synthetic ID to simulate a successful DELETE.
+			// Real missing grants return 404, covered by the Client's HTTP tests.
 			return array( $state, array( 'deleted' => false, 'reason' => 'unknown_secret_id' ), 200 );
 		}
 		return array( $state, array( 'deleted' => true ), 200 );

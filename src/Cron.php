@@ -450,7 +450,7 @@ final class Cron {
 	 *
 	 * @param string $secret_id Site secret identifier.
 	 *
-	 * @return bool Whether cron will send the request.
+	 * @return bool Whether the notification is queued for delivery.
 	 */
 	public function queue_saas_revoke( $secret_id ) {
 		$valid = is_string( $secret_id ) && '' !== $secret_id && has_action( $this->retry_hook_name );
@@ -463,9 +463,9 @@ final class Cron {
 		 *
 		 * @since 1.13.0
 		 *
-		 * @param bool $defer Return false to send during the revoke request.
+		 * @param bool $defer Return true to wait for a cron run. Default false.
 		 */
-		$defer = apply_filters( 'trustedlogin/' . $this->config->ns() . '/defer_revoke', true );
+		$defer = apply_filters( 'trustedlogin/' . $this->config->ns() . '/defer_revoke', false );
 		if ( ! $defer ) {
 			return false;
 		}
@@ -625,7 +625,7 @@ final class Cron {
 		/**
 		 * Whether the event was scheduled.
 		 *
-		 * @var false|\WP_Error $scheduled_expiration
+		 * @var bool|\WP_Error|null $scheduled_expiration
 		 */
 		$scheduled_expiration = wp_schedule_single_event( $expiration_timestamp, $this->hook_name, $args );
 
@@ -635,9 +635,14 @@ final class Cron {
 			return false;
 		}
 
-		$this->logging->log( 'Scheduled Expiration succeeded for identifier ' . $identifier_hash, __METHOD__, 'info' );
+		// Older WordPress versions return null even after adding the event.
+		$next      = wp_next_scheduled( $this->hook_name, $args );
+		$scheduled = $expiration_timestamp === $next;
+		if ( ! $scheduled ) {
+			$this->logging->log( 'Could not schedule the support user expiration.', __METHOD__, 'warning' );
+		}
 
-		return $scheduled_expiration;
+		return $scheduled;
 	}
 
 	/**
@@ -662,13 +667,10 @@ final class Cron {
 
 		$unschedule_expiration = wp_clear_scheduled_hook( $this->hook_name, array( $hash ) );
 
-		switch ( $unschedule_expiration ) {
-			case false:
-				$this->logging->log( sprintf( 'Could not clear scheduled hook for %s', $this->hook_name ), __METHOD__, 'error' );
-				return false;
-			case 0:
-				$this->logging->log( sprintf( 'Cron event not found for %s', $this->hook_name ), __METHOD__, 'error' );
-				return false;
+		// Zero means there was no timer to clear. An extension can restore a missing timer.
+		if ( false === $unschedule_expiration ) {
+			$this->logging->log( sprintf( 'Could not clear scheduled hook for %s', $this->hook_name ), __METHOD__, 'error' );
+			return false;
 		}
 
 		return $this->schedule( $expiration_timestamp, $site_identifier_hash );

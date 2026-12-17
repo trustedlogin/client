@@ -114,18 +114,11 @@ test( 'revoke cleans up every artifact a magic-link could exploit', async ( { pa
 		'expire cron must be unscheduled' )
 		.toBe( 0 );
 
-	// Run only the due initial notification. Leave retries untouched so a
-	// failed DELETE still fails the checks below. WordPress may have run it already.
+	// The default delivery must finish without another visit or a cron run.
 	const remaining = wpCli(
 		'wp-cli-client',
 		[
 			`$hook = "trustedlogin/${ NS }/site/retry_revoke";`,
-			'$args = array( "initial" );',
-			'$due = wp_next_scheduled( $hook, $args );',
-			'if ( $due && $due <= time() ) {',
-			'  wp_unschedule_event( $due, $hook, $args );',
-			'  do_action_ref_array( $hook, $args );',
-			'}',
 			`$pending = get_option( "tl_${ NS }_pending_saas_revoke", array() );`,
 			'$events = 0;',
 			'foreach ( _get_cron_array() as $hooks ) {',
@@ -133,7 +126,7 @@ test( 'revoke cleans up every artifact a magic-link could exploit', async ( { pa
 			'}',
 			'echo wp_json_encode( array( "pending" => count( $pending ), "events" => $events ) );',
 		].join( ' ' ),
-		'run the initial revoke notification and check for pending work',
+		'check for pending revoke notifications without running cron',
 	);
 	expect( JSON.parse( remaining ) ).toEqual( { pending: 0, events: 0 } );
 

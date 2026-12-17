@@ -811,6 +811,7 @@ final class SupportUser {
 
 		if ( ! empty( $remaining_sites ) ) {
 			delete_user_option( $user_id, $this->expires_meta_key );
+			delete_user_option( $user_id, 'tl_' . $this->config->ns() . '_revoke_id' );
 			delete_user_option( $user_id, $this->created_by_meta_key );
 
 			// The identifier is network-wide; left in place, the other sites'
@@ -871,11 +872,12 @@ final class SupportUser {
 	public function setup( $user_id, $site_identifier_hash, $expiration_timestamp, Cron $cron ) {
 
 		if ( $expiration_timestamp && is_int( $expiration_timestamp ) ) {
-			$scheduled = $cron->schedule( $expiration_timestamp, $site_identifier_hash );
-
-			if ( $scheduled ) {
-				update_user_option( $user_id, $this->expires_meta_key, $expiration_timestamp );
+			// The login check and hourly sweep need the expiry even when WordPress refuses the timer.
+			$stored = $this->store_expiration( $user_id, $expiration_timestamp );
+			if ( ! $stored ) {
+				return new WP_Error( 'expiration_not_saved', __( 'The access expiration could not be saved.', 'trustedlogin' ) );
 			}
+			$cron->schedule( $expiration_timestamp, $site_identifier_hash );
 		}
 
 		$user_identifier = Encryption::hash( $site_identifier_hash );
@@ -890,6 +892,21 @@ final class SupportUser {
 
 		// Make extra sure that the identifier was saved. Otherwise, things won't work!
 		return get_user_option( $this->user_identifier_meta_key, $user_id );
+	}
+
+	/**
+	 * WordPress returns false both for an unchanged expiry and a failed write.
+	 *
+	 * @since 1.13.0
+	 *
+	 * @param int $user_id              Support user on this site.
+	 * @param int $expiration_timestamp Unix timestamp.
+	 *
+	 * @return bool
+	 */
+	private function store_expiration( $user_id, $expiration_timestamp ) {
+		update_user_option( $user_id, $this->expires_meta_key, $expiration_timestamp );
+		return (int) get_user_option( $this->expires_meta_key, $user_id ) === $expiration_timestamp;
 	}
 
 	/**
@@ -918,10 +935,9 @@ final class SupportUser {
 		$rescheduled = $cron->reschedule( $expiration_timestamp, $site_identifier_hash );
 
 		if ( $rescheduled ) {
-			$updated_expiration = update_user_option( $user_id, $this->expires_meta_key, $expiration_timestamp );
-
-			if ( ! $updated_expiration ) {
-				$this->logging->log( 'Error updating expiration timestamp user option for user ID ' . $user_id, __METHOD__, 'error' );
+			$stored = $this->store_expiration( $user_id, $expiration_timestamp );
+			if ( ! $stored ) {
+				return new WP_Error( 'expiration_not_saved', __( 'The access expiration could not be saved.', 'trustedlogin' ) );
 			}
 
 			return true;
