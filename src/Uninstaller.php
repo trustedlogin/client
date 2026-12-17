@@ -372,7 +372,23 @@ final class Uninstaller {
 
 		$support_user = new SupportUser( $this->config, $this->logging );
 
-		return $support_user->get_ids( $network_wide );
+		// When two plugins share a PHP prefix, the active one may have loaded an SDK older than 1.12.0.
+		if ( method_exists( $support_user, 'get_ids' ) ) {
+			return $support_user->get_ids( $network_wide );
+		}
+
+		$args = array(
+			'meta_key'     => $support_user->user_identifier_meta_key, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key -- @phpstan-ignore-line
+			'meta_compare' => 'EXISTS',
+			'fields'       => 'ID',
+			'number'       => 0,
+		);
+
+		if ( $network_wide && is_multisite() ) {
+			$args['blog_id'] = 0;
+		}
+
+		return array_map( 'intval', (array) get_users( $args ) );
 	}
 
 	/**
