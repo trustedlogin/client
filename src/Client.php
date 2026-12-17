@@ -44,6 +44,17 @@ final class Client {
 	const VERSION = '1.12.0';
 
 	/**
+	 * The oldest WordPress version on which support access can be granted, extended and used.
+	 *
+	 * Support access is removed on older versions too, down to WordPress 4.1.
+	 *
+	 * @since 1.12.0
+	 *
+	 * @var string
+	 */
+	const MINIMUM_WP_VERSION = '4.5';
+
+	/**
 	 * Instance of Config
 	 *
 	 * @since 1.0.0
@@ -306,6 +317,20 @@ final class Client {
 	}
 
 	/**
+	 * Returns whether support access can be granted, extended and used on this site's WordPress version.
+	 *
+	 * Use it to hide your own links to the Grant Access screen. On versions it returns false for, that
+	 * screen asks the customer to update WordPress.
+	 *
+	 * @since 1.12.0
+	 *
+	 * @return bool
+	 */
+	public static function is_wp_supported() {
+		return version_compare( Utils::get_wp_version(), self::MINIMUM_WP_VERSION, '>=' );
+	}
+
+	/**
 	 * Creates a TrustedLogin support user.
 	 *
 	 * @since 1.0.0
@@ -324,6 +349,10 @@ final class Client {
 
 		if ( ! current_user_can( 'create_users' ) ) {
 			return new WP_Error( 'no_cap_create_users', 'Permissions issue: You do not have the ability to create users.', array( 'error_code' => 403 ) );
+		}
+
+		if ( ! self::is_wp_supported() ) {
+			return new WP_Error( 'unsupported_wordpress', Form::get_unsupported_wp_message( $this->config ), array( 'error_code' => 501 ) );
 		}
 
 		$user_id = $this->support_user->exists();

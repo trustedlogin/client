@@ -203,7 +203,7 @@ final class Config {
 			return '';
 		}
 
-		$parsed = wp_parse_url( $candidate );
+		$parsed = Utils::parse_url( $candidate );
 		if ( ! is_array( $parsed ) || empty( $parsed['scheme'] ) || empty( $parsed['host'] ) ) {
 			return '';
 		}
@@ -231,11 +231,11 @@ final class Config {
 		// call wp_http_validate_url here because it consults
 		// `WP_HTTP_BLOCK_EXTERNAL` / `WP_ACCESSIBLE_HOSTS` — that's an
 		// outbound-request gate, not a URL-syntax validator. The earlier
-		// wp_parse_url + scheme + host + userinfo checks already pin
+		// parse_url + scheme + host + userinfo checks already pin
 		// the URL is well-formed; if a future external-block check is
 		// wanted, it belongs at the `wp_safe_remote_post` callsite, not
 		// the cache-write sanitizer.
-		$reparsed = wp_parse_url( $sanitized );
+		$reparsed = Utils::parse_url( $sanitized );
 		if ( ! is_array( $reparsed )
 			|| empty( $reparsed['scheme'] )
 			|| 'https' !== strtolower( $reparsed['scheme'] )

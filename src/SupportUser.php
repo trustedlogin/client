@@ -571,7 +571,6 @@ final class SupportUser {
 	public function get_all() {
 
 		$args = array(
-			'number'       => - 1,
 			'meta_key'     => $this->user_identifier_meta_key, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
 			'meta_compare' => 'EXISTS',
 			'meta_value'   => '', // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
@@ -612,7 +611,6 @@ final class SupportUser {
 			'meta_key'     => $this->user_identifier_meta_key, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
 			'meta_compare' => 'EXISTS',
 			'fields'       => 'ID',
-			'number'       => - 1,
 		);
 
 		if ( $network_wide && is_multisite() ) {
@@ -645,24 +643,38 @@ final class SupportUser {
 		// No arguments, so the constructor runs nothing yet.
 		$query = new WP_User_Query();
 
-		$restore_args = function ( $current_query ) use ( $query, $args ) {
+		// WordPress 4.3 and older have no fill_query_vars(), so the arguments WordPress filled in are saved before other callbacks run.
+		$filled_args = array();
+		$save_args   = function ( $current_query ) use ( $query, &$filled_args ) {
+			if ( $current_query === $query ) {
+				$filled_args = $current_query->query_vars;
+			}
+		};
+
+		$restore_args = function ( $current_query ) use ( $query, $args, &$filled_args ) {
 			if ( $current_query === $query ) {
 				// Bind query_vars to a new array so a shared array another plugin set stays untouched.
-				$restored                  = WP_User_Query::fill_query_vars( $args );
+				$restored                  = method_exists( 'WP_User_Query', 'fill_query_vars' ) ? WP_User_Query::fill_query_vars( $args ) : $filled_args;
 				$current_query->query_vars =& $restored;
 			}
 		};
+
+		if ( ! method_exists( 'WP_User_Query', 'fill_query_vars' ) ) {
+			add_action( 'pre_get_users', $save_args, - PHP_INT_MAX );
+		}
 
 		add_action( 'pre_get_users', $restore_args, PHP_INT_MAX );
 
 		try {
 			$query->prepare_query( $args );
 		} catch ( \Exception $e ) {
+			remove_action( 'pre_get_users', $save_args, - PHP_INT_MAX );
 			remove_action( 'pre_get_users', $restore_args, PHP_INT_MAX );
 
 			throw $e;
 		}
 
+		remove_action( 'pre_get_users', $save_args, - PHP_INT_MAX );
 		remove_action( 'pre_get_users', $restore_args, PHP_INT_MAX );
 
 		$query->query();

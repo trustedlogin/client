@@ -181,6 +181,14 @@ class Endpoint {
 	 */
 	public function init() {
 
+		add_action( 'init', array( $this, 'maybe_revoke_support' ), 100 );
+		add_action( 'admin_init', array( $this, 'maybe_revoke_support' ), 100 );
+
+		// Access can be revoked on every WordPress version, but agents can only log in on supported ones.
+		if ( ! Client::is_wp_supported() ) {
+			return;
+		}
+
 		if ( did_action( 'init' ) ) {
 			$this->add();
 		} else {
@@ -188,8 +196,6 @@ class Endpoint {
 		}
 
 		add_action( 'template_redirect', array( $this, 'maybe_login_support' ), 99 );
-		add_action( 'init', array( $this, 'maybe_revoke_support' ), 100 );
-		add_action( 'admin_init', array( $this, 'maybe_revoke_support' ), 100 );
 	}
 
 	/**
@@ -447,7 +453,7 @@ class Endpoint {
 	 *
 	 * @param string $url Trusted URL to send the agent back to.
 	 *
-	 * @return bool Whether the redirect was sent.
+	 * @return void
 	 */
 	private function redirect_to_trusted_url( $url ) {
 		$host = Utils::get_url_part( $url, 'host' );
@@ -460,11 +466,9 @@ class Endpoint {
 
 		add_filter( 'allowed_redirect_hosts', $allow_host );
 
-		$redirected = wp_safe_redirect( $url );
+		wp_safe_redirect( $url );
 
 		remove_filter( 'allowed_redirect_hosts', $allow_host );
-
-		return $redirected;
 	}
 
 	/**

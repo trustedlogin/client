@@ -17,6 +17,15 @@ namespace TrustedLogin;
 class Utils {
 
 	/**
+	 * The site's WordPress version, once {@see Utils::get_wp_version()} has read it.
+	 *
+	 * @since 1.12.0
+	 *
+	 * @var string|null
+	 */
+	private static $wp_version = null;
+
+	/**
 	 * Wrapper around {@see get_transient()}. Transient is stored as an option {@see self::set_transient()} in order to avoid object caching issues.
 	 * Raw SQL query (taken from WordPress core) is used in order to avoid object caching issues, such as with the Redis Object Cache plugin.
 	 *
@@ -337,7 +346,19 @@ class Utils {
 			return call_user_func( $sanitize_callback, $value );
 		}
 
-		return map_deep( $value, $sanitize_callback );
+		if ( function_exists( 'map_deep' ) ) {
+			return map_deep( $value, $sanitize_callback );
+		}
+
+		// WordPress 4.3 and older have no map_deep().
+		array_walk_recursive(
+			$value,
+			function ( &$item ) use ( $sanitize_callback ) {
+				$item = call_user_func( $sanitize_callback, $item );
+			}
+		);
+
+		return $value;
 	}
 
 	/**
@@ -348,7 +369,7 @@ class Utils {
 	 *
 	 * Returns null for a URL that browsers could read as a different host than PHP does: one with a user name or
 	 * password ("https://evil.test\@example.com"), or one whose text doesn't start with the scheme and host
-	 * that wp_parse_url() found (control characters, which PHP replaces).
+	 * that parse_url() found (control characters, which PHP replaces).
 	 *
 	 * @since 1.12.0
 	 *
@@ -361,7 +382,7 @@ class Utils {
 			return null;
 		}
 
-		$parts = wp_parse_url( $url );
+		$parts = self::parse_url( $url );
 
 		$is_http_url = is_array( $parts )
 			&& isset( $parts['scheme'], $parts['host'] )
@@ -396,9 +417,29 @@ class Utils {
 	}
 
 	/**
+	 * Parses a URL into its components.
+	 *
+	 * Same result as wp_parse_url(), which WordPress 4.3 and older don't have.
+	 *
+	 * @since 1.12.0
+	 *
+	 * @param string $url URL.
+	 *
+	 * @return array|false Components keyed by name, or false when the URL does not parse.
+	 */
+	public static function parse_url( $url ) {
+		if ( function_exists( 'wp_parse_url' ) ) {
+			return wp_parse_url( $url );
+		}
+
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.parse_url_parse_url -- Only runs where wp_parse_url() doesn't exist.
+		return parse_url( $url );
+	}
+
+	/**
 	 * Returns one component of a URL.
 	 *
-	 * The URL is parsed once with {@see wp_parse_url()} and the component is read from the result.
+	 * The URL is parsed once with {@see Utils::parse_url()} and the component is read from the result.
 	 *
 	 * @since 1.12.0
 	 *
@@ -408,13 +449,34 @@ class Utils {
 	 * @return string|int|null The component, or null when the URL does not parse or lacks that component.
 	 */
 	public static function get_url_part( $url, $component ) {
-		$parts = wp_parse_url( $url );
+		$parts = self::parse_url( $url );
 
 		if ( ! is_array( $parts ) || ! isset( $parts[ $component ] ) ) {
 			return null;
 		}
 
 		return $parts[ $component ];
+	}
+
+	/**
+	 * Returns the site's WordPress version.
+	 *
+	 * Read from WordPress's own version file, because plugins that hide the version can overwrite the global.
+	 *
+	 * @since 1.12.0
+	 *
+	 * @return string
+	 */
+	public static function get_wp_version() {
+		if ( null === self::$wp_version ) {
+			$wp_version = '';
+
+			require ABSPATH . WPINC . '/version.php';
+
+			self::$wp_version = (string) $wp_version;
+		}
+
+		return self::$wp_version;
 	}
 
 	/**

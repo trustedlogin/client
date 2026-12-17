@@ -30,12 +30,21 @@ Make sure to install [wp-env](https://developer.wordpress.org/block-editor/refer
 - `composer format` Fixes any code that is able to be automatically fixed
 - `composer test` Runs PHPUnit tests
 - `composer phpstan` Runs PHPStan static analysis
+- `composer test:compat` Runs the SDK on WordPress 4.1, 4.4 and 4.5 (needs Docker)
+- `composer test:compat:static` Finds calls to functions that WordPress 4.1 doesn't have
 
 #### WordPress 4.5+ support
 
-By default, TrustedLogin supports WordPress 5.2 or newer; this is the first version that includes the Sodium cryptography library. To support earlier versions of WordPress (version 4.5 or greater), add the following libraries to your Composer `require` definitions:
+By default, TrustedLogin supports WordPress 5.2 or newer; this is the first version that includes the Sodium cryptography library. To support earlier versions of WordPress, add the following libraries to your Composer `require` definitions:
 
 ```json
 "paragonie/random_compat": "<9.99",
 "paragonie/sodium_compat": "^1.12"
 ```
+
+With those libraries:
+
+- **WordPress 4.5 or newer:** customers can grant, extend and revoke support access.
+- **WordPress 4.1 to 4.4:** support access is removed when it expires, when it is revoked and when your plugin calls `Client::uninstall()`. New access can't be granted; the Grant Access screen asks the admin to update WordPress.
+
+Call `Client::is_wp_supported()` to hide your own Grant Access links on versions where access can't be granted.
