@@ -181,21 +181,19 @@ class Endpoint {
 	 */
 	public function init() {
 
+		// Agents can only log in on supported WordPress versions. Access can be revoked on every version.
+		if ( Client::is_wp_supported() ) {
+			if ( did_action( 'init' ) ) {
+				$this->add();
+			} else {
+				add_action( 'init', array( $this, 'add' ) );
+			}
+
+			add_action( 'template_redirect', array( $this, 'maybe_login_support' ), 99 );
+		}
+
 		add_action( 'init', array( $this, 'maybe_revoke_support' ), 100 );
 		add_action( 'admin_init', array( $this, 'maybe_revoke_support' ), 100 );
-
-		// Access can be revoked on every WordPress version, but agents can only log in on supported ones.
-		if ( ! Client::is_wp_supported() ) {
-			return;
-		}
-
-		if ( did_action( 'init' ) ) {
-			$this->add();
-		} else {
-			add_action( 'init', array( $this, 'add' ) );
-		}
-
-		add_action( 'template_redirect', array( $this, 'maybe_login_support' ), 99 );
 	}
 
 	/**
