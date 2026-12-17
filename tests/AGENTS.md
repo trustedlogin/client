@@ -352,6 +352,7 @@ For `test-grant-security.php` style integration tests, the real-Client pattern h
 
 - A user created with `factory()->user->create(['role' => 'administrator'])` is a regular site admin without `delete_users`. In multisite, that cap requires super-admin. Tests that exercise revoke / delete must call `grant_super_admin($user_id)` after `wp_set_current_user`.
 - `email_exists()` checks the network-wide users table, so support-user creation with the same vendor email collides across sites.
+- Setting `WP_MULTISITE=0` in the environment does not switch to single site; the constant in `phpunit.xml.dist` wins. To run single site, copy `phpunit.xml.dist` with `WP_TESTS_MULTISITE` set to `0` and pass the copy with `-c`. Tests that need multisite skip themselves there.
 
 ### `SupportUser::get()` identifier-length contract
 
@@ -396,13 +397,14 @@ Returning `false` from `wp_redirect` skips the actual `header()` call and lets t
 
 ## Test layering — what goes where
 
-The suite is split across three layers, and each layer has a specific job. When picking where to put a new test, ask: **does this test require the production wire path, or is it really an integration test?**
+The suite is split across four layers, and each layer has a specific job. When picking where to put a new test, ask: **does this test require the production wire path, or is it really an integration test?**
 
 | Layer | Lives in | Tests | Use when |
 |---|---|---|---|
 | Unit | `tests/Unit/` (own bootstrap) | Isolated PHP logic, no WP | Pure functions, parsing, data shape |
 | Integration | `tests/test-*.php` (PHPUnit + WP_UnitTestCase) | SDK behavior in real WP | "Does this method do the right thing in PHP?" |
 | E2E | `tests/e2e/tests/*.spec.ts` (Playwright + Apache + wp-cron) | Production wire path | "Does this work for a real admin in a browser, or when wp-cron actually fires?" |
+| Compatibility | `tests/compat/` (Docker, PHP 5.6) | The SDK on the oldest WordPress versions | "Does a page still load, and is access still removed, on WordPress 4.1?" |
 
 ### When something belongs in PHPUnit, not e2e
 

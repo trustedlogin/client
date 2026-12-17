@@ -11,8 +11,19 @@ namespace TrustedLogin;
 
 /**
  * Class Utils
+ *
+ * @since 1.7.0
  */
 class Utils {
+
+	/**
+	 * The site's WordPress version, once {@see Utils::get_wp_version()} has read it.
+	 *
+	 * @since 1.12.0
+	 *
+	 * @var string|null
+	 */
+	private static $wp_version = null;
 
 	/**
 	 * Wrapper around {@see get_transient()}. Transient is stored as an option {@see self::set_transient()} in order to avoid object caching issues.
@@ -182,6 +193,8 @@ class Utils {
 	/**
 	 * Returns the HTTP user agent, sanitized.
 	 *
+	 * @since 1.8.0
+	 *
 	 * @param int $max_length The maximum length of the returned user agent string.
 	 *
 	 * @return string The user agent string, sanitized. Truncated at $max_length, if set.
@@ -206,7 +219,7 @@ class Utils {
 	/**
 	 * Returns the IP address of the requester
 	 *
-	 * @since 1.7.1 Moved from SecurityChecks class to Utils class.
+	 * @since 1.8.0 Moved from SecurityChecks class to Utils class.
 	 *
 	 * @return null|string Returns null if REMOTE_ADDR isn't set, string IP address otherwise.
 	 */
@@ -252,6 +265,35 @@ class Utils {
 		}
 
 		return sanitize_title_with_dashes( $text );
+	}
+
+	/**
+	 * The format of a WordPress locale: a language, then an optional region and an optional variant.
+	 *
+	 * Matches "ja", "de_DE", "de_DE_formal", and "ca_valencia".
+	 *
+	 * @since 1.12.0
+	 */
+	const LOCALE_PATTERN = '/^[a-z]{2,3}(_[A-Z]{2})?(_[a-z0-9]{3,8})?$/D';
+
+	/**
+	 * Returns the locale if it has the format of a WordPress locale.
+	 *
+	 * @since 1.12.0
+	 *
+	 * @param mixed $locale Value to check.
+	 *
+	 * @return string The locale, or an empty string.
+	 */
+	public static function sanitize_locale( $locale ) {
+
+		if ( ! is_string( $locale ) ) {
+			return '';
+		}
+
+		$is_valid = preg_match( self::LOCALE_PATTERN, $locale );
+
+		return $is_valid ? $locale : '';
 	}
 
 	/**
@@ -304,6 +346,176 @@ class Utils {
 			return call_user_func( $sanitize_callback, $value );
 		}
 
-		return map_deep( $value, $sanitize_callback );
+		if ( function_exists( 'map_deep' ) ) {
+			return map_deep( $value, $sanitize_callback );
+		}
+
+		// WordPress 4.3 and older have no map_deep().
+		array_walk_recursive(
+			$value,
+			function ( &$item ) use ( $sanitize_callback ) {
+				$item = call_user_func( $sanitize_callback, $item );
+			}
+		);
+
+		return $value;
+	}
+
+	/**
+	 * Returns the site part of an http(s) URL, for checking whether two URLs are on the same site.
+	 *
+	 * The host is lowercased and a leading "www." removed; the port is dropped when it is the scheme's default.
+	 * So "https://WWW.Example.com:443/support/" and "https://example.com" both return "example.com:".
+	 *
+	 * Returns null for a URL that browsers could read as a different host than PHP does: one with a user name or
+	 * password ("https://evil.test\@example.com"), or one whose text doesn't start with the scheme and host
+	 * that parse_url() found (control characters, which PHP replaces).
+	 *
+	 * @since 1.12.0
+	 *
+	 * @param mixed $url URL.
+	 *
+	 * @return string|null "host:port", with an empty port for the default. Null when the URL isn't a plain http(s) URL.
+	 */
+	public static function get_url_site( $url ) {
+		if ( ! is_string( $url ) ) {
+			return null;
+		}
+
+		$parts = self::parse_url( $url );
+
+		$is_http_url = is_array( $parts )
+			&& isset( $parts['scheme'], $parts['host'] )
+			&& in_array( strtolower( $parts['scheme'] ), array( 'http', 'https' ), true )
+			&& ! isset( $parts['user'] )
+			&& ! isset( $parts['pass'] );
+
+		if ( ! $is_http_url ) {
+			return null;
+		}
+
+		$has_port  = isset( $parts['port'] );
+		$authority = $parts['scheme'] . '://' . $parts['host'] . ( $has_port ? ':' . $parts['port'] : '' );
+		$rest      = (string) substr( $url, strlen( $authority ) );
+
+		$is_plain_url = 0 === strpos( $url, $authority ) && ( '' === $rest || false !== strpos( '/?#', $rest[0] ) );
+
+		if ( ! $is_plain_url ) {
+			return null;
+		}
+
+		$scheme       = strtolower( $parts['scheme'] );
+		$host         = strtolower( $parts['host'] );
+		$default_port = ( 'https' === $scheme ) ? 443 : 80;
+		$port         = ( $has_port && $default_port !== (int) $parts['port'] ) ? (string) $parts['port'] : '';
+
+		if ( 0 === strpos( $host, 'www.' ) ) {
+			$host = substr( $host, 4 );
+		}
+
+		return $host . ':' . $port;
+	}
+
+	/**
+	 * Parses a URL into its components, with the same result as wp_parse_url() in current WordPress.
+	 *
+	 * WordPress 4.3 and older don't have wp_parse_url(), and the one in 4.4 to 4.6 can't read "/page:1".
+	 *
+	 * @since 1.12.0
+	 *
+	 * @param string $url URL.
+	 *
+	 * @return array|false Components keyed by name, or false when the URL does not parse.
+	 */
+	public static function parse_url( $url ) {
+		$url          = (string) $url;
+		$placeholders = array();
+
+		// PHP can't read some URLs that start with a slash, so they get a scheme and host while it does.
+		if ( 0 === strpos( $url, '//' ) ) {
+			$placeholders = array( 'scheme' => true );
+			$url          = 'placeholder:' . $url;
+		} elseif ( 0 === strpos( $url, '/' ) ) {
+			$placeholders = array(
+				'scheme' => true,
+				'host'   => true,
+			);
+			$url          = 'placeholder://placeholder' . $url;
+		}
+
+		$parts = parse_url( $url ); // phpcs:ignore WordPress.WP.AlternativeFunctions.parse_url_parse_url -- wp_parse_url() is not the same in every WordPress version.
+
+		return is_array( $parts ) ? array_diff_key( $parts, $placeholders ) : false;
+	}
+
+	/**
+	 * Returns one component of a URL.
+	 *
+	 * The URL is parsed once with {@see Utils::parse_url()} and the component is read from the result.
+	 *
+	 * @since 1.12.0
+	 *
+	 * @param string $url       URL.
+	 * @param string $component One of "scheme", "host", "port", "user", "pass", "path", "query" or "fragment".
+	 *
+	 * @return string|int|null The component, or null when the URL does not parse or lacks that component.
+	 */
+	public static function get_url_part( $url, $component ) {
+		$parts = self::parse_url( $url );
+
+		if ( ! is_array( $parts ) || ! isset( $parts[ $component ] ) ) {
+			return null;
+		}
+
+		return $parts[ $component ];
+	}
+
+	/**
+	 * Returns the site's WordPress version.
+	 *
+	 * Read from WordPress's own version file, because plugins that hide the version can overwrite the global.
+	 *
+	 * @since 1.12.0
+	 *
+	 * @return string
+	 */
+	public static function get_wp_version() {
+		if ( null === self::$wp_version ) {
+			$wp_version = '';
+
+			require ABSPATH . WPINC . '/version.php';
+
+			self::$wp_version = (string) $wp_version;
+		}
+
+		return self::$wp_version;
+	}
+
+	/**
+	 * Returns whether the current request is an Ajax request.
+	 *
+	 * Same result as wp_doing_ajax().
+	 *
+	 * @since 1.12.0
+	 *
+	 * @return bool
+	 */
+	public static function doing_ajax() {
+		// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WordPress core hook.
+		return (bool) apply_filters( 'wp_doing_ajax', defined( 'DOING_AJAX' ) && DOING_AJAX );
+	}
+
+	/**
+	 * Returns whether the current request is a WP-Cron request.
+	 *
+	 * Same result as wp_doing_cron().
+	 *
+	 * @since 1.12.0
+	 *
+	 * @return bool
+	 */
+	public static function doing_cron() {
+		// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WordPress core hook.
+		return (bool) apply_filters( 'wp_doing_cron', defined( 'DOING_CRON' ) && DOING_CRON );
 	}
 }

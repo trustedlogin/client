@@ -9,7 +9,7 @@
  *
  * Why this lives in e2e (not PHPUnit):
  *
- *   - `wp cron event run --due-now` is the same code path wp-cron's
+ *   - `wp cron event run <hook>` is the same code path wp-cron's
  *     scheduler hits in production (loopback request → spawn handler).
  *     PHPUnit can call the action handler directly, but that bypasses
  *     wp-cron's deduplication, locking, and process-spawn semantics.
@@ -97,7 +97,7 @@ test( 'expired event fires via wp-cron → support user is deleted, schedule is 
 			'if (is_wp_error($uid)) { echo "USER_ERR:" . $uid->get_error_code(); exit; }',
 			'$raw_identifier = \\TrustedLogin\\Encryption::get_random_hash($log);',
 			'$cron = new \\TrustedLogin\\Cron($cfg, $log);',
-			// Past timestamp so wp cron event run --due-now picks it up immediately.
+			// Past timestamp, so the event is due when the test runs it.
 			'$result = $su->setup($uid, $raw_identifier, time() - 60, $cron);',
 			'if (is_wp_error($result)) { echo "SETUP_ERR:" . $result->get_error_code(); exit; }',
 			'$hashed = \\TrustedLogin\\Encryption::hash($raw_identifier);',
@@ -114,14 +114,16 @@ test( 'expired event fires via wp-cron → support user is deleted, schedule is 
 
 	// Fire wp-cron. This is the same dispatch that wp-cron's loopback
 	// hits in production: enumerate due events, invoke each handler.
-	wpCommand( 'cron event run --due-now' );
+	// Only this hook: --due-now also runs every other due event (update checks, auto-updates), and one of those
+	// failing on a fresh install stops the run before this one.
+	const ran = wpCommand( `cron event run ${ HOOK }` );
 
 	const after = wpCli(
 		'wp-cli-client',
 		`echo (get_userdata(${ uid }) ? "still_exists" : "gone");`,
 		'check user after cron fire',
 	);
-	expect( after, 'cron firing on the expired event must delete the support user' )
+	expect( after, `cron firing on the expired event must delete the support user (cron run: ${ ran })` )
 		.toBe( 'gone' );
 
 	const stillScheduled = wpCli(

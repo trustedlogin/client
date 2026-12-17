@@ -1,3 +1,35 @@
+## 1.12.0 (December 16, 2026)
+
+Support agents now see a customer's WordPress admin in their own language when the site has it. The Grant Access popup now works for logged-in admins on sites that hide the login page, and on sites that install WordPress in its own folder. A support agent whose login fails because access expired goes back to your site to see why. Plugins that change every user list, for example to sort users by last login, no longer make a site member look like a support user. Granting support access now requires WordPress 4.5 or newer on the customer's site.
+
+#### 🚀 Added
+
+- Support agents see a customer's WordPress admin in their own language, when the customer's site has it (requires WordPress 4.7 or newer on the customer's site and TrustedLogin Connector 2.2.0 or newer on yours). English is always available.
+- A `support_user/locale` setting for the language to use when an agent's language isn't available on the customer's site or your Connector doesn't send one. Without it, agents see the site's language.
+
+#### 🐛 Fixed
+
+- After a customer granted access from a support link, the page showed the WordPress login form instead of the access key.
+- When a support login failed, the support agent landed on the customer's login form instead of back on your site, so they never saw why it failed.
+- The page shown when a site refuses a support login showed its heading only in the browser tab.
+- On sites that hide the login page with WPS Hide Login or with All In One WP Security's "Rename login page" setting, the Grant Access popup showed "Page not found". Admins who are already logged in to their site now go to the Grant Access screen on the site's own login page. Admins who aren't logged in must log in to their site first; until then the popup still shows "Page not found", so the hidden login address stays hidden. This only works when the popup is opened from your website (the `vendor/website` setting).
+- On sites where WordPress is installed in its own folder, logging in from the Grant Access popup led to a broken address with the folder name twice (for example `/wp/wp/wp-login.php`).
+- On sites with a plugin that changes every user list (for example, to sort users by last login), the Grant Access screen showed an ordinary site member as having support access, with a Revoke Access button that did nothing.
+- On sites with such a plugin, admins can grant support access, it is removed on time when it expires, the content support users created goes to an admin, and only support users are ever removed.
+- When a plugin set `role` to `administrator` and `clone_role` to `false`, content the support user created was left without an author when access ended. It goes to another admin.
+- On those multisite networks, uninstalling could delete users who belonged to no site even though they were not support users.
+- On sites with such a plugin, when expired support access was removed while access was being granted again, the new support user could lose its role.
+- When logging was on and the log folder couldn't be written to, pages ran out of memory and didn't load.
+
+#### 💻 Developer Updates
+
+- New `trustedlogin/{namespace}/login_screen/redirect_url` filter. Return an empty string to turn off the redirect from a hidden `wp-login.php` to the site's login page. A returned URL that isn't on an allowed redirect host also turns it off.
+- New `trustedlogin/{namespace}/support_user/locale` filter for the language an agent sees. It runs at each login and receives the chosen locale, the `Config` object and the locale the agent's site sent. Return an empty string to use the site's language.
+- New `SupportUser::get_ids()` method. It returns the IDs of a namespace's support users, also when other plugins change user queries.
+- Granting, extending and using support access requires WordPress 4.5 or newer. On older versions, the Grant Access screen asks the admin to update WordPress, and `Client::grant_access()` returns an `unsupported_wordpress` error.
+- Removing support access works on WordPress 4.1 or newer: when it expires, when it is revoked and when your plugin calls `Client::uninstall()`.
+- New `Client::is_wp_supported()` method and `Client::MINIMUM_WP_VERSION` constant. Use them to hide your own Grant Access links on sites that need to update WordPress first.
+
 ## 1.11.0 (September 24, 2026)
 
 Support access now ends on time even if your plugin is inactive at expiry; a new `Client::uninstall()` removes TrustedLogin access and options when your plugin is deleted. This release restores fields sent to webhooks defined in the TrustedLogin dashboard, and adds additional safeguards to ensure each plugin's support users are separate on sites running more than one TrustedLogin integration.

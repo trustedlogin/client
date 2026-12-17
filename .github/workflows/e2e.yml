@@ -1,10 +1,19 @@
 name: E2E
 
 on:
+  # Only for changes the browser tests can catch. A release PR always
+  # matches, because every release changes VERSION in src/Client.php.
   pull_request:
     branches: [ main, develop ]
-  push:
-    branches: [ main, develop ]
+    paths:
+      - 'src/**'
+      - 'client.php'
+      - 'bin/build-sass'
+      - 'composer.json'
+      - 'composer.lock'
+      - 'tests/e2e/**'
+      - '!tests/e2e/**/*.md'
+      - '.github/workflows/e2e.yml'
   workflow_dispatch:
     inputs:
       connector_sha:
@@ -12,10 +21,16 @@ on:
         type: string
         default: develop
 
+# A new push to a PR cancels that PR's older run.
+concurrency:
+  group: e2e-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   e2e:
     name: Playwright (Docker)
-    runs-on: ubuntu-latest
+    # Playwright 1.59 has no Chromium build for ubuntu-latest (26.04); move this when the lock file's Playwright supports it.
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     # Hoist to job level so both the cache-key SHA resolution and
     # bootstrap-vendor.sh see the same branch — otherwise the cache

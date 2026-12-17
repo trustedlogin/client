@@ -1,0 +1,22 @@
+name: trustedlogin-client-compat
+
+services:
+  db:
+    image: mariadb:10.6
+    environment:
+      MARIADB_ROOT_PASSWORD: root
+    tmpfs: /var/lib/mysql
+    healthcheck:
+      test: [ "CMD", "healthcheck.sh", "--connect", "--innodb_initialized" ]
+      interval: 2s
+      retries: 60
+
+  web:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - ${SDK_SRC:-../../src}:/sdk/src:ro
+      - ./.cache:/cache:ro
+      - ./container:/compat:ro

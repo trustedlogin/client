@@ -23,50 +23,101 @@ namespace TrustedLogin;
  * through to the customer side today — landing it requires the
  * SaaS POST /sites response to expose the flag so the client can
  * ingest and persist it as a namespaced option.
+ *
+ * @since 1.10.0
  */
 final class LoginAttempts {
 
+	/**
+	 * API path that login attempts are sent to. `%s` is the site's secret ID.
+	 *
+	 * @since 1.10.0
+	 */
 	const ENDPOINT_PATH = 'sites/%s/login-attempts';
 
-	/** Wire `code` value: the user resolved + maybe_login() returned a WP_Error. */
+	/**
+	 * Wire `code` value: the user resolved + maybe_login() returned a WP_Error.
+	 *
+	 * @since 1.10.0
+	 */
 	const CODE_LOGIN_FAILED = 'login_failed';
 
-	/** Wire `code` value: verify() rejected the request before user resolution. */
+	/**
+	 * Wire `code` value: verify() rejected the request before user resolution.
+	 *
+	 * @since 1.10.0
+	 */
 	const CODE_SECURITY_CHECK_FAILED = 'security_check_failed';
 
 	/**
 	 * Hard timeout (seconds) on the SaaS POST. Sits on the critical
 	 * path between fail_login() and the redirect — short to keep the
 	 * agent UX snappy on a slow SaaS.
+	 *
+	 * @since 1.10.0
 	 */
 	const HTTP_TIMEOUT_SECONDS = 3;
 
-	/** Max stored bytes for detailed_reason — matches SaaS validation. */
+	/**
+	 * Max stored bytes for detailed_reason — matches SaaS validation.
+	 *
+	 * @since 1.10.0
+	 */
 	const MAX_DETAILED_REASON_LENGTH = 4096;
 
-	/** Max stored bytes for client_user_agent — matches SaaS validation. */
+	/**
+	 * Max stored bytes for client_user_agent — matches SaaS validation.
+	 *
+	 * @since 1.10.0
+	 */
 	const MAX_USER_AGENT_LENGTH = 512;
 
-	/** SHA-256 produces exactly this many hex chars. */
+	/**
+	 * SHA-256 produces exactly this many hex chars.
+	 *
+	 * @since 1.10.0
+	 */
 	const IDENTIFIER_HASH_HEX_LENGTH = 64;
 
-	/** Lower bound (inclusive) of the 2xx success range. */
+	/**
+	 * Lower bound (inclusive) of the 2xx success range.
+	 *
+	 * @since 1.10.0
+	 */
 	const HTTP_OK_MIN = 200;
 
-	/** Upper bound (exclusive) of the 2xx success range. */
+	/**
+	 * Upper bound (exclusive) of the 2xx success range.
+	 *
+	 * @since 1.10.0
+	 */
 	const HTTP_OK_MAX = 300;
 
-	/** SaaS returns this on validation failure — no retry. */
+	/**
+	 * SaaS returns this on validation failure — no retry.
+	 *
+	 * @since 1.10.0
+	 */
 	const HTTP_UNPROCESSABLE = 422;
 
-	/** SaaS returns this when rate-limit hit — fall through to standalone. */
+	/**
+	 * SaaS returns this when rate-limit hit — fall through to standalone.
+	 *
+	 * @since 1.10.0
+	 */
 	const HTTP_TOO_MANY = 429;
 
-	/** Lower bound of upstream-error range. */
+	/**
+	 * Lower bound of upstream-error range.
+	 *
+	 * @since 1.10.0
+	 */
 	const HTTP_SERVER_ERROR_MIN = 500;
 
 	/**
 	 * Plugin configuration; read for the namespace used by opt-out filters.
+	 *
+	 * @since 1.10.0
 	 *
 	 * @var Config
 	 */
@@ -75,12 +126,16 @@ final class LoginAttempts {
 	/**
 	 * Remote HTTP client used for the SaaS POST.
 	 *
+	 * @since 1.10.0
+	 *
 	 * @var Remote
 	 */
 	private $remote;
 
 	/**
 	 * Logger; every non-success branch writes a single line.
+	 *
+	 * @since 1.10.0
 	 *
 	 * @var Logging
 	 */
@@ -112,6 +167,8 @@ final class LoginAttempts {
 	 * already has the unscrubbed text, and the SaaS doesn't need raw
 	 * secrets to render the agent UX.
 	 *
+	 * @since 1.10.0
+	 *
 	 * @return array<string, string>
 	 */
 	private static function secret_scrub_patterns() {
@@ -127,6 +184,8 @@ final class LoginAttempts {
 
 	/**
 	 * Wire up the dependencies needed to report a failed login attempt.
+	 *
+	 * @since 1.10.0
 	 *
 	 * @param Config  $config  Provides the namespace for opt-out checks.
 	 * @param Remote  $remote  Used for the SaaS POST.
@@ -162,6 +221,8 @@ final class LoginAttempts {
 	 * the wire body. That makes it structurally impossible for a
 	 * caller to leak a plaintext identifier on the `identifier_hash`
 	 * field by mistake.
+	 *
+	 * @since 1.10.0
 	 *
 	 * @param array       $context              Body fields above (NOT including identifier_hash).
 	 * @param string|null $raw_site_hash        Raw site_identifier_hash from user-meta. NULL or
@@ -262,6 +323,8 @@ final class LoginAttempts {
 	 * `enable_audit_log` toggle is NOT consulted in this version —
 	 * see the class docblock.
 	 *
+	 * @since 1.10.0
+	 *
 	 * @return bool
 	 */
 	public function is_audit_log_enabled() {
@@ -284,6 +347,8 @@ final class LoginAttempts {
 	 * future audit surface needs the same, promote to Utils:: and
 	 * delegate from here.
 	 *
+	 * @since 1.10.0
+	 *
 	 * @return string|null
 	 */
 	public function resolve_client_ip() {
@@ -301,6 +366,14 @@ final class LoginAttempts {
 		// the filter below. Audit-log accuracy on non-proxy
 		// deployments is a smaller cost than letting any visitor
 		// freely spoof the recorded IP.
+
+		/**
+		 * Filter: Whether to read the agent's IP address from proxy headers.
+		 *
+		 * @since 1.10.0
+		 *
+		 * @param bool $trust_proxy_headers Default: false.
+		 */
 		$trust_proxy_headers = (bool) apply_filters(
 			'trustedlogin/' . $this->config->ns() . '/audit/trust_proxy_ip_headers',
 			false
@@ -340,6 +413,8 @@ final class LoginAttempts {
 	 * Rejects missing required fields and disallowed `code` values; truncates
 	 * oversize freeform fields (`detailed_reason`, `client_user_agent`); drops
 	 * malformed `identifier_hash` / `client_ip` so they don't reach the wire.
+	 *
+	 * @since 1.10.0
 	 *
 	 * @param array $payload Caller-supplied wire body before validation.
 	 *
@@ -406,6 +481,8 @@ final class LoginAttempts {
 	 * POST. The replacements are conservative (strict patterns + 8+
 	 * chars of payload) — false positives are preferable to leaking
 	 * a real secret into the SaaS.
+	 *
+	 * @since 1.10.0
 	 *
 	 * @param string $text Freeform input that may carry credentials.
 	 *

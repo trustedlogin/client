@@ -19,7 +19,7 @@ import { test, BrowserContext, Page } from '@playwright/test';
 import { execFileSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
-import { wpCli, resetClientState as resetClientStateShared } from './_helpers';
+import { wpCli, resetClientState as resetClientStateShared, fillWpLogin, exchangeAccessKey } from './_helpers';
 
 const DEFAULT_DOCS_DIR = path.resolve(
     __dirname,
@@ -101,8 +101,7 @@ async function loginClientAdmin( ctx: BrowserContext ) {
     const p = await ctx.newPage();
     await p.goto( `${ VENDOR_STATE.client_url }/wp-login.php`, { waitUntil: 'domcontentloaded' } );
     if ( ! p.url().includes( 'wp-login.php' ) ) { await p.close(); return; }
-    await p.locator( '#user_login' ).fill( 'admin' );
-    await p.locator( '#user_pass' ).fill( 'admin' );
+    await fillWpLogin( p );
     await Promise.all( [
         p.waitForURL( /\/wp-admin\//, { timeout: 15_000 } ),
         p.locator( '#wp-submit' ).click(),
@@ -147,22 +146,7 @@ async function grantAndCaptureSecrets( ctx: BrowserContext, captureForm = false 
     const key = await vp.evaluate( () => document.querySelector( '.tl-site-key' )!.textContent! );
     await vp.close();
 
-    const out = wpCli(
-        'wp-cli-vendor',
-        `wp_set_current_user( get_user_by( "login", "admin" )->ID );`
-        + `$parts = ( new \\TrustedLogin\\Vendor\\AccessKeyLogin() )->handle( array(`
-        + `  \\TrustedLogin\\Vendor\\AccessKeyLogin::ACCOUNT_ID_INPUT_NAME => "999",`
-        + `  \\TrustedLogin\\Vendor\\AccessKeyLogin::ACCESS_KEY_INPUT_NAME => ${ JSON.stringify( key ) },`
-        // $trusted=true — CLI invocation has no $_REQUEST nonce.
-        // Connector commit ca4e4b7 made nonce-check unconditional.
-        + `), true );`
-        + `if ( is_wp_error( $parts ) ) { echo "ERR:" . $parts->get_error_code() . ":" . $parts->get_error_message(); exit; }`
-        + `$first = reset( $parts );`
-        + `echo $first["endpoint"] . "|" . $first["identifier"];`,
-        'capture:handle',
-    );
-    if ( out.startsWith( 'ERR:' ) ) { throw new Error( 'handle() failed: ' + out ); }
-    const [ endpoint, identifier ] = out.split( '|' );
+    const { endpoint, identifier } = await exchangeAccessKey( ctx.browser()!, VENDOR_STATE.vendor_url, key );
     return { key, endpoint, identifier };
 }
 
@@ -386,8 +370,7 @@ async function openGrantAccessPage( ctx: BrowserContext ): Promise<Page> {
     // Log in first — the Grant Support Access menu requires manage_options.
     await p.goto( `${ VENDOR_STATE.client_url }/wp-login.php`, { waitUntil: 'domcontentloaded' } );
     if ( p.url().includes( 'wp-login.php' ) ) {
-        await p.locator( '#user_login' ).fill( 'admin' );
-        await p.locator( '#user_pass' ).fill( 'admin' );
+        await fillWpLogin( p );
         await p.locator( '#wp-submit' ).click( { noWaitAfter: true } );
         await p.waitForURL( /\/wp-admin\//, { timeout: 30_000, waitUntil: 'commit' } );
     }

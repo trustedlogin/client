@@ -43,12 +43,16 @@ final class Uninstaller {
 	/**
 	 * Config for the namespace being removed.
 	 *
+	 * @since 1.11.0
+	 *
 	 * @var Config
 	 */
 	private $config;
 
 	/**
 	 * Logging instance handed to the SDK objects the cleanup reuses.
+	 *
+	 * @since 1.11.0
 	 *
 	 * @var Logging
 	 */
@@ -57,12 +61,16 @@ final class Uninstaller {
 	/**
 	 * Sanitized namespace.
 	 *
+	 * @since 1.11.0
+	 *
 	 * @var string
 	 */
 	private $ns;
 
 	/**
 	 * Run options. See {@see Client::uninstall()} for the keys.
+	 *
+	 * @since 1.11.0
 	 *
 	 * @var array{network: bool|null, delete_logs: bool}
 	 */
@@ -71,12 +79,16 @@ final class Uninstaller {
 	/**
 	 * Report of what the run deleted. See {@see run()} for the shape.
 	 *
+	 * @since 1.11.0
+	 *
 	 * @var array
 	 */
 	private $report;
 
 	/**
 	 * When the run's first TrustedLogin revoke request started, or 0.
+	 *
+	 * @since 1.11.0
 	 *
 	 * @var float
 	 */
@@ -86,12 +98,16 @@ final class Uninstaller {
 	 * Whether a TrustedLogin revoke request failed during this run. Later
 	 * revokes are reported, not sent.
 	 *
+	 * @since 1.11.0
+	 *
 	 * @var bool
 	 */
 	private $saas_revoke_failed = false;
 
 	/**
 	 * Uninstaller constructor.
+	 *
+	 * @since 1.11.0
 	 *
 	 * @param Config $config Config for the namespace being removed.
 	 * @param array  $args   Run options. See {@see Client::uninstall()}.
@@ -112,6 +128,8 @@ final class Uninstaller {
 	/**
 	 * Builds an Uninstaller from a Config or a bare namespace string. See
 	 * {@see Client::uninstall()} for when a namespace is not enough.
+	 *
+	 * @since 1.11.0
 	 *
 	 * @param Config|string $config_or_namespace Config instance, or the `vendor/namespace` value.
 	 * @param array         $args                Run options. See {@see Client::uninstall()}.
@@ -140,6 +158,8 @@ final class Uninstaller {
 	/**
 	 * Deletes everything stored for the namespace. Safe to run when
 	 * nothing exists and safe to run more than once.
+	 *
+	 * @since 1.11.0
 	 *
 	 * @return array{
 	 *   support_users: int,
@@ -239,6 +259,8 @@ final class Uninstaller {
 	 * Sites to visit: every site, unless `network` is false or the network is
 	 * large enough that a full sweep could time out.
 	 *
+	 * @since 1.11.0
+	 *
 	 * @return int[]
 	 */
 	private function site_ids() {
@@ -290,6 +312,8 @@ final class Uninstaller {
 	/**
 	 * Cleans one site's rows, switching to it when it isn't the current one.
 	 *
+	 * @since 1.11.0
+	 *
 	 * @param int    $site_id        Site to clean.
 	 * @param string $endpoint_value Endpoint hash captured before any deletion.
 	 *
@@ -338,6 +362,8 @@ final class Uninstaller {
 	 * Support users for this namespace, by the identifier meta every
 	 * grant writes.
 	 *
+	 * @since 1.11.0
+	 *
 	 * @param bool $network_wide On multisite, ignore site membership and return every matching user on the network.
 	 *
 	 * @return int[]
@@ -346,43 +372,65 @@ final class Uninstaller {
 
 		$support_user = new SupportUser( $this->config, $this->logging );
 
+		// When two plugins share a PHP prefix, the active one may have loaded an SDK older than 1.12.0.
+		if ( method_exists( $support_user, 'get_ids' ) ) {
+			return $support_user->get_ids( $network_wide );
+		}
+
 		$args = array(
 			'meta_key'     => $support_user->user_identifier_meta_key, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key -- @phpstan-ignore-line
 			'meta_compare' => 'EXISTS',
 			'fields'       => 'ID',
-			'number'       => -1,
+			'number'       => 0,
 		);
 
 		if ( $network_wide && is_multisite() ) {
 			$args['blog_id'] = 0;
 		}
 
-		return array_map( 'intval', (array) get_users( $args ) );
+		$user_ids = array();
+
+		foreach ( get_users( $args ) as $user ) {
+			$user_id    = (int) ( is_object( $user ) ? $user->ID : $user );
+			$identifier = get_user_option( $support_user->user_identifier_meta_key, $user_id ); // @phpstan-ignore-line
+
+			// Another plugin can make the query return users who hold no identifier.
+			if ( is_string( $identifier ) && '' !== $identifier ) {
+				$user_ids[] = $user_id;
+			}
+		}
+
+		return $user_ids;
 	}
 
 	/**
 	 * Deletes this site's support users through {@see SupportUser::delete()},
 	 * which reassigns their posts.
+	 *
+	 * @since 1.11.0
 	 */
 	private function delete_support_users() {
 
 		$support_user = new SupportUser( $this->config, $this->logging );
+		$endpoint     = new Endpoint( $this->config, $this->logging );
 
 		foreach ( $this->support_user_ids() as $user_id ) {
-			$identifier = get_user_option( $support_user->user_identifier_meta_key, $user_id ); // @phpstan-ignore-line
+			// Read from this user: an SDK older than 1.12.0 can return another user for the identifier.
+			$site_hash = $support_user->get_site_hash( $user_id );
 
-			if ( ! is_string( $identifier ) || '' === $identifier ) {
-				continue;
+			if ( is_string( $site_hash ) && '' !== $site_hash ) {
+				$secret_id = $endpoint->generate_secret_id( $site_hash );
+
+				if ( is_string( $secret_id ) ) {
+					$this->revoke_at_saas( $secret_id );
+				}
 			}
 
-			$secret_id = $support_user->get_secret_id( $identifier );
-
-			if ( is_string( $secret_id ) && '' !== $secret_id ) {
-				$this->revoke_at_saas( $secret_id );
-			}
-
-			// Role and endpoint are handled separately by the run.
-			$deleted = $support_user->delete( $identifier, false, false );
+			// Role and endpoint are handled separately by the run. An SDK older than 1.12.0
+			// doesn't confirm in delete() which user it found, so delete by ID instead.
+			$deleted = method_exists( $support_user, 'get_ids' )
+				? $support_user->delete( $support_user->get_user_identifier( $user_id ), false, false )
+				: $this->delete_user_by_id( $support_user, $user_id );
 
 			if ( true === $deleted ) {
 				++$this->report['support_users'];
@@ -391,10 +439,59 @@ final class Uninstaller {
 	}
 
 	/**
+	 * Deletes a support user from the current site, as {@see SupportUser::delete()} does.
+	 *
+	 * @since 1.12.0
+	 *
+	 * @param SupportUser $support_user The loaded class, which can be from an older SDK.
+	 * @param int         $user_id      A user whose identifier has been checked.
+	 *
+	 * @return bool Whether the user was deleted.
+	 */
+	private function delete_user_by_id( $support_user, $user_id ) {
+
+		require_once ABSPATH . 'wp-admin/includes/user.php';
+
+		$reassign_id = null;
+
+		if ( $this->config->get_setting( 'reassign_posts' ) ) {
+			$admins = get_users(
+				array(
+					'role'    => 'administrator',
+					'orderby' => 'registered',
+					'order'   => 'DESC',
+					'fields'  => 'ID',
+				)
+			);
+
+			foreach ( $admins as $admin_id ) {
+				$admin = get_userdata( is_object( $admin_id ) ? $admin_id->ID : $admin_id );
+
+				if ( $admin && $admin->ID !== $user_id && ! empty( $admin->caps['administrator'] ) ) {
+					$reassign_id = $admin->ID;
+					break;
+				}
+			}
+		}
+
+		$deleted = wp_delete_user( $user_id, $reassign_id );
+
+		if ( $deleted && is_multisite() ) {
+			require_once ABSPATH . 'wp-admin/includes/ms.php';
+
+			$support_user->maybe_delete_from_network( $user_id );
+		}
+
+		return (bool) $deleted;
+	}
+
+	/**
 	 * Deletes support users who belong to no site, counting archived, spam
 	 * and deleted sites. A member of any site is left to that site's cleanup:
 	 * {@see wpmu_delete_user()} deletes a member's posts without reassigning
 	 * them.
+	 *
+	 * @since 1.11.0
 	 *
 	 * @return int Users deleted.
 	 */
@@ -433,6 +530,8 @@ final class Uninstaller {
 	/**
 	 * Sends the revokes queued after a failed request, before the queue
 	 * option is deleted.
+	 *
+	 * @since 1.11.0
 	 */
 	private function revoke_pending_saas_revokes() {
 
@@ -497,6 +596,8 @@ final class Uninstaller {
 	/**
 	 * Removes the cloned support role on the current site.
 	 * {@see SupportRole::delete()} refuses stock, protected and unflagged roles.
+	 *
+	 * @since 1.11.0
 	 */
 	private function delete_role() {
 
@@ -509,6 +610,8 @@ final class Uninstaller {
 
 	/**
 	 * Clears every event on the namespace's cron hooks, whatever their args.
+	 *
+	 * @since 1.11.0
 	 */
 	private function clear_cron_events() {
 
@@ -525,6 +628,8 @@ final class Uninstaller {
 	/**
 	 * Clears all events for one hook. Falls back to walking the cron
 	 * array on WordPress versions without wp_unschedule_hook().
+	 *
+	 * @since 1.11.0
 	 *
 	 * @param string $hook Cron hook name.
 	 *
@@ -560,6 +665,8 @@ final class Uninstaller {
 	/**
 	 * Clears this site's rewrite rules when they still carry the login
 	 * endpoint, which is added on whichever site handled a login.
+	 *
+	 * @since 1.11.0
 	 *
 	 * @param string $endpoint_value Endpoint hash captured before any deletion.
 	 */
@@ -600,6 +707,8 @@ final class Uninstaller {
 	 * Option rows to delete on the current site. The vendor public key
 	 * name goes through the same filter Encryption applies.
 	 *
+	 * @since 1.11.0
+	 *
 	 * @return string[]
 	 */
 	private function option_names() {
@@ -625,6 +734,8 @@ final class Uninstaller {
 	/**
 	 * Deletes the namespace's option rows on the current site, including rows
 	 * {@see Utils::set_transient()} writes outside the options cache.
+	 *
+	 * @since 1.11.0
 	 */
 	private function delete_options() {
 
@@ -638,6 +749,8 @@ final class Uninstaller {
 	/**
 	 * Deletes this namespace's default-named log files. Runs before the salt
 	 * option is deleted, because the file name hash is derived from it.
+	 *
+	 * @since 1.11.0
 	 *
 	 * @return int Files deleted.
 	 */
@@ -681,7 +794,11 @@ final class Uninstaller {
 					continue;
 				}
 
-				wp_delete_file( $file );
+				if ( function_exists( 'wp_delete_file' ) ) {
+					wp_delete_file( $file );
+				} else {
+					@unlink( $file ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.unlink_unlink -- WordPress 4.1 has no wp_delete_file().
+				}
 
 				if ( ! file_exists( $file ) ) {
 					++$deleted;

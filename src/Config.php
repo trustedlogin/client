@@ -20,6 +20,8 @@ use WP_Error;
 
 /**
  * Config class, which validates and stores the configuration settings for the TrustedLogin Client.
+ *
+ * @since 1.0.0
  */
 final class Config {
 
@@ -50,6 +52,8 @@ final class Config {
 
 	/**
 	 * These namespaces cannot be used, lest they result in confusion.
+	 *
+	 * @since 1.0.0
 	 *
 	 * @var string[] These namespaces cannot be used, lest they result in confusion.
 	 */
@@ -109,6 +113,9 @@ final class Config {
 		'require_ssl'      => true,
 		'role'             => 'editor',
 		'clone_role'       => true,
+		'support_user'     => array(
+			'locale' => '',
+		),
 		'terms_of_service' => array(
 			'url' => null,
 		),
@@ -196,7 +203,7 @@ final class Config {
 			return '';
 		}
 
-		$parsed = wp_parse_url( $candidate );
+		$parsed = Utils::parse_url( $candidate );
 		if ( ! is_array( $parsed ) || empty( $parsed['scheme'] ) || empty( $parsed['host'] ) ) {
 			return '';
 		}
@@ -224,11 +231,11 @@ final class Config {
 		// call wp_http_validate_url here because it consults
 		// `WP_HTTP_BLOCK_EXTERNAL` / `WP_ACCESSIBLE_HOSTS` — that's an
 		// outbound-request gate, not a URL-syntax validator. The earlier
-		// wp_parse_url + scheme + host + userinfo checks already pin
+		// parse_url + scheme + host + userinfo checks already pin
 		// the URL is well-formed; if a future external-block check is
 		// wanted, it belongs at the `wp_safe_remote_post` callsite, not
 		// the cache-write sanitizer.
-		$reparsed = wp_parse_url( $sanitized );
+		$reparsed = Utils::parse_url( $sanitized );
 		if ( ! is_array( $reparsed )
 			|| empty( $reparsed['scheme'] )
 			|| 'https' !== strtolower( $reparsed['scheme'] )
@@ -259,6 +266,8 @@ final class Config {
 	/**
 	 * Config constructor.
 	 *
+	 * @since 1.0.0
+	 *
 	 * @param array $settings Configuration array.
 	 *
 	 * @throws Exception If the configuration array is empty.
@@ -275,6 +284,8 @@ final class Config {
 
 	/**
 	 * Validates the configuration settings.
+	 *
+	 * @since 1.0.0
 	 *
 	 * @return true|WP_Error[]
 	 * @throws Exception If the configuration is invalid.
@@ -402,6 +413,8 @@ final class Config {
 	 *
 	 * Note: This is a server timestamp, not a WordPress timestamp.
 	 *
+	 * @since 1.0.0
+	 *
 	 * @param int  $decay_time If passed, override the `decay` setting.
 	 * @param bool $gmt Whether to use server time (false) or GMT time (true). Default: false.
 	 *
@@ -426,6 +439,8 @@ final class Config {
 	/**
 	 * Returns the display name for the vendor; otherwise, the title
 	 *
+	 * @since 1.0.0
+	 *
 	 * @return string
 	 */
 	public function get_display_name() {
@@ -434,6 +449,8 @@ final class Config {
 
 	/**
 	 * Validate and initialize settings array passed to the Client contructor
+	 *
+	 * @since 1.0.0
 	 *
 	 * @param array|string $config Configuration array or JSON-encoded configuration array.
 	 *
@@ -458,6 +475,8 @@ final class Config {
 
 	/**
 	 * Filter out null input values
+	 *
+	 * @since 1.0.0
 	 *
 	 * @internal Used for parsing settings
 	 *
@@ -490,6 +509,8 @@ final class Config {
 
 	/**
 	 * Returns the Vendor namespace, sanitized with dashes.
+	 *
+	 * @since 1.0.0
 	 *
 	 * @return string Vendor namespace, sanitized with dashes
 	 */
@@ -560,6 +581,8 @@ final class Config {
 	/**
 	 * Gets a specific property value within a multidimensional array.
 	 *
+	 * @since 1.0.0
+	 *
 	 * @param array  $source_array The array to search in.
 	 * @param string $name The name of the property to find.
 	 * @param string $default_value Optional. Value that should be returned if the property is not set or empty. Defaults to null.
@@ -585,6 +608,8 @@ final class Config {
 	 * Get a specific property of an array without needing to check if that property exists.
 	 *
 	 * Provide a default value if you want to return a specific value if the property is not set.
+	 *
+	 * @since 1.0.0
 	 *
 	 * @param array  $source_array Array from which the property's value should be retrieved.
 	 * @param string $prop Name of the property to be retrieved.
@@ -630,6 +655,8 @@ final class Config {
 
 		/**
 		 * This is for internal use only.
+		 *
+		 * @since 1.0.0
 		 *
 		 * @internal Do not rely on this!!!! This is for internal use only.
 		 * @param bool $return Does this site meet the SSL requirement?

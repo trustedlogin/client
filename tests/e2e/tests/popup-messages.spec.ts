@@ -80,8 +80,7 @@ async function loginAsClientAdmin( context: BrowserContext ) {
         await loginPage.close();
         return;
     }
-    await loginPage.locator( '#user_login' ).fill( 'admin' );
-    await loginPage.locator( '#user_pass' ).fill( 'admin' );
+    await fillWpLogin( loginPage );
     // Wait for the wp-admin redirect so we know cookies are committed.
     await Promise.all( [
         loginPage.waitForURL( /\/wp-admin\//, { timeout: 15_000 } ),
@@ -99,7 +98,7 @@ async function readFakeSaaSState( page: Page ): Promise<any> {
     return await res.json();
 }
 
-import { wpCli } from './_helpers';
+import { wpCli, fillWpLogin } from './_helpers';
 
 /**
  * Nuke any existing trustedlogin support users on the client site via
@@ -334,6 +333,27 @@ test( 'direct navigation (no opener) does not throw and fires no messages', asyn
     expect( errors, `Direct navigation must not throw. Errors: ${ errors.join( '; ' ) }` ).toHaveLength( 0 );
     // No window.opener present → message log on this page itself is N/A (we
     // aren't its opener), so just asserting zero exceptions is the contract.
+} );
+
+test( 'granting from the grant link reloads to the access key', async ( { page } ) => {
+    const grantUrl = `${ VENDOR_STATE.client_url }/wp-login.php?action=trustedlogin&ns=${ VENDOR_STATE.namespace }&ref=12345`;
+    await page.goto( grantUrl, { waitUntil: 'domcontentloaded' } );
+
+    const grantCta = page.locator( '.button-trustedlogin-' + VENDOR_STATE.namespace ).first();
+    await grantCta.waitFor( { state: 'visible', timeout: 15_000 } );
+
+    // The reload after a grant can go to the same address, so this waits for the navigation itself.
+    const reloaded = page.waitForEvent( 'framenavigated', { predicate: frame => frame === page.mainFrame(), timeout: 30_000 } );
+    await grantCta.click();
+    await reloaded;
+    await page.waitForLoadState( 'domcontentloaded' );
+
+    expect( page.url(), 'the reload address must not be HTML-escaped' ).not.toContain( '#038' );
+    expect( new URL( page.url() ).searchParams.get( 'ns' ) ).toBe( VENDOR_STATE.namespace );
+
+    const accessKey = page.locator( `#tl-${ VENDOR_STATE.namespace }-access-key` );
+    await expect( accessKey ).toBeVisible( { timeout: 15_000 } );
+    expect( ( await accessKey.inputValue() ).length ).toBeGreaterThan( 8 );
 } );
 
 // ===========================================================================

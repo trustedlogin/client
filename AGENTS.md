@@ -4,7 +4,7 @@
 
 **Namespace:** `TrustedLogin\` (PSR-4 → `src/`)
 **PHP:** 5.3+ (with sodium_compat for older WordPress)
-**WordPress:** 5.2+ (4.1+ with sodium_compat)
+**WordPress:** 5.2+ (with sodium_compat: 4.5+ to grant access, 4.1+ to remove it)
 **Full project context:** `.claude/CLAUDE.md`
 
 ## Branching (Git Flow)
@@ -18,14 +18,17 @@ Short-lived branches:
 
 - `feature/<issue>-<slug>` — new features. Branch from `develop`, PR back into `develop`.
 - `fix/<slug>`, `chore/<slug>`, `refactor/<slug>`, `test/<slug>`, `docs/<slug>`, `build/<slug>` — non-feature work. Same flow: branch from `develop`, PR back into `develop`.
-- `release/<x.y.z>` — release prep (version bump, changelog finalization). Branch from `develop`, PR into `main`, tag `v<x.y.z>` on the merge commit, then fast-forward `develop` to match `main`.
+- `chore/release-<x.y.z>` — release prep (version bump, changelog finalization). Branch from `develop`, PR back into `develop`.
 - `hotfix/<x.y.z>` — urgent fix against a released version. Branch from `main`, PR into `main`, tag, then merge back into `develop`.
+
+**Releases go from `develop` to `main`:** once the release prep is merged, open a `develop` → `main` PR titled `Release v<x.y.z>`, merge it with a merge commit, tag `v<x.y.z>` on that commit, then fast-forward `develop` to match `main`. Fixes found while the release PR is open go into `develop`, which updates the PR. Everything on `develop` ships in the release, so merge work for a later version after the release.
 
 **Practical rules:**
 
-- Default PR target is `develop`. Targeting `main` is reserved for `release/*` and `hotfix/*` only.
+- Default PR target is `develop`. Targeting `main` is reserved for the `develop` release PR and `hotfix/*` only.
 - After a release lands on `main` and is tagged, fast-forward-push `origin/main` → `origin/develop` (`git push origin origin/main:develop`) so the two branches converge.
-- The `Tests` / `PHP CI Tests` / `E2E` workflows run on PRs to both `main` and `develop`, so feature work is gated identically regardless of target.
+- The `Tests` and `PHP CI Tests` workflows run on every push and PR.
+- The `E2E` browser tests take about 20 minutes, so they run only on PRs to `main` or `develop` that change the SDK (`src/`) or the browser tests and their setup; the `paths` list in `.github/workflows/e2e.yml` is the full list. They don't run after a merge. Every release PR runs them, because each release changes `VERSION` in `src/Client.php`. To run them on any other branch: `gh workflow run e2e.yml --ref <branch>`.
 
 ## Security Commit & Comment Hygiene
 
@@ -78,12 +81,62 @@ Each of these was asserted wrongly here first, then checked in WordPress core.
 - **WP-Cron unschedules a single event before firing it, and never checks that anyone is listening.** In `wp-cron.php`, recurring events are rescheduled first, then single events are unscheduled, then `do_action_ref_array()` runs. An event whose handler is not registered — because the plugin is inactive — is consumed and gone. Anything relying on a one-shot event to enforce expiry needs a backstop that survives the plugin being off.
 - **`wp_privacy_delete_old_export_files` is the only hourly event core schedules**, and `default-filters.php` re-creates it on every `init` guarded only by `wp_installing()`. Everything else core schedules is twicedaily or slower, and the two daily cleanup events are scheduled from `wp-admin/admin.php`, so they only exist once someone loads an admin page.
 
+## Finding support users
+
+A support user is a user who holds this namespace's identifier meta, `tl_{ns}_id`. `src/SupportUser.php` and `src/Uninstaller.php` follow the rules below, and `tests/test-supportuser-query-filters.php` tests the query rules.
+
+### Where the meta lives
+
+- `tl_{ns}_id` and `tl_{ns}_site_hash` are network-wide. `SupportUser::setup()` writes them with `update_user_option( ..., true )`, which stores the plain key.
+- `tl_{ns}_expires` and `tl_{ns}_created_by` are per site. `update_user_option()` without `true` stores them as `{blog_prefix}tl_{ns}_expires`.
+
+### Reading the identifier
+
+Read it with `get_user_option( $this->user_identifier_meta_key, $user_id )`, as every read in the SDK does. For a network-wide key it returns the plain value.
+
+Don't switch one read to `get_user_meta()`. For anything the SDK stored, the two return the same value, and a mix lets two reads of the same user disagree. Change how a key is read only for a case stored data can reach: check every write of the key first, for example `git log -p -S'user_identifier_meta_key' -- src/`.
+
+### Querying for support users
+
+Every user query in `SupportUser` goes through the private `SupportUser::query_user_ids( $args )`, which returns IDs only: the lookups (`exists()`, `get()`, `get_all()`, `get_ids()`) and `get_user_id_with_role()`, which looks for users who hold the cloned role and picks the admin who gets a support user's content. Don't call `get_users()` or `new WP_User_Query( $args )` for them.
+
+Plugins change every user query on `pre_get_users`, for example setting `meta_key` to sort users by last login. That replaces the identifier key, and the query then returns ordinary members as support users. `query_user_ids()` undoes those changes on its own query only:
+
+1. It creates an empty `WP_User_Query` and adds a `pre_get_users` callback at `PHP_INT_MAX`. On WordPress 4.6 and older it adds it at every priority in use as well: there, a callback that runs a user query of its own ends the hook after its priority.
+2. `prepare_query( $args )` runs every plugin's callback, then ours. When the query is our own object, ours replaces `query_vars` with a new array from `WP_User_Query::fill_query_vars( $args )` (WordPress 4.3 and older don't have it, so there the filled arguments are saved at `- PHP_INT_MAX`, before other callbacks), so an array another plugin shares between queries keeps its values.
+3. It removes the callback, also when another plugin's callback throws, then runs `query()`.
+
+What follows from that:
+
+- Other plugins' callbacks still run, on our query and on theirs, including when a lookup runs inside another plugin's `pre_get_users` callback.
+- A query for IDs has the same SQL and user-query cache as the equivalent `get_users()` call.
+- Changes made on `pre_user_query` (the SQL clauses) or `users_pre_query` (a short circuit) still apply, as they do for `get_users()`.
+- A callback that another plugin adds at `PHP_INT_MAX` while `pre_get_users` is running runs after ours, so its changes still apply. Running ours again after it would run every other callback twice. The identifier check below covers what this leaves.
+- Use `'number' => 0` to get every user. WordPress 4.3 and older turn `'number' => -1` into an invalid SQL limit and find nobody.
+
+These do not work here:
+
+- **Raw SQL on `usermeta`.** It has to rebuild the per-site capabilities join and the cache that `get_users()` already has. Checking membership with `is_user_member_of_blog()` instead misses users of archived, spam and deleted sites: it returns false for those sites, while `get_users( array( 'blog_id' => $id ) )` still finds their users.
+- **`remove_all_filters( 'pre_get_users' )`, then adding the callbacks back.** A lookup can run while WordPress is running that hook (inside another plugin's callback), and emptying the hook then skips the rest of its callbacks for the outer query. It also turns off every other plugin's callbacks during our query, and covers only the hooks it names.
+- **Adding a `meta_query` next to the plugin's `meta_key`.** WordPress joins the two with AND, so a support user without the plugin's meta (one who has never logged in) drops out.
+
+Because the SQL and the result can still change, check every user a query returns before acting on that user:
+
+- `get_identifiers()` runs the query for support users, loads the users and their meta in two more queries, however many there are, and checks each identifier. `exists()`, `get()`, `get_all()`, `get_ids()` and `get_expired_identifiers()` use its result and don't check again. The identifier is stored for the whole network, so on multisite it also checks that the user is a member of the current site, unless the lookup is for the network.
+- `get_user_id_with_role()` checks the role. It reads `WP_User::$caps` because `WP_User::$roles` leaves out roles that aren't registered at that moment.
+- `get()` returns only the user who holds the identifier it was asked for, and `delete()` removes whoever `get()` returns. Keep `'number' => 0`: with a limit, another user can take the support user's place in the result.
+- `delete()` runs again only for a different user. When the same user comes back, the deletion failed, and running again would never end.
+
+`Uninstaller` can run with an older `SupportUser`: two plugins from one vendor can share a PHP prefix, and PHP loads each class once. `SupportUser` loads with the active plugin's `Client`, and `Uninstaller` loads later from the plugin being deleted. Check with `method_exists()` before `Uninstaller` calls a method or reads a constant that 1.11.0 doesn't have, and don't rely on a change to an existing method: with an older `SupportUser`, `Uninstaller` deletes users by ID, and it always reads the secret ID from the user's own site hash. Its `get_users()` calls for that case don't undo changes made on `pre_get_users`. `composer test:compat` runs this with the 1.11.0 class.
+
+A change to a lookup or to an identifier read needs a test that fails without it. Run the tests on multisite (the default) and on single site (see `tests/AGENTS.md`, Multisite test-environment quirks).
+
 ## Testing traps
 
 - **`update_user_option()` prefixes the meta key with the blog name unless you pass `$global = true`.** `SupportUser::setup()` passes it for the identifier and site-hash keys but not for `expires`/`created_by`. A fixture that seeds meta without the flag writes `wp_tl_{ns}_id` while the code queries `tl_{ns}_id`, so `get_all()` returns nothing and the test fails for a reason that has nothing to do with the code under test.
 - **`SupportUser::get()` re-hashes any identifier longer than 32 characters.** `Encryption::hash()` emits exactly 32 (16 bytes hex), so a stored identifier passes through untouched — but a fixture seeded with `wp_generate_uuid4()` (36 chars) gets hashed again and never matches. Seed identifiers at 32 characters.
-- **`phpstan` must run inside the wp-env container.** On a PHP 8.4 host it fatals inside its own phar (`ReflectionClassConstant::IS_PUBLIC` type incompatibility) — a tooling failure that reads like a code error. Use `wp-env run tests-cli --env-cwd=wp-content/plugins/client vendor/bin/phpstan analyse`.
-- **`phpcs` currently aborts on `src/SupportUser.php`** with `An error occurred during processing; checking has been aborted. (Internal.Exception)` from a sniff crash, so that file is not actually being linted. This predates any recent change; a clean phpcs run on it is not evidence the file is clean.
+- **`phpstan` must run inside the wp-env container.** On a PHP 8.4 host it fatals inside its own phar (`ReflectionClassConstant::IS_PUBLIC` type incompatibility) — a tooling failure that reads like a code error. Use `wp-env run tests-cli --env-cwd=wp-content/plugins/client vendor/bin/phpstan analyse --memory-limit=2048M` (the `composer phpstan` limit). With the default 128M it crashes with "reached configured PHP memory limit".
+- **On a PHP 8.4 host, `phpcs` aborts on `src/SupportUser.php`** with `An error occurred during processing; checking has been aborted. (Internal.Exception)`, so the file is not linted. Run it inside the wp-env container, where it lints the file: `wp-env run tests-cli --env-cwd=wp-content/plugins/client vendor/bin/phpcs`.
 
 ## Comment Discipline
 
@@ -110,3 +163,19 @@ Default to writing no comments. A well-named identifier and the code that follow
 ### PHP version target
 
 The SDK runtime supports **PHP 5.3+** (per `composer.json` and `.phpcs.xml.dist`'s `testVersion`). New code must run on 5.3 — no `\Throwable`, no `finally`, no `static function () {}`, no `??` null coalesce, no return-type hints, no arrow functions. Build/test environments are PHP 7.4+ (PHPStan `phpVersion: 70400`, PHPUnit on 8.2), but anything the SDK actually ships has to clear the 5.3 bar.
+
+### WordPress version target
+
+Two rules, so an old site is never broken and never keeps a support user it should have removed:
+
+- **Granting, extending and using access requires WordPress 4.5** (`Client::MINIMUM_WP_VERSION`). On older versions `Client::grant_access()` returns `unsupported_wordpress` and the Grant Access screen asks the admin to update.
+- **Removing access works on WordPress 4.1 and newer:** expiry, revoking and `Client::uninstall()`. This stays true for every 1.x release.
+
+**Every call to a WordPress function or method newer than 4.1 needs a guard**, also in code that only runs on 4.5+. Put the fallback in `Utils` when more than one place needs it. Use `Utils::doing_ajax()`, `Utils::doing_cron()`, `Utils::parse_url()` and `Utils::get_url_part()` instead of `wp_doing_ajax()` (4.7), `wp_doing_cron()` (4.8), `wp_parse_url()` (4.4) and its component argument (4.7). Read the version with `Utils::get_wp_version()`, because plugins that hide the version overwrite the global.
+
+Two checks run on every PR that changes the SDK (`.github/workflows/oldest-wordpress.yml`):
+
+- `composer test:compat:static` runs PHPStan against the WordPress 4.1 source and fails on any unguarded newer function or method.
+- `composer test:compat` runs the SDK on WordPress 4.1, 4.4 and 4.5 with PHP 5.6 in Docker: every page loads, and expiry, revoking and uninstalling remove the support user. Pass versions to run others: `composer test:compat -- 4.3`.
+
+**Raising the 4.5 minimum** can happen in a minor release, never in a patch. Change `MINIMUM_WP_VERSION`, `minimum_supported_wp_version` in `.phpcs.xml.dist`, the default versions in `tests/compat/run.sh`, the changelog, the README and the docs site together. Raising 4.1 or the PHP minimum needs a major release.

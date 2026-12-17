@@ -7,6 +7,7 @@
  */
 
 import { execSync, spawnSync } from 'child_process';
+import type { Browser, Page } from '@playwright/test';
 import * as path from 'path';
 
 export const E2E_DIR = path.resolve( __dirname, '..' );
@@ -152,4 +153,88 @@ export function flushCaches( container: 'wp-cli-client' | 'wp-cli-vendor' ): voi
         + `echo "flushed";`,
         'flushCaches:' + container,
     );
+}
+
+/**
+ * Fills the wp-login.php form. The login page runs a focus script about
+ * 200ms after load that can clear the password field, so this waits for
+ * that script, then fills both fields and checks the password is still
+ * there before returning.
+ */
+export async function fillWpLogin( page: Page, user = 'admin', pass = 'admin' ): Promise<void> {
+    await page.waitForLoadState( 'load' );
+
+    // The focus script moves focus to one of the two fields. Sites that
+    // turn it off never do, so the wait is bounded.
+    await page.waitForFunction(
+        () => [ 'user_login', 'user_pass' ].includes( document.activeElement?.id ?? '' ),
+        null,
+        { timeout: 2_000 }
+    ).catch( () => undefined );
+
+    for ( let attempt = 1; attempt <= 3; attempt++ ) {
+        await page.locator( '#user_login' ).fill( user );
+        await page.locator( '#user_pass' ).fill( pass );
+
+        if ( await page.locator( '#user_pass' ).inputValue() === pass ) {
+            return;
+        }
+    }
+
+    throw new Error( 'fillWpLogin: the password field was cleared after every fill.' );
+}
+
+/**
+ * Exchanges an access key for the client site's login endpoint and
+ * identifier, the way a support agent does: signed in to the vendor site
+ * in a browser, through the Access Key Log-In page's own REST request.
+ *
+ * The connector accepts access-key logins only from a signed-in browser
+ * session, so this can't run through wp-cli. It uses its own browser
+ * context, so no vendor cookies reach the calling test.
+ */
+export async function exchangeAccessKey(
+    browser: Browser,
+    vendorUrl: string,
+    accessKey: string,
+    accountId = '999',
+): Promise<{ endpoint: string; identifier: string }> {
+    const ctx = await browser.newContext();
+
+    try {
+        const page = await ctx.newPage();
+        await page.goto( `${ vendorUrl }/wp-login.php`, { waitUntil: 'domcontentloaded' } );
+        await fillWpLogin( page );
+        await Promise.all( [
+            page.waitForURL( /\/wp-admin\//, { timeout: 15_000 } ),
+            page.locator( '#wp-submit' ).click(),
+        ] );
+
+        await page.goto( `${ vendorUrl }/wp-admin/admin.php?page=trustedlogin_access_key_login`, { waitUntil: 'load' } );
+
+        const result = await page.evaluate( async ( { ak, account } ) => {
+            const { wp, tlVendor } = window as any;
+
+            try {
+                const response = await wp.apiFetch( {
+                    path:   '/trustedlogin/v1/access_key',
+                    method: 'POST',
+                    data:   { ak, ak_account_id: account, _tl_ak_nonce: tlVendor.accessKey._tl_ak_nonce },
+                } );
+                const site = Object.values( response.data )[ 0 ] as any;
+
+                return { endpoint: site?.endpoint, identifier: site?.identifier, error: '' };
+            } catch ( e: any ) {
+                return { endpoint: '', identifier: '', error: `${ e?.code ?? '' } ${ e?.message ?? e }` };
+            }
+        }, { ak: accessKey, account: accountId } );
+
+        if ( result.error || ! result.endpoint || ! result.identifier ) {
+            throw new Error( `exchangeAccessKey failed: ${ result.error || 'the response has no endpoint or identifier' }` );
+        }
+
+        return { endpoint: result.endpoint, identifier: result.identifier };
+    } finally {
+        await ctx.close();
+    }
 }
