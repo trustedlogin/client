@@ -901,7 +901,7 @@ final class SupportUser {
 			return false;
 		}
 
-		$reassign_id_or_null = $this->get_reassign_user_id();
+		$reassign_id_or_null = $this->get_reassign_user_id( $user->ID );
 
 		$this->logging->log( 'Processing user ID ' . $user->ID, __METHOD__, 'debug' );
 
@@ -1004,10 +1004,13 @@ final class SupportUser {
 	 * Get the ID of the best-guess appropriate admin user
 	 *
 	 * @since 1.0.0
+	 * @since 1.12.0 Added the `$user_id` parameter.
 	 *
-	 * @return int|null User ID if there are admins, null if not
+	 * @param int $user_id The user being deleted, who can be an administrator too.
+	 *
+	 * @return int|null User ID if there is another admin, null if not
 	 */
-	private function get_reassign_user_id() {
+	private function get_reassign_user_id( $user_id ) {
 
 		if ( ! $this->config->get_setting( 'reassign_posts' ) ) {
 			return null;
@@ -1019,11 +1022,19 @@ final class SupportUser {
 				'role'    => 'administrator',
 				'orderby' => 'registered',
 				'order'   => 'DESC',
-				'number'  => 1,
 			)
 		);
 
-		$reassign_id = empty( $admin_ids ) ? null : $admin_ids[0];
+		$reassign_id = null;
+
+		foreach ( $admin_ids as $admin_id ) {
+			$admin = get_userdata( $admin_id );
+
+			if ( $admin && $admin_id !== $user_id && in_array( 'administrator', $admin->roles, true ) ) {
+				$reassign_id = $admin_id;
+				break;
+			}
+		}
 
 		// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_var_export
 		$this->logging->log( 'Reassign user ID: ' . var_export( $reassign_id, true ), __METHOD__, 'info' );

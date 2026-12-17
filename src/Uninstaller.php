@@ -448,11 +448,14 @@ final class Uninstaller {
 					'role'    => 'administrator',
 					'orderby' => 'registered',
 					'order'   => 'DESC',
+					'fields'  => 'ID',
 				)
 			);
 
-			foreach ( $admins as $admin ) {
-				if ( $admin->ID !== $user_id && in_array( 'administrator', $admin->roles, true ) ) {
+			foreach ( $admins as $admin_id ) {
+				$admin = get_userdata( is_object( $admin_id ) ? $admin_id->ID : $admin_id );
+
+				if ( $admin && $admin->ID !== $user_id && in_array( 'administrator', $admin->roles, true ) ) {
 					$reassign_id = $admin->ID;
 					break;
 				}

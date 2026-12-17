@@ -702,6 +702,60 @@ class SupportUserQueryFiltersTest extends WP_UnitTestCase {
 		$this->assertSame( $admin_id, (int) $post->post_author );
 	}
 
+	/**
+	 * A support user whose role is administrator, newer than every other admin.
+	 *
+	 * @return array{0: int, 1: string, 2: int} User ID, identifier hash and the ID of a published post.
+	 */
+	private function create_newest_admin_support_user() {
+		list( $support_user_id, $identifier ) = $this->create_support_user();
+
+		wp_update_user( array( 'ID' => $support_user_id, 'role' => 'administrator', 'user_registered' => gmdate( 'Y-m-d H:i:s', time() + DAY_IN_SECONDS ) ) );
+
+		return array( $support_user_id, $identifier, self::factory()->post->create( array( 'post_author' => $support_user_id ) ) );
+	}
+
+	public function test_delete_gives_posts_to_another_admin_when_the_support_user_is_the_newest_admin() {
+		$admin_id                        = self::factory()->user->create( array( 'role' => 'administrator', 'user_registered' => gmdate( 'Y-m-d H:i:s', time() + HOUR_IN_SECONDS ) ) );
+		list( , $identifier, $post_id ) = $this->create_newest_admin_support_user();
+
+		$this->support_user->delete( $identifier );
+
+		$this->assertSame( 'publish', get_post( $post_id )->post_status );
+		$this->assertSame( $admin_id, (int) get_post( $post_id )->post_author );
+	}
+
+	public function test_delete_gives_posts_to_an_admin_when_a_plugin_widens_the_sql() {
+		$admin_id                                        = self::factory()->user->create( array( 'role' => 'administrator', 'user_registered' => gmdate( 'Y-m-d H:i:s', time() + HOUR_IN_SECONDS ) ) );
+		list( $support_user_id, $identifier, $post_id ) = $this->create_newest_admin_support_user();
+		self::factory()->user->create( array( 'role' => 'subscriber', 'user_registered' => gmdate( 'Y-m-d H:i:s', time() + WEEK_IN_SECONDS ) ) );
+		add_action( 'pre_user_query', array( $this, 'match_every_user' ) );
+
+		$this->support_user->delete( $identifier );
+
+		$this->assertFalse( get_userdata( $support_user_id ) );
+		$this->assertSame( 'publish', get_post( $post_id )->post_status );
+		$this->assertSame( $admin_id, (int) get_post( $post_id )->post_author );
+	}
+
+	public function test_uninstall_deletes_by_id_and_gives_posts_to_another_admin() {
+		$admin_id                              = self::factory()->user->create( array( 'role' => 'administrator', 'user_registered' => gmdate( 'Y-m-d H:i:s', time() + HOUR_IN_SECONDS ) ) );
+		list( $support_user_id, , $post_id ) = $this->create_newest_admin_support_user();
+		$change_fields                         = function ( $query ) {
+			$query->set( 'fields', array( 'ID' ) );
+		};
+		add_action( 'pre_get_users', $change_fields );
+
+		$deleted = $this->call_private( new Uninstaller( $this->config ), 'delete_user_by_id', array( $this->support_user, $support_user_id ) );
+
+		remove_action( 'pre_get_users', $change_fields );
+
+		$this->assertTrue( $deleted );
+		$this->assertFalse( get_userdata( $support_user_id ) );
+		$this->assertSame( 'publish', get_post( $post_id )->post_status );
+		$this->assertSame( $admin_id, (int) get_post( $post_id )->post_author );
+	}
+
 	public function test_get_ids_returns_only_holders_when_a_plugin_widens_the_sql() {
 		$this->create_member();
 		list( $support_user_id ) = $this->create_support_user();
