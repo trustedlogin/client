@@ -109,6 +109,7 @@ page "Grant Access screen" admin "$grant_screen" "$shown" "$not_shown"
 page "Grant Access link" admin "$grant_link" "$shown" "$not_shown"
 page "Grant Access link" visitor "$grant_link" 'id="loginform"'
 
+check "URL parsing" parse-url
 check "grant access" grant
 check "extend access" extend
 [ "$shown" = tl-client-grant-button ] && check "agent login" login

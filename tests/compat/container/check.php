@@ -136,6 +136,27 @@ switch ( $check ) {
 		compat_result( get_current_user_id() === $user_id, 'the agent is not logged in' );
 		break;
 
+	// PHP's own parse_url() can't read some of the URLs that start with a slash.
+	case 'parse-url':
+		$urls = array(
+			'/wp-login.php?x=a:80'          => array( 'path' => '/wp-login.php', 'query' => 'x=a:80' ),
+			'/page:1'                       => array( 'path' => '/page:1' ),
+			'/login?to=https://example.com' => array( 'path' => '/login', 'query' => 'to=https://example.com' ),
+			'//example.com/a'               => array( 'host' => 'example.com', 'path' => '/a' ),
+			'https://example.com:8080/a?b'  => array( 'scheme' => 'https', 'host' => 'example.com', 'port' => 8080, 'path' => '/a', 'query' => 'b' ),
+		);
+
+		foreach ( $urls as $url => $expected ) {
+			$parts = TrustedLogin\Utils::parse_url( $url );
+
+			if ( $expected !== $parts ) {
+				compat_result( false, $url . ' gave ' . json_encode( $parts ) );
+			}
+		}
+
+		compat_result( true );
+		break;
+
 	case 'scheduled-removal':
 		$user_id = compat_create_support_user( $site_hash, $yesterday );
 		do_action( 'trustedlogin/pro-block-builder/access/revoke', $identifier );

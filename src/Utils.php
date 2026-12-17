@@ -417,9 +417,9 @@ class Utils {
 	}
 
 	/**
-	 * Parses a URL into its components.
+	 * Parses a URL into its components, with the same result as wp_parse_url() in current WordPress.
 	 *
-	 * Same result as wp_parse_url(), which WordPress 4.3 and older don't have.
+	 * WordPress 4.3 and older don't have wp_parse_url(), and the one in 4.4 to 4.6 can't read "/page:1".
 	 *
 	 * @since 1.12.0
 	 *
@@ -428,12 +428,24 @@ class Utils {
 	 * @return array|false Components keyed by name, or false when the URL does not parse.
 	 */
 	public static function parse_url( $url ) {
-		if ( function_exists( 'wp_parse_url' ) ) {
-			return wp_parse_url( $url );
+		$url          = (string) $url;
+		$placeholders = array();
+
+		// PHP can't read some URLs that start with a slash, so they get a scheme and host while it does.
+		if ( 0 === strpos( $url, '//' ) ) {
+			$placeholders = array( 'scheme' => true );
+			$url          = 'placeholder:' . $url;
+		} elseif ( 0 === strpos( $url, '/' ) ) {
+			$placeholders = array(
+				'scheme' => true,
+				'host'   => true,
+			);
+			$url          = 'placeholder://placeholder' . $url;
 		}
 
-		// phpcs:ignore WordPress.WP.AlternativeFunctions.parse_url_parse_url -- Only runs where wp_parse_url() doesn't exist.
-		return parse_url( $url );
+		$parts = parse_url( $url ); // phpcs:ignore WordPress.WP.AlternativeFunctions.parse_url_parse_url -- wp_parse_url() is not the same in every WordPress version.
+
+		return is_array( $parts ) ? array_diff_key( $parts, $placeholders ) : false;
 	}
 
 	/**

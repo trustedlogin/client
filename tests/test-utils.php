@@ -273,6 +273,34 @@ class TrustedLoginUtilsTest extends WP_UnitTestCase {
 		$this->assertTrue( Utils::doing_cron() );
 	}
 
+	/**
+	 * @covers \TrustedLogin\Utils::parse_url
+	 */
+	public function test_parse_url_matches_wordpress() {
+		$urls = array(
+			'https://user:pass@example.com:8080/a/b?c=d:80#e',
+			'http://example.com',
+			'//example.com/a',
+			'//example.com:8080/a?b',
+			'/wp-login.php?action=trustedlogin&origin=https://example.com:8080',
+			'/wp-login.php?x=a:80',
+			'/page:1',
+			'/',
+			'example.com/a',
+			'?a=b',
+			'',
+			null,
+			'//',
+			'///a',
+			'http:///example.com',
+			'https://example.com:port/',
+		);
+
+		foreach ( $urls as $url ) {
+			$this->assertSame( wp_parse_url( $url ), Utils::parse_url( $url ), var_export( $url, true ) );
+		}
+	}
+
 	public function tearDown(): void {
 		parent::tearDown();
 	}
