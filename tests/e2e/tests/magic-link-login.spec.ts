@@ -214,6 +214,8 @@ test( 'already-logged-in user hitting the endpoint → redirected to admin (no s
 	` );
 
 	await adminPage.waitForURL( /tl_notice=already_logged_in/, { timeout: 15_000 } );
+	await expect( adminPage.locator( '.notice-info' ).filter( { hasText: 'You were already signed in as' } ) )
+		.toHaveCount( 1 );
 
 	// Confirm: still admin, not the support user. Admin-bar text is
 	// the user-visible authoritative signal — REST cookie auth would

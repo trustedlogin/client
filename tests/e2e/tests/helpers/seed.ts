@@ -46,6 +46,7 @@ export function resetSupportUsers(): void {
 			'  if (empty($cron[$ts])) { unset($cron[$ts]); }',
 			'}',
 			'update_option("cron", $cron);',
+			'delete_option("tl_' + NS + '_pending_saas_revoke");',
 			// SecurityChecks transients: lockdown + brute-force counter.
 			// Utils::set_transient stores these as raw options rows (not
 			// through WP\'s transient API), so delete_transient() is a

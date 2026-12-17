@@ -49,16 +49,27 @@ class SiteAccess {
 	);
 
 	/**
+	 * Expiry chosen when WordPress scheduled this grant.
+	 *
+	 * @since 1.13.0
+	 *
+	 * @var int|false|null
+	 */
+	private $expiration;
+
+	/**
 	 * SiteAccess constructor.
 	 *
 	 * @since 1.0.0
 	 *
-	 * @param Config  $config Config instance.
-	 * @param Logging $logging Logging instance.
+	 * @param Config         $config Config instance.
+	 * @param Logging        $logging Logging instance.
+	 * @param int|false|null $expiration Unix timestamp, false for no expiry, or null to calculate it.
 	 */
-	public function __construct( Config $config, Logging $logging ) {
-		$this->config  = $config;
-		$this->logging = $logging;
+	public function __construct( Config $config, Logging $logging, $expiration = null ) {
+		$this->expiration = $expiration;
+		$this->config     = $config;
+		$this->logging    = $logging;
 	}
 
 	/**
@@ -91,7 +102,7 @@ class SiteAccess {
 		// Ping SaaS and get back tokens.
 		$envelope = new Envelope( $this->config, $encryption );
 
-		$sealed_envelope = $envelope->get( $secret_id, $site_identifier_hash, $access_key );
+		$sealed_envelope = $envelope->get( $secret_id, $site_identifier_hash, $access_key, $this->expiration );
 
 		if ( is_wp_error( $sealed_envelope ) ) {
 			return $sealed_envelope;
@@ -270,10 +281,24 @@ class SiteAccess {
 			return true;
 		}
 
-		$api_response = $remote->send( 'sites/' . $secret_id, array(), 'DELETE', array(), $timeout );
+		try {
+			$api_response = $remote->send( 'sites/' . $secret_id, array(), 'DELETE', array(), $timeout );
+		} catch ( \Error $error ) {
+			// An HTTP filter can throw a PHP error. Local removal must still run.
+			return new \WP_Error( 'wp_remote_request_exception', 'The revoke request could not be sent.' );
+		}
 
 		if ( is_wp_error( $api_response ) ) {
 			return $api_response;
+		}
+
+		// Only the service can distinguish an expired grant from a missing or misrouted one.
+		$status = (int) wp_remote_retrieve_response_code( $api_response );
+		if ( 404 === $status ) {
+			$body = json_decode( wp_remote_retrieve_body( $api_response ), true );
+			if ( isset( $body['code'] ) && 'grant_expired' === $body['code'] ) {
+				return true;
+			}
 		}
 
 		$response = $remote->handle_response( $api_response );

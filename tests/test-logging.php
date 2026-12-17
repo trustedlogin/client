@@ -134,10 +134,13 @@ class TrustedLoginLoggingTest extends WP_UnitTestCase {
 		add_filter( 'trustedlogin/gravityview/logging/enabled', $stop_runaway );
 
 		$logging = new Logging( new Config( $settings ) );
-		$logging->log( 'First message.', __METHOD__, 'error' );
-		$logging->log( 'Second message.', __METHOD__, 'error' );
 
-		remove_filter( 'trustedlogin/gravityview/logging/enabled', $stop_runaway );
+		try {
+			$logging->log( 'First message.', __METHOD__, 'error' );
+			$logging->log( 'Second message.', __METHOD__, 'error' );
+		} finally {
+			remove_filter( 'trustedlogin/gravityview/logging/enabled', $stop_runaway );
+		}
 
 		$this->assertNull( $logging->get_log_file_path() );
 	}

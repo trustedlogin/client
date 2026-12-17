@@ -31,5 +31,5 @@ parameters:
         # WordPress 4.4. Called only after method_exists(), which PHPStan doesn't follow for static methods.
         -
             message: '#^Call to an undefined static method WP_User_Query::fill_query_vars\(\)\.$#'
-            path: ../../src/SupportUser.php
+            path: ../../src/SupportUserQuery.php
             count: 1

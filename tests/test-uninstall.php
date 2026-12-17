@@ -196,7 +196,7 @@ class TrustedLoginUninstallTest extends WP_UnitTestCase {
 		$this->assertCount( 1, $this->support_user_ids( $ns ), $message_prefix . 'support user should exist' );
 		$this->assertNotNull( get_role( $ns . '-support' ), $message_prefix . 'support role should exist' );
 		$this->assertSame( $grant['endpoint'], get_site_option( 'tl_' . $ns . '_endpoint' ), $message_prefix . 'endpoint site option should exist' );
-		$this->assertNotFalse( wp_next_scheduled( 'trustedlogin/' . $ns . '/access/revoke', array( $hash ) ), $message_prefix . 'expiry cron event should exist' );
+		$this->assertNotFalse( wp_next_scheduled( 'trustedlogin/' . $ns . '/access/revoke', array( $hash, 'expiry' ) ), $message_prefix . 'expiry cron event should exist' );
 		$this->assertSame( self::WEBHOOK_URL, get_option( 'tl_' . $ns . '_webhook_url' ), $message_prefix . 'cached webhook URL should exist' );
 		$this->assertNotFalse( Utils::get_transient( 'tl_' . $ns . '_vendor_public_key' ), $message_prefix . 'cached vendor public key should exist' );
 	}
@@ -209,7 +209,7 @@ class TrustedLoginUninstallTest extends WP_UnitTestCase {
 		$this->assertFalse( get_site_option( 'tl_' . $ns . '_endpoint' ), $message_prefix . 'endpoint site option must be deleted' );
 		$this->assertFalse( wp_next_scheduled( 'trustedlogin/' . $ns . '/site/retry_revoke' ), $message_prefix . 'retry cron event must be cleared' );
 
-		foreach ( array( 'tl_' . $ns . '_webhook_url', 'tl_' . $ns . '_log_salt', 'tl_' . $ns . '_pending_saas_revoke', 'tl_' . $ns . '_vendor_public_key', 'tl-' . $ns . '-used_accesskeys', 'tl-' . $ns . '-in_lockdown' ) as $option ) {
+		foreach ( array( 'tl_' . $ns . '_webhook_url', 'tl_' . $ns . '_log_salt', 'tl_' . $ns . '_pending_saas_revoke', 'tl_' . $ns . '_pending_saas_revoke_active', 'tl_' . $ns . '_pending_saas_revoke_fallback', 'tl_' . $ns . '_vendor_public_key', 'tl-' . $ns . '-used_accesskeys', 'tl-' . $ns . '-in_lockdown' ) as $option ) {
 			// Read the table directly: get_option() is cached and the
 			// transient wrapper deletes-on-read, either of which could
 			// mask a row that is still on disk.
@@ -266,6 +266,7 @@ class TrustedLoginUninstallTest extends WP_UnitTestCase {
 				'tl_' . $ns . '_webhook_url',
 				'tl_' . $ns . '_log_salt',
 				'tl_' . $ns . '_pending_saas_revoke',
+				'tl_' . $ns . '_pending_saas_revoke_active',
 				'tl_' . $ns . '_vendor_public_key',
 				'tl-' . $ns . '-used_accesskeys',
 				'tl-' . $ns . '-in_lockdown',
@@ -283,7 +284,7 @@ class TrustedLoginUninstallTest extends WP_UnitTestCase {
 		// unloaded there is no handler, so the user outlives its expiry
 		// with no event left to revoke it. Reproduce that state.
 		wp_unschedule_hook( 'trustedlogin/' . $ns . '/access/revoke' );
-		$this->assertFalse( wp_next_scheduled( 'trustedlogin/' . $ns . '/access/revoke', array( Encryption::hash( $grant['identifier'] ) ) ) );
+		$this->assertFalse( wp_next_scheduled( 'trustedlogin/' . $ns . '/access/revoke', array( Encryption::hash( $grant['identifier'] ), 'expiry' ) ) );
 		$this->assertCount( 1, $this->support_user_ids( $ns ), 'before: the support user lingers' );
 
 		$report = Client::uninstall( $ns );

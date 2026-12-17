@@ -118,10 +118,12 @@ class WordPressVersionTest extends WP_UnitTestCase {
 		$real_version          = $GLOBALS['wp_version'];
 		$GLOBALS['wp_version'] = '1.0';
 
-		$version      = Utils::get_wp_version();
-		$is_supported = Client::is_wp_supported();
-
-		$GLOBALS['wp_version'] = $real_version;
+		try {
+			$version      = Utils::get_wp_version();
+			$is_supported = Client::is_wp_supported();
+		} finally {
+			$GLOBALS['wp_version'] = $real_version;
+		}
 
 		$this->assertSame( $real_version, $version );
 		$this->assertTrue( $is_supported );
