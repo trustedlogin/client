@@ -112,7 +112,7 @@ What follows from that:
 - Each lookup passes the same arguments as the equivalent `get_users()` call, so the SQL, the query count and the user-query cache match it.
 - Changes made on `pre_user_query` (the SQL clauses) or `users_pre_query` (a short circuit) still apply, as they do for `get_users()`.
 - A callback that another plugin adds at `PHP_INT_MAX` while `pre_get_users` is running runs after ours, so its changes still apply. `exists()` can then return a member, and `Client::grant_access()` returns an error without changing that member (`SupportUser::extend()` refuses a user with no site hash). Running ours again after it would run every other callback twice, and checking each result would add a query to every lookup.
-- Leave `number` out to get every user. WordPress 4.3 and older turn `'number' => -1` into an invalid SQL limit and find nobody.
+- Use `'number' => 0` to get every user. WordPress 4.3 and older turn `'number' => -1` into an invalid SQL limit and find nobody.
 
 These do not work here:
 

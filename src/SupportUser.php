@@ -571,6 +571,7 @@ final class SupportUser {
 	public function get_all() {
 
 		$args = array(
+			'number'       => 0, // Every user. WordPress 4.3 and older can't run a query with -1.
 			'meta_key'     => $this->user_identifier_meta_key, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
 			'meta_compare' => 'EXISTS',
 			'meta_value'   => '', // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
@@ -608,6 +609,7 @@ final class SupportUser {
 	public function get_ids( $network_wide = false ) {
 
 		$args = array(
+			'number'       => 0, // Every user. WordPress 4.3 and older can't run a query with -1.
 			'meta_key'     => $this->user_identifier_meta_key, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
 			'meta_compare' => 'EXISTS',
 			'fields'       => 'ID',
