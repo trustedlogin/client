@@ -2,6 +2,7 @@
 
 #### 🛠 Changed
 
+- Reading settings unrelated to assets skips unnecessary WordPress plugin URL lookups.
 - A support agent's login ends when access expires; if access is extended while they are logged in, they log in again at the original end time.
 - Expired support access is also removed on sites where TrustedLogin is turned off with a constant or the server doesn't meet the encryption requirements.
 - Revoking support access gives TrustedLogin three seconds to respond before local removal continues. Failed requests are retried. Vendors can opt in to background delivery.

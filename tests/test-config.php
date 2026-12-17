@@ -9,6 +9,35 @@ use TrustedLogin\Config;
  */
 class TrustedLoginConfigTest extends WP_UnitTestCase {
 
+	public function test_asset_urls_are_resolved_only_for_path_defaults() {
+		$calls = 0;
+		$filter = static function ( $url, $path, $plugin ) use ( &$calls ) {
+			if ( basename( $plugin ) !== 'Config.php' ) {
+				return $url;
+			}
+			++$calls;
+			return 'https://assets.example.test/vendor-' . $calls;
+		};
+		add_filter( 'plugins_url', $filter, 10, 3 );
+
+		try {
+			$config = new Config( array( 'vendor' => array( 'namespace' => 'test-vendor' ) ) );
+			$this->assertSame( 'test-vendor', $config->ns() );
+			$this->assertSame( WEEK_IN_SECONDS, $config->get_setting( 'decay' ) );
+			$this->assertNull( $config->get_setting( 'vendor/logo_url' ) );
+			$this->assertSame( 0, $calls );
+
+			$this->assertSame( 'https://assets.example.test/vendor-1/assets/trustedlogin.css', $config->get_setting( 'paths/css' ) );
+			$this->assertSame( 'https://assets.example.test/vendor-2/assets/trustedlogin.js', $config->get_setting( 'paths/js' ) );
+			$paths = $config->get_setting( 'paths' );
+			$this->assertSame( 'https://assets.example.test/vendor-3/assets/trustedlogin.js', $paths['js'] );
+			$defaults = $config->get_default_settings();
+			$this->assertSame( 'https://assets.example.test/vendor-4/assets/trustedlogin.css', $defaults['paths']['css'] );
+		} finally {
+			remove_filter( 'plugins_url', $filter, 10 );
+		}
+	}
+
 	/**
 	 * @covers \TrustedLogin\Config::__construct
 	 * @covers \TrustedLogin\Config::validate
