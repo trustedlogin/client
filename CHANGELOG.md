@@ -11,7 +11,9 @@
 - The dashboard shows the already-signed-in message once when several integrations use the same Client library.
 - New and extended grants use the same UTC expiry in WordPress and TrustedLogin, including on sites with a timezone offset.
 - Scheduled cleanup respects the latest access extension. WordPress keeps the expiry even if it cannot schedule cleanup.
-- New and extended grants keep the ID needed to notify TrustedLogin if the encryption library becomes unavailable. Confirmed expirations no longer cause repeated revoke requests.
+- New and extended grants keep the ID needed to notify TrustedLogin if the encryption library becomes unavailable. The Client stops retrying when the service confirms expiry with `grant_expired`.
+- When cron stalls, an administrator visit removes expired users and attempts at most one recovery notification across integrations. Remaining notifications stay queued.
+- `Client::is_available()` returns false for invalid configurations.
 - On multisite, cleanup and uninstall preserve ordinary memberships on sites where the user has no support grant.
 
 #### 💻 Developer Updates

@@ -608,8 +608,8 @@ final class SupportUser {
 	 * Returns the identifiers of support users on the current site whose
 	 * access is no longer valid.
 	 *
-	 * A user with no expiration counts as expired: {@see SupportUser::setup()}
-	 * writes it only when cron scheduling succeeded. Users registered within
+	 * A user with no expiration counts as expired. Older grants can lack an
+	 * expiry when scheduling failed. Users registered within
 	 * RECONCILE_GRACE_PERIOD are skipped while their grant may still be syncing.
 	 *
 	 * The expiration is stored per site, so a member of several sites is

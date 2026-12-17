@@ -40,6 +40,7 @@ class TrustedLoginCronTest extends WP_UnitTestCase {
 
 	public function setUp(): void {
 		parent::setUp();
+		unset( $GLOBALS['trustedlogin_admin_recovery_attempted'] );
 
 		$settings = array(
 			'role'    => 'editor',
@@ -84,6 +85,7 @@ class TrustedLoginCronTest extends WP_UnitTestCase {
 
 		delete_option( 'tl_' . $this->ns . '_pending_saas_revoke' );
 
+		unset( $GLOBALS['trustedlogin_admin_recovery_attempted'] );
 		parent::tearDown();
 	}
 
@@ -254,6 +256,93 @@ class TrustedLoginCronTest extends WP_UnitTestCase {
 		);
 		$this->cron->maybe_reconcile_without_core_event();
 		$this->assertFalse( get_option( 'tl_' . $this->ns . '_pending_saas_revoke' ) );
+	}
+
+	public function test_admin_recovery_makes_one_short_request_and_preserves_the_backlog() {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		wp_unschedule_hook( Cron::RECONCILE_HOOK );
+		$this->cron->init();
+		$key = 'tl_' . $this->ns . '_pending_saas_revoke';
+		update_option( $key, array( 'retry' => 2, 'first' => 0, 'second' => 0 ) );
+		$requests = array();
+		add_filter( 'trustedlogin/' . $this->ns . '/meets_ssl_requirement', '__return_true' );
+		add_filter(
+			'pre_http_request',
+			function ( $pre, $args, $url ) use ( &$requests ) {
+				$requests[] = array( basename( $url ), $args['timeout'] );
+				return new \WP_Error( 'offline', 'offline' );
+			},
+			9,
+			3
+		);
+
+		$this->cron->maybe_reconcile_without_core_event();
+		$another = new Cron( $this->config, $this->logging );
+		$another->maybe_reconcile_without_core_event();
+		$this->assertSame( array( array( 'first', 3 ) ), $requests );
+		$queue = get_option( $key );
+		$this->assertSame( 1, $queue['first'] );
+		$this->assertSame( 0, $queue['second'] );
+		$this->assertSame( 2, $queue['retry'] );
+		$this->assertNotFalse( wp_next_scheduled( $this->retry_hook_name, array( 'initial' ) ) );
+		$this->assertNotFalse( wp_next_scheduled( $this->retry_hook_name ) );
+	}
+
+	public function test_admin_recovery_keeps_unscheduled_work_and_gives_other_retries_a_turn() {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		wp_unschedule_hook( Cron::RECONCILE_HOOK );
+		$this->cron->init();
+		add_filter( 'pre_schedule_event', '__return_false' );
+		add_filter( 'trustedlogin/' . $this->ns . '/meets_ssl_requirement', '__return_true' );
+		$sent = array();
+		add_filter(
+			'pre_http_request',
+			function ( $pre, $args, $url ) use ( &$sent ) {
+				$sent[] = basename( $url );
+				return new \WP_Error( 'offline', 'offline' );
+			},
+			9,
+			3
+		);
+		$this->assertTrue( $this->cron->queue_saas_revoke( 'new', true ) );
+		$this->cron->queue_saas_revoke_retry( 'older', 2 );
+		$this->cron->queue_saas_revoke_retry( 'waiting', 1 );
+		for ( $page = 0; $page < 3; ++$page ) {
+			unset( $GLOBALS['trustedlogin_admin_recovery_attempted'] );
+			$this->cron->maybe_reconcile_without_core_event();
+			$this->assertCount( $page + 1, $sent );
+		}
+		$this->assertSame( array( 'new', 'older', 'waiting' ), $sent );
+		$this->assertSame( array( 'new' => 1, 'older' => 3, 'waiting' => 2 ), get_option( 'tl_' . $this->ns . '_pending_saas_revoke' ) );
+	}
+
+	public function test_admin_retry_leaves_unattempted_counts_alone_and_cron_can_finish() {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		wp_unschedule_hook( Cron::RECONCILE_HOOK );
+		$this->cron->init();
+		$key = 'tl_' . $this->ns . '_pending_saas_revoke';
+		update_option( $key, array( 'one' => 2, 'two' => 3, 'three' => 4 ) );
+		$requests = array();
+		add_filter( 'trustedlogin/' . $this->ns . '/meets_ssl_requirement', '__return_true' );
+		add_filter(
+			'pre_http_request',
+			function ( $pre, $args, $url ) use ( &$requests ) {
+				$requests[ basename( $url ) ] = $args['timeout'];
+				return array( 'response' => array( 'code' => 204 ), 'headers' => array(), 'body' => '' );
+			},
+			9,
+			3
+		);
+
+		$this->cron->maybe_reconcile_without_core_event();
+		$this->assertSame( array( 'one' => 3 ), $requests );
+		$this->assertSame( array( 'two' => 3, 'three' => 4 ), get_option( $key ) );
+		$this->assertNotFalse( wp_next_scheduled( $this->retry_hook_name ) );
+
+		wp_clear_scheduled_hook( $this->retry_hook_name );
+		do_action( $this->retry_hook_name );
+		$this->assertSame( array( 'one' => 3, 'two' => 15, 'three' => 15 ), $requests );
+		$this->assertFalse( get_option( $key ) );
 	}
 
 	public function test_admin_fallback_retries_overdue_notifications_only() {

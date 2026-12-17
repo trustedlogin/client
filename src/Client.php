@@ -325,8 +325,8 @@ final class Client {
 	/**
 	 * Returns whether support access can be granted, extended and used on this site.
 	 *
-	 * False when a constant turns TrustedLogin off, when the site doesn't meet the encryption requirements
-	 * or when it needs a newer WordPress. Use it to hide your own links to the Grant Access screen.
+	 * False for invalid configuration, a disabled integration, missing encryption requirements
+	 * or an unsupported WordPress version. Use it to hide links to the Grant Access screen.
 	 *
 	 * @since 1.13.0
 	 *
@@ -335,7 +335,16 @@ final class Client {
 	 * @return bool
 	 */
 	public static function is_available( Config $config ) {
-		return true === self::should_init( $config ) && self::is_wp_supported();
+		$available = true === self::should_init( $config ) && self::is_wp_supported();
+		if ( ! $available ) {
+			return false;
+		}
+
+		try {
+			return $config->validate();
+		} catch ( Exception $exception ) {
+			return false;
+		}
 	}
 
 	/**

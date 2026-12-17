@@ -25,6 +25,11 @@ class SupportUserReconcileTest extends WP_UnitTestCase {
 	const NS = 'reconcile-vendor';
 	const NS_OTHER = 'reconcile-other-vendor';
 
+	public function tearDown(): void {
+		unset( $GLOBALS['trustedlogin_admin_recovery_attempted'] );
+		parent::tearDown();
+	}
+
 	/**
 	 * Builds a SupportUser bound to the given namespace.
 	 *
@@ -416,6 +421,59 @@ class SupportUserReconcileTest extends WP_UnitTestCase {
 	// ---------------------------------------------------------------
 	// Fallback when core's event is not scheduled
 	// ---------------------------------------------------------------
+
+	public function test_revoke_all_reports_an_unreadable_identifier_and_continues() {
+		$broken = $this->seed_revocable_user( self::NS );
+		$other  = $this->seed_revocable_user( self::NS );
+		$client = $this->client_for( self::NS );
+		$this->record_saas_requests( array( 'response' => array( 'code' => 204 ), 'body' => '', 'headers' => array() ) );
+		$reads = 0;
+		add_filter(
+			'get_user_option_tl_' . self::NS . '_id',
+			function ( $id, $option, $user ) use ( $broken, &$reads ) {
+				if ( $broken === $user->ID && ++$reads > 1 ) {
+					return new \WP_Error( 'unavailable' );
+				}
+				return $id;
+			},
+			10,
+			3
+		);
+		$result = $client->revoke_access( 'all' );
+		$this->assertWPError( $result );
+		$this->assertSame( 'support_user_not_deleted', $result->get_error_code() );
+		$this->assertNotFalse( get_userdata( $broken ) );
+		$this->assertFalse( get_userdata( $other ) );
+	}
+
+	public function test_admin_sweep_removes_every_expired_user_but_sends_only_one_notification_across_vendors() {
+		unset( $GLOBALS['trustedlogin_admin_recovery_attempted'] );
+		$this->log_in_administrator();
+		wp_unschedule_hook( Cron::RECONCILE_HOOK );
+		$requests = $this->record_saas_requests( new \WP_Error( 'offline', 'offline' ) );
+		$pending  = array();
+		foreach ( array( self::NS, self::NS_OTHER ) as $ns ) {
+			$config = $this->config_for( $ns );
+			$cron   = new Cron( $config, new Logging( $config ) );
+			$cron->init();
+			Utils::delete_transient( sprintf( Cron::RECONCILE_FALLBACK_TRANSIENT, $ns ) );
+			add_filter( 'trustedlogin/' . $ns . '/meets_ssl_requirement', '__return_true' );
+			$users = array();
+			for ( $i = 0; $i < 2; ++$i ) {
+				$id = $this->seed_revocable_user( $ns );
+				update_user_option( $id, 'tl_' . $ns . '_site_hash', wp_generate_uuid4(), true );
+				$users[] = $id;
+			}
+			$cron->maybe_reconcile_without_core_event();
+			foreach ( $users as $id ) {
+				$this->assertFalse( get_userdata( $id ) );
+			}
+			$pending = array_merge( $pending, get_option( 'tl_' . $ns . '_pending_saas_revoke', array() ) );
+		}
+		$this->assertCount( 1, $requests );
+		$this->assertCount( 4, $pending );
+		$this->assertSame( 1, array_sum( $pending ) );
+	}
 
 	public function test_admin_page_load_runs_the_sweep_once_an_hour_when_core_event_is_missing() {
 		$this->log_in_administrator();

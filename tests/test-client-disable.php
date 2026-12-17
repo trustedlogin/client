@@ -181,6 +181,7 @@ class TrustedLoginClientDisableTest extends WP_UnitTestCase {
 		$ns       = 'invalidconfig';
 		$settings = $this->_settings( $ns );
 		unset( $settings['vendor']['title'] );
+		$this->assertFalse( Client::is_available( new Config( $settings ) ) );
 
 		list( $user_id, $identifier ) = $this->seed_support_user( $ns, time() - HOUR_IN_SECONDS );
 

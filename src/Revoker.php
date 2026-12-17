@@ -74,11 +74,12 @@ final class Revoker {
 	 *
 	 * @since 1.13.0
 	 *
-	 * @param string $identifier Unique ID or "all".
+	 * @param string $identifier     Unique ID or "all".
+	 * @param bool   $admin_recovery Share delivery with the admin page's other pending notifications.
 	 *
 	 * @return bool|WP_Error True: access was removed, or "all" was passed and nobody has access. False: the identifier is empty or matches no support user. WP_Error: a support user was not removed.
 	 */
-	public function revoke( $identifier ) {
+	public function revoke( $identifier, $admin_recovery = false ) {
 
 		if ( empty( $identifier ) ) {
 			$this->logging->log( 'Missing the revoke access identifier.', __METHOD__, 'error' );
@@ -90,7 +91,16 @@ final class Revoker {
 			$result = true;
 
 			foreach ( $this->support_user->get_all() as $user ) {
-				$revoked = $this->revoke( $this->support_user->get_user_identifier( $user ) );
+				$user_identifier = $this->support_user->get_user_identifier( $user );
+				$valid           = is_string( $user_identifier ) && '' !== $user_identifier && 'all' !== $user_identifier;
+				if ( ! $valid ) {
+					if ( $user && SupportUserQuery::is_on_site( $user->ID ) ) {
+						$result = new WP_Error( 'support_user_not_deleted', esc_html__( 'The support user was not deleted.', 'trustedlogin' ) );
+					}
+					continue;
+				}
+
+				$revoked = $this->revoke( $user_identifier, $admin_recovery );
 
 				if ( is_wp_error( $revoked ) ) {
 					$result = $revoked;
@@ -107,7 +117,7 @@ final class Revoker {
 			return false;
 		}
 
-		$this->revoke_at_saas( $user->ID );
+		$this->revoke_at_saas( $user->ID, $admin_recovery );
 
 		$deleted = $this->support_user->delete( $identifier, true, true );
 
@@ -165,11 +175,12 @@ final class Revoker {
 	 *
 	 * @since 1.13.0
 	 *
-	 * @param int $user_id Support user on this site.
+	 * @param int  $user_id        Support user on this site.
+	 * @param bool $admin_recovery Queue the notification for the admin fallback.
 	 *
 	 * @return void
 	 */
-	private function revoke_at_saas( $user_id ) {
+	private function revoke_at_saas( $user_id, $admin_recovery ) {
 
 		$secret_id   = $this->get_revoke_id( $user_id );
 		$hash_failed = is_wp_error( $secret_id );
@@ -178,7 +189,15 @@ final class Revoker {
 			return;
 		}
 
-		$cron      = new Cron( $this->config, $this->logging );
+		$cron = new Cron( $this->config, $this->logging );
+		if ( $admin_recovery ) {
+			$queued = $cron->queue_saas_revoke( $secret_id, true );
+			if ( ! $queued ) {
+				$this->logging->log( 'Could not save the admin recovery notification.', __METHOD__, 'error' );
+			}
+			return;
+		}
+
 		$can_defer = ! ( defined( 'DISABLE_WP_CRON' ) && DISABLE_WP_CRON ) && ! Utils::doing_cron();
 		if ( $can_defer && $cron->queue_saas_revoke( $secret_id ) ) {
 			return;

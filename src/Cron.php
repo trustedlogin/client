@@ -175,15 +175,17 @@ final class Cron {
 	 *
 	 * @since 1.11.0
 	 *
+	 * @param bool $admin_recovery Queue the sweep's notifications for the admin page's shared allowance.
+	 *
 	 * @return void
 	 */
-	public function reconcile() {
+	public function reconcile( $admin_recovery = false ) {
 
 		try {
-			$this->revoke_expired();
+			$this->revoke_expired( $admin_recovery );
 
 			// WordPress can consume a one-off event while the integration is inactive.
-			$recover = Utils::doing_cron() && ! wp_next_scheduled( $this->retry_hook_name, array( 'initial' ) );
+			$recover = ! $admin_recovery && Utils::doing_cron() && ! wp_next_scheduled( $this->retry_hook_name, array( 'initial' ) );
 			if ( $recover ) {
 				$this->retry_saas_revoke( 'initial' );
 			}
@@ -224,8 +226,14 @@ final class Cron {
 			$ran       = Utils::get_transient( $transient );
 			if ( ! $ran ) {
 				Utils::set_transient( $transient, time(), HOUR_IN_SECONDS );
-				$this->reconcile();
+				$this->reconcile( true );
 			}
+		}
+
+		// All copies of the SDK, including vendor-prefixed copies, share one HTTP attempt per page.
+		// Always run local cleanup above, even when another integration used the attempt.
+		if ( ! empty( $GLOBALS['trustedlogin_admin_recovery_attempted'] ) ) {
+			return;
 		}
 
 		// An integration loaded only in admin can miss its event even when core cron runs.
@@ -246,18 +254,19 @@ final class Cron {
 		$cutoff   = $is_on_track ? time() - HOUR_IN_SECONDS : time();
 		$retry_at = wp_next_scheduled( $this->retry_hook_name );
 		$due      = array_filter( $pending ) && ( ! $retry_at || $retry_at <= $cutoff );
-		if ( $due ) {
-			wp_clear_scheduled_hook( $this->retry_hook_name );
-			$this->retry_saas_revoke();
-		}
 
 		$args     = array( 'initial' );
 		$first_at = wp_next_scheduled( $this->retry_hook_name, $args );
 		$send     = in_array( 0, $pending, true ) && ( ! $first_at || $first_at <= $cutoff );
-		if ( $send ) {
-			wp_clear_scheduled_hook( $this->retry_hook_name, $args );
-			$this->retry_saas_revoke( 'initial' );
+		if ( ! $send && ! $due ) {
+			return;
 		}
+
+		// Prefer a grant whose first notification never ran. Leave the other batch's timer alone.
+		$GLOBALS['trustedlogin_admin_recovery_attempted'] = true;
+		$batch = $send ? 'initial' : '';
+		wp_clear_scheduled_hook( $this->retry_hook_name, $send ? $args : array() );
+		$this->send_pending_revokes( $batch, true );
 	}
 
 	/**
@@ -269,9 +278,11 @@ final class Cron {
 	 *
 	 * @since 1.11.0
 	 *
+	 * @param bool $admin_recovery Whether this is an admin page's fallback sweep.
+	 *
 	 * @return void
 	 */
-	private function revoke_expired() {
+	private function revoke_expired( $admin_recovery ) {
 
 		$support_user = new SupportUser( $this->config, $this->logging );
 		$identifiers  = $support_user->get_expired_identifiers();
@@ -302,7 +313,7 @@ final class Cron {
 			$error = null;
 
 			try {
-				$revoked = $revoker->revoke( $identifier );
+				$revoked = $revoker->revoke( $identifier, $admin_recovery );
 
 				if ( is_wp_error( $revoked ) ) {
 					$error = $revoked->get_error_message();
@@ -448,12 +459,13 @@ final class Cron {
 	 *
 	 * @since 1.13.0
 	 *
-	 * @param string $secret_id Site secret identifier.
+	 * @param string $secret_id      Site secret identifier.
+	 * @param bool   $admin_recovery An admin visit can drain the queue even if scheduling fails.
 	 *
 	 * @return bool Whether the notification is queued for delivery.
 	 */
-	public function queue_saas_revoke( $secret_id ) {
-		$valid = is_string( $secret_id ) && '' !== $secret_id && has_action( $this->retry_hook_name );
+	public function queue_saas_revoke( $secret_id, $admin_recovery = false ) {
+		$valid = is_string( $secret_id ) && '' !== $secret_id && ( $admin_recovery || has_action( $this->retry_hook_name ) );
 		if ( ! $valid ) {
 			return false;
 		}
@@ -465,7 +477,7 @@ final class Cron {
 		 *
 		 * @param bool $defer Return true to wait for a cron run. Default false.
 		 */
-		$defer = apply_filters( 'trustedlogin/' . $this->config->ns() . '/defer_revoke', false );
+		$defer = $admin_recovery || apply_filters( 'trustedlogin/' . $this->config->ns() . '/defer_revoke', false );
 		if ( ! $defer ) {
 			return false;
 		}
@@ -489,7 +501,7 @@ final class Cron {
 			$next = wp_next_scheduled( $this->retry_hook_name, $args );
 		}
 
-		if ( ! $next ) {
+		if ( ! $next && ! $admin_recovery ) {
 			unset( $stored[ $secret_id ] );
 			$this->save_pending_saas_revoke_queue( $stored );
 			return false;
@@ -534,8 +546,8 @@ final class Cron {
 	 *
 	 * For each queued secret_id, retry the SiteAccess::revoke call.
 	 * Successes drop from the queue.
-	 * Failures bump the attempt counter; once a secret hits
-	 * {@see self::MAX_SAAS_REVOKE_RETRIES} attempts we log and drop it.
+	 * After the first failure, allow up to {@see self::MAX_SAAS_REVOKE_RETRIES}
+	 * retries. Log and drop a notification if the last retry fails.
 	 *
 	 * @since 1.10.0
 	 * @since 1.13.0 Added the initial batch.
@@ -543,16 +555,33 @@ final class Cron {
 	 * @param string $batch 'initial' for new requests, empty for retries.
 	 */
 	public function retry_saas_revoke( $batch = '' ) {
+		$this->send_pending_revokes( $batch, false );
+	}
+
+	/**
+	 * Cron drains a batch. An admin page attempts just one notification with a short timeout.
+	 *
+	 * @since 1.13.0
+	 *
+	 * @param string $batch          'initial' for first attempts, empty for retries.
+	 * @param bool   $admin_recovery Whether this is a fallback on an admin page.
+	 */
+	private function send_pending_revokes( $batch, $admin_recovery ) {
 		$queue = $this->get_pending_saas_revoke_queue();
 		if ( empty( $queue ) ) {
 			return;
 		}
 
 		$revoker = new Revoker( $this->config, $this->logging );
+		$timeout = $admin_recovery ? 3 : null;
 		$initial = 'initial' === $batch;
 		$updates = array();
 
 		foreach ( $queue as $secret_id => $attempt ) {
+			if ( $admin_recovery && $updates ) {
+				break;
+			}
+
 			$secret_id = (string) $secret_id;
 			$attempt   = (int) $attempt;
 			$is_new    = 0 === $attempt;
@@ -562,7 +591,7 @@ final class Cron {
 
 			$updates[ $secret_id ] = null;
 
-			$ok = ! is_wp_error( $revoker->send_saas_revoke( $secret_id ) );
+			$ok = ! is_wp_error( $revoker->send_saas_revoke( $secret_id, $timeout ) );
 
 			if ( $ok ) {
 				$this->logging->log( 'Pending SaaS revoke succeeded after ' . $attempt . ' retries.', __METHOD__, 'notice' );
@@ -571,7 +600,7 @@ final class Cron {
 
 			$next_attempt = $attempt + 1;
 			if ( $next_attempt > self::MAX_SAAS_REVOKE_RETRIES ) {
-				$this->logging->log( 'Pending SaaS revoke gave up after ' . self::MAX_SAAS_REVOKE_RETRIES . ' attempts. Dropping from retry queue.', __METHOD__, 'error' );
+				$this->logging->log( 'Pending SaaS revoke gave up after ' . self::MAX_SAAS_REVOKE_RETRIES . ' retries. Dropping from retry queue.', __METHOD__, 'error' );
 				continue;
 			}
 
@@ -585,13 +614,21 @@ final class Cron {
 		// Another request can queue a revoke while the HTTP requests are in flight.
 		$remaining = $this->get_pending_saas_revoke_queue();
 		foreach ( $updates as $secret_id => $next_attempt ) {
-			if ( null === $next_attempt ) {
+			// Move a failed admin attempt behind the notifications still waiting their turn.
+			if ( $admin_recovery || null === $next_attempt ) {
 				unset( $remaining[ $secret_id ] );
-			} else {
+			}
+			if ( null !== $next_attempt ) {
 				$remaining[ $secret_id ] = $next_attempt;
 			}
 		}
 		$this->save_pending_saas_revoke_queue( $remaining );
+
+		$args           = array( 'initial' );
+		$resume_initial = $admin_recovery && in_array( 0, $remaining, true ) && ! wp_next_scheduled( $this->retry_hook_name, $args );
+		if ( $resume_initial ) {
+			wp_schedule_single_event( time(), $this->retry_hook_name, $args );
+		}
 
 		$retries = array_filter( $remaining );
 		if ( $retries && ! wp_next_scheduled( $this->retry_hook_name ) ) {
