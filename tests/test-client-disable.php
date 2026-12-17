@@ -2,30 +2,7 @@
 /**
  * Class TrustedLoginClientDisableTest
  *
- * Pins the TRUSTEDLOGIN_DISABLE + TRUSTEDLOGIN_DISABLE_{NS} kill-switch
- * contract: the constructor throws, and access that expires is still removed.
- *
- * These tests live in their own file (and run in separate PHP processes)
- * because of two intertwined PHP-level constraints:
- *
- *   1. PHP `define()` is process-global. Once a kill-switch constant is
- *      defined, every subsequent Client construct in the SAME process
- *      that resolves to that namespace fails. That would poison every
- *      other test that builds a Client with the same namespace.
- *
- *   2. Config::ns() uses a `static` cache so the FIRST Config in the
- *      process wins the namespace. A no-setUp() class is the only way
- *      to ensure the test's own Config is the first one — otherwise the
- *      shared TrustedLoginClientTest::setUp() would lock the namespace
- *      to 'gravityview' before the kill-switch test's namespace is
- *      registered.
- *
- * Each test below uses @runInSeparateProcess to fork a clean PHP
- * process for the test. A dedicated test file (no setUp constructing a
- * Config) is layered on top so the test's own Config is genuinely the
- * first ns() caller in the forked process.
- *
- * @package TrustedLogin\Client
+ * Each test that defines a disable constant needs a separate process because PHP constants persist.
  */
 
 namespace TrustedLogin;
@@ -55,12 +32,7 @@ class TrustedLoginClientDisableTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * Per-namespace kill switch: TRUSTEDLOGIN_DISABLE_<strtoupper($ns)>
-	 * defined and truthy → Client constructor throws 403 Exception.
-	 *
-	 * The strtoupper($ns) is verbatim — dashes preserved. PHP define()
-	 * accepts dashes in constant names; defined() returns true for them
-	 * even though the bareword form is invalid syntax.
+	 * Disabling one integration leaves other integrations available.
 	 *
 	 * @runInSeparateProcess
 	 * @preserveGlobalState disabled
@@ -70,28 +42,29 @@ class TrustedLoginClientDisableTest extends WP_UnitTestCase {
 		$constant = 'TRUSTEDLOGIN_DISABLE_' . strtoupper( $ns );
 		define( $constant, true );
 
-		$this->expectException( \Exception::class );
-		$this->expectExceptionCode( 403 );
-		$this->expectExceptionMessage( 'TrustedLogin has been disabled for this namespace' );
+		$config = new Config( $this->_settings( $ns ) );
+		$client = new Client( $config, false );
+		$this->assertFalse( has_action( 'trustedlogin/' . $ns . '/access/revoke' ) );
+		$client->init();
+		$this->assertTrue( has_action( 'trustedlogin/' . $ns . '/access/revoke' ) );
 
-		new Client( new Config( $this->_settings( $ns ) ) );
+		$other = new Config( $this->_settings( 'anotherplugin' ) );
+		new Client( $other );
+		$this->assertTrue( Client::is_available( $other ) );
+		$this->assertSame( 'disabled_for_namespace', $client->grant_access()->get_error_code() );
+		$this->assertSame( 'disabled_for_namespace', $client->get_access_key()->get_error_code() );
 	}
 
 	/**
-	 * Global kill switch: TRUSTEDLOGIN_DISABLE truthy → EVERY namespace's
-	 * Client refuses to initialize.
-	 *
 	 * @runInSeparateProcess
 	 * @preserveGlobalState disabled
 	 */
 	public function test_disable_global_constant_short_circuits_init() {
 		define( 'TRUSTEDLOGIN_DISABLE', true );
 
-		$this->expectException( \Exception::class );
-		$this->expectExceptionCode( 403 );
-		$this->expectExceptionMessage( 'disabled globally' );
-
-		new Client( new Config( $this->_settings( 'globaldisable' ) ) );
+		$client = new Client( new Config( $this->_settings( 'globaldisable' ) ) );
+		$this->assertSame( 'disabled_globally', $client->grant_access()->get_error_code() );
+		$this->assertSame( 'disabled_globally', $client->get_access_key()->get_error_code() );
 	}
 
 	/**
@@ -115,21 +88,6 @@ class TrustedLoginClientDisableTest extends WP_UnitTestCase {
 		$client = new Client( $config );
 		$this->assertInstanceOf( Client::class, $client );
 		$this->assertTrue( Client::is_available( $config ) );
-	}
-
-	/**
-	 * Builds a Client for a namespace that a constant turns off.
-	 *
-	 * @param Config $config Config instance.
-	 * @param bool   $init   Whether the Client initializes.
-	 */
-	private function build_disabled_client( Config $config, $init = true ) {
-		try {
-			new Client( $config, $init );
-			$this->fail( 'the constructor must throw' );
-		} catch ( \Exception $exception ) {
-			$this->assertSame( 403, $exception->getCode() );
-		}
 	}
 
 	/**
@@ -161,7 +119,7 @@ class TrustedLoginClientDisableTest extends WP_UnitTestCase {
 
 		define( 'TRUSTEDLOGIN_DISABLE_' . strtoupper( $ns ), true );
 		$this->assertFalse( Client::is_available( $config ) );
-		$this->build_disabled_client( $config );
+		new Client( $config );
 
 		do_action( 'trustedlogin/' . $ns . '/access/revoke', $identifier );
 
@@ -210,7 +168,7 @@ class TrustedLoginClientDisableTest extends WP_UnitTestCase {
 
 		define( 'TRUSTEDLOGIN_DISABLE', true );
 		$this->assertFalse( Client::is_available( $config ) );
-		$this->build_disabled_client( $config );
+		new Client( $config );
 
 		// WordPress's own callback reads the login cookie and ignores the user ID passed in.
 		remove_filter( 'determine_current_user', 'wp_validate_auth_cookie' );
@@ -226,8 +184,13 @@ class TrustedLoginClientDisableTest extends WP_UnitTestCase {
 	public function test_a_disabled_client_adds_no_hooks_without_init_or_a_namespace() {
 		define( 'TRUSTEDLOGIN_DISABLE', true );
 
-		$this->build_disabled_client( new Config( $this->_settings( 'disablednoinit' ) ), false );
-		$this->build_disabled_client( new Config( array( 'role' => 'editor' ) ) );
+		new Client( new Config( $this->_settings( 'disablednoinit' ) ), false );
+		try {
+			new Client( new Config( array( 'role' => 'editor' ) ) );
+			$this->fail( 'Invalid configuration must still throw when disabled.' );
+		} catch ( \Exception $exception ) {
+			$this->assertSame( 406, $exception->getCode() );
+		}
 
 		$this->assertFalse( has_action( 'trustedlogin/disablednoinit/access/revoke' ) );
 		$this->assertFalse( has_action( 'trustedlogin//access/revoke' ) );
