@@ -18,11 +18,15 @@ use WP_Error;
 
 /**
  * Class Encryption
+ *
+ * @since 1.0.0
  */
 final class Encryption {
 
 	/**
 	 * Config instance.
+	 *
+	 * @since 1.0.0
 	 *
 	 * @var Config $config
 	 */
@@ -31,12 +35,16 @@ final class Encryption {
 	/**
 	 * Remote instance.
 	 *
+	 * @since 1.0.0
+	 *
 	 * @var Remote $remote
 	 */
 	private $remote;
 
 	/**
 	 * Logging instance.
+	 *
+	 * @since 1.0.0
 	 *
 	 * @var Logging
 	 */
@@ -54,6 +62,8 @@ final class Encryption {
 	/**
 	 * Endpoint path to Vendor public key.
 	 *
+	 * @since 1.0.0
+	 *
 	 * @var string
 	 */
 	private $vendor_public_key_endpoint = '/trustedlogin/v1/public_key';
@@ -69,6 +79,8 @@ final class Encryption {
 
 	/**
 	 * Encryption constructor.
+	 *
+	 * @since 1.0.0
 	 *
 	 * @param Config  $config Config instance.
 	 * @param Remote  $remote Remote instance.
@@ -132,6 +144,8 @@ final class Encryption {
 	 * If random_bytes() does not exist and openssl_random_pseudo_bytes() is unable to return a strong result,
 	 * returns a WP_Error with code `openssl_not_strong_crypto`.
 	 *
+	 * @since 1.0.0
+	 *
 	 * @uses random_bytes
 	 * @uses openssl_random_pseudo_bytes Only used if random_bytes() does not exist.
 	 *
@@ -180,6 +194,8 @@ final class Encryption {
 
 	/**
 	 * Creates a hash of a string using the Sodium library.
+	 *
+	 * @since 1.0.0
 	 *
 	 * @uses sodium_bin2hex
 	 * @uses sodium_crypto_generichash
@@ -333,6 +349,8 @@ final class Encryption {
 
 		/**
 		 * Override the path to TrustedLogin's WordPress REST API endpoint.
+		 *
+		 * @since 1.0.0
 		 *
 		 * @see https://docs.trustedlogin.com/Client/hooks#trustedloginnamespacevendorpublic_keyendpoint
 		 *

@@ -14,6 +14,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 /**
  * Class Cron
+ *
+ * @since 1.0.0
  */
 final class Cron {
 
@@ -60,12 +62,16 @@ final class Cron {
 	/**
 	 * Config instance.
 	 *
+	 * @since 1.0.0
+	 *
 	 * @var \TrustedLogin\Config
 	 */
 	private $config;
 
 	/**
 	 * The hook name for the cron job.
+	 *
+	 * @since 1.0.0
 	 *
 	 * @var string
 	 */
@@ -74,6 +80,8 @@ final class Cron {
 	/**
 	 * The hook name for the deferred SaaS-revoke retry job.
 	 *
+	 * @since 1.10.0
+	 *
 	 * @var string
 	 */
 	private $retry_hook_name;
@@ -81,12 +89,16 @@ final class Cron {
 	/**
 	 * Logging instance.
 	 *
+	 * @since 1.0.0
+	 *
 	 * @var null|\TrustedLogin\Logging $logging
 	 */
 	private $logging;
 
 	/**
 	 * Cron constructor.
+	 *
+	 * @since 1.0.0
 	 *
 	 * @param Config  $config Config instance.
 	 * @param Logging $logging Logging instance.
@@ -103,6 +115,8 @@ final class Cron {
 	 * Add hooks to revoke access using cron.
 	 *
 	 * The cron job is scheduled by {@see schedule()} and revoked by {@see revoke()}.
+	 *
+	 * @since 1.0.0
 	 */
 	public function init() {
 		add_action( $this->hook_name, array( $this, 'revoke' ), 1 );
@@ -438,6 +452,8 @@ final class Cron {
 	/**
 	 * Schedule a cron job to revoke access for a specific support user.
 	 *
+	 * @since 1.0.0
+	 *
 	 * @param int    $expiration_timestamp The timestamp when the cron job should run.
 	 * @param string $identifier_hash The unique identifier for the WP_User created {@see Encryption::get_random_hash()}.
 	 *
@@ -475,6 +491,8 @@ final class Cron {
 
 	/**
 	 * Reschedule a cron job to revoke access for a specific support user.
+	 *
+	 * @since 1.0.0
 	 *
 	 * @param int    $expiration_timestamp The timestamp when the cron job should run.
 	 * @param string $site_identifier_hash The unique identifier for the WP_User created {@see Encryption::get_random_hash()}.

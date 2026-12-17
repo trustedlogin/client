@@ -21,12 +21,16 @@ use WP_User_Query;
 /**
  * The TrustedLogin all-in-one drop-in class.
  *
+ * @since 1.0.0
+ *
  * @property SupportRole $role The SupportRole object for the user. Called just-in-time via __get().
  */
 final class SupportUser {
 
 	/**
 	 * The query parameter used to pass the unique user ID.
+	 *
+	 * @since 1.0.0
 	 *
 	 * @var string
 	 */
@@ -45,6 +49,8 @@ final class SupportUser {
 	/**
 	 * Config instance.
 	 *
+	 * @since 1.0.0
+	 *
 	 * @var Config $config
 	 */
 	private $config;
@@ -52,12 +58,16 @@ final class SupportUser {
 	/**
 	 * Logging instance.
 	 *
+	 * @since 1.0.0
+	 *
 	 * @var Logging $logging
 	 */
 	private $logging;
 
 	/**
 	 * The SupportRole object for the user. Called just-in-time via __get().
+	 *
+	 * @since 1.0.0
 	 *
 	 * @var SupportRole $role
 	 */
@@ -101,6 +111,8 @@ final class SupportUser {
 	/**
 	 * SupportUser constructor.
 	 *
+	 * @since 1.0.0
+	 *
 	 * @param Config  $config Config instance.
 	 * @param Logging $logging Logging instance.
 	 */
@@ -117,6 +129,8 @@ final class SupportUser {
 
 	/**
 	 * Allow accessing limited private or protected properties with a magic method.
+	 *
+	 * @since 1.0.0
 	 *
 	 * @param string $name Name of property.
 	 *
@@ -352,6 +366,8 @@ final class SupportUser {
 	/**
 	 * Always return a unique username
 	 *
+	 * @since 1.0.0
+	 *
 	 * @return string Username, with possible number trailing, if clashes exist.
 	 */
 	private function generate_unique_username() {
@@ -374,6 +390,8 @@ final class SupportUser {
 
 	/**
 	 * Returns the site secret ID connected to the support user.
+	 *
+	 * @since 1.0.0
 	 *
 	 * @param string $user_identifier The hash to identify the user.
 	 *
@@ -403,6 +421,7 @@ final class SupportUser {
 	 *
 	 * If the user access has expired, deletes the user with {@see SupportUser::delete()}
 	 *
+	 * @since 1.0.0
 	 * @since 1.12.0 Added the `$requested_locale` parameter.
 	 *
 	 * @param string $user_identifier  Unique identifier for support user before being hashed.
@@ -447,6 +466,8 @@ final class SupportUser {
 	/**
 	 * Processes login (with extra logging) and triggers the 'trustedlogin/{ns}/login' hook
 	 *
+	 * @since 1.0.0
+	 *
 	 * @param WP_User $support_user     The support user to log in.
 	 * @param string  $requested_locale The agent's locale, as sent by the vendor's site.
 	 */
@@ -472,6 +493,8 @@ final class SupportUser {
 
 		/**
 		 * Action run when TrustedLogin has logged-in
+		 *
+		 * @since 1.0.0
 		 */
 		do_action(
 			'trustedlogin/' . $this->config->ns() . '/logged_in',
@@ -517,6 +540,8 @@ final class SupportUser {
 
 	/**
 	 * Returns the expiration for user access as either a human-readable string or timestamp.
+	 *
+	 * @since 1.0.0
 	 *
 	 * @param WP_User $user The user we're checking.
 	 * @param bool    $human_readable Whether to show expiration as a human_time_diff()-formatted string. Default: false.
@@ -697,6 +722,8 @@ final class SupportUser {
 	 * Whether a user carries this namespace's expiration on a site other
 	 * than the current one.
 	 *
+	 * @since 1.11.0
+	 *
 	 * @param int $user_id User ID.
 	 *
 	 * @return bool
@@ -728,6 +755,8 @@ final class SupportUser {
 	 * progress holds it before its identifier meta is written. Always false
 	 * for a stock role, which ordinary users hold too.
 	 *
+	 * @since 1.11.0
+	 *
 	 * @return bool
 	 */
 	private function cloned_role_has_users() {
@@ -750,6 +779,8 @@ final class SupportUser {
 	/**
 	 * Whether this namespace has a support user on any site. The endpoint is
 	 * one network-wide option.
+	 *
+	 * @since 1.11.0
 	 *
 	 * @return bool
 	 */
@@ -790,6 +821,8 @@ final class SupportUser {
 
 	/**
 	 * Deletes support user(s) with options to delete the TrustedLogin-created user role and endpoint as well
+	 *
+	 * @since 1.0.0
 	 *
 	 * @used-by SupportUser::maybe_login() Called when user access has expired, but the cron didn't run...
 	 * @used-by Client::revoke_access()
@@ -966,6 +999,8 @@ final class SupportUser {
 	/**
 	 * Schedules cron job to auto-revoke, adds user meta with unique ids
 	 *
+	 * @since 1.0.0
+	 *
 	 * @param int       $user_id ID of generated support user.
 	 * @param string    $site_identifier_hash The unique identifier for the WP_User {@see Encryption::get_random_hash()}.
 	 * @param int|false $expiration_timestamp Timestamp when user will be removed. False if no expiration.
@@ -999,6 +1034,8 @@ final class SupportUser {
 
 	/**
 	 * Updates the scheduled cron job to auto-revoke and updates the Support User's meta.
+	 *
+	 * @since 1.0.0
 	 *
 	 * @param int       $user_id ID of generated support user.
 	 * @param string    $site_identifier_hash The unique identifier for the WP_User created {@see Encryption::get_random_hash()}.
@@ -1036,6 +1073,8 @@ final class SupportUser {
 	/**
 	 * Returns the unique identifier for a user, stored in user meta.
 	 *
+	 * @since 1.0.0
+	 *
 	 * @param WP_User|int $user_id_or_object User ID or User object.
 	 *
 	 * @return string|WP_Error User unique identifier if success; WP_Error if $user is not int or WP_User.
@@ -1064,6 +1103,8 @@ final class SupportUser {
 
 	/**
 	 * Returns the site identifier hash for a user.
+	 *
+	 * @since 1.0.0
 	 *
 	 * @param WP_User|int $user_id_or_object User ID or User object.
 	 *
@@ -1096,6 +1137,7 @@ final class SupportUser {
 	 *
 	 * @uses SupportUser::get_user_identifier()
 	 *
+	 * @since 1.0.0
 	 * @since 1.1 Removed second parameter $current_url.
 	 *
 	 * @param WP_User|int|string $user User object, user ID, or "all". If "all", will revoke all users.

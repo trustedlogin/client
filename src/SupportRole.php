@@ -16,6 +16,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 /**
  * Class SupportRole
+ *
+ * @since 1.0.0
  */
 final class SupportRole {
 
@@ -29,6 +31,8 @@ final class SupportRole {
 	/**
 	 * Config instance.
 	 *
+	 * @since 1.0.0
+	 *
 	 * @var Config $config
 	 */
 	private $config;
@@ -36,12 +40,16 @@ final class SupportRole {
 	/**
 	 * Logging instance.
 	 *
+	 * @since 1.0.0
+	 *
 	 * @var Logging $logging
 	 */
 	private $logging;
 
 	/**
 	 * The namespaced name of the new Role to be created for Support Agents.
+	 *
+	 * @since 1.0.0
 	 *
 	 * @example '{vendor/namespace}-support'
 	 *
@@ -91,6 +99,8 @@ final class SupportRole {
 	/**
 	 * SupportRole constructor.
 	 *
+	 * @since 1.0.0
+	 *
 	 * @param Config  $config  Config instance.
 	 * @param Logging $logging Logging instance.
 	 */
@@ -102,6 +112,8 @@ final class SupportRole {
 
 	/**
 	 * Get the name (slug) of the role that should be cloned for the TL support role
+	 *
+	 * @since 1.0.0
 	 *
 	 * @return string
 	 */
@@ -118,6 +130,8 @@ final class SupportRole {
 	/**
 	 * Get the name (slug) of the role that should be created for the TL support role.
 	 *
+	 * @since 1.0.0
+	 *
 	 * @return string
 	 */
 	public function get_name() {
@@ -132,6 +146,8 @@ final class SupportRole {
 	/**
 	 * Sets the name of the role that should be created for the TL support role.
 	 *
+	 * @since 1.0.0
+	 *
 	 * @return string Sanitized with {@uses Utils::sanitize_with_dashes()}.
 	 */
 	private function set_name() {
@@ -145,6 +161,14 @@ final class SupportRole {
 
 		$default = $this->config->ns() . '-support';
 
+		/**
+		 * Filter: Sets the name of the support role TrustedLogin creates.
+		 *
+		 * @since 1.0.0
+		 *
+		 * @param string      $role_name    Default: `{ns}-support`.
+		 * @param SupportRole $support_role The SupportRole object.
+		 */
 		$role_name = apply_filters(
 			'trustedlogin/' . $this->config->ns() . '/support_role',
 			$default,
@@ -190,6 +214,8 @@ final class SupportRole {
 
 	/**
 	 * Returns the custom capability name that will be added to the role to indicate that it was created by TrustedLogin.
+	 *
+	 * @since 1.6.0
 	 *
 	 * @param string $ns The namespace of the vendor.
 	 *
@@ -266,6 +292,8 @@ final class SupportRole {
 
 		/**
 		 * Modify the display name of the created support role.
+		 *
+		 * @since 1.0.0
 		 *
 		 * @param string $role_display_name The display name of the role.
 		 * @param SupportRole $support_role The SupportRole object.
@@ -359,6 +387,8 @@ final class SupportRole {
 
 	/**
 	 * Deletes the Support Role if it exists and was created by TrustedLogin.
+	 *
+	 * @since 1.0.0
 	 *
 	 * @return bool|null Null: Role wasn't found; True: Removing role succeeded; False: Role wasn't deleted successfully.
 	 */

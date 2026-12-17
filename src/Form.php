@@ -28,18 +28,29 @@ final class Form {
 
 	/**
 	 * URL pointing to the "About TrustedLogin" page, shown below the Grant Access dialog
+	 *
+	 * @since 1.5.0
 	 */
 	const ABOUT_TL_URL = 'https://www.trustedlogin.com/about/easy-and-safe/';
 
+	/**
+	 * URL pointing to the "About Live Access" page, used when the `vendor/about_live_access_url` setting is empty.
+	 *
+	 * @since 1.5.0
+	 */
 	const ABOUT_LIVE_ACCESS_URL = 'https://www.trustedlogin.com/about/live-access/';
 
 	/**
 	 * URL the "Secured by TrustedLogin" badge on the Grant Access screen links to.
+	 *
+	 * @since 1.11.0
 	 */
 	const SECURED_BY_EXPLAINER_URL = 'https://www.trustedlogin.com/what-is-this/?utm_source=grant-screen&utm_medium=badge';
 
 	/**
 	 * Query parameter added when a request is sent on to the site's login page, so it is sent at most once.
+	 *
+	 * @since 1.12.0
 	 */
 	const LOGIN_REDIRECT_PARAM = 'tl_login_redirect';
 
@@ -48,6 +59,8 @@ final class Form {
 	 * the site's login page, or back to the grant screen after logging in.
 	 *
 	 * Add a parameter here when the grant screen starts reading a new one.
+	 *
+	 * @since 1.12.0
 	 *
 	 * @var string[]
 	 */
@@ -67,12 +80,16 @@ final class Form {
 	/**
 	 * Config object.
 	 *
+	 * @since 1.5.0
+	 *
 	 * @var Config $config
 	 */
 	private $config;
 
 	/**
 	 * SiteAccess object.
+	 *
+	 * @since 1.5.0
 	 *
 	 * @var SiteAccess $site_access
 	 */
@@ -81,12 +98,16 @@ final class Form {
 	/**
 	 * SupportUser object.
 	 *
+	 * @since 1.5.0
+	 *
 	 * @var SupportUser $support_user
 	 */
 	private $support_user;
 
 	/**
 	 * Logging object.
+	 *
+	 * @since 1.5.0
 	 *
 	 * @var null|Logging $logging
 	 */
@@ -95,12 +116,16 @@ final class Form {
 	/**
 	 * Support users of each Grant Access screen being rendered, keyed by namespace.
 	 *
+	 * @since 1.11.0
+	 *
 	 * @var array<string, \WP_User[]>
 	 */
 	private static $support_users = array();
 
 	/**
 	 * Form constructor.
+	 *
+	 * @since 1.5.0
 	 *
 	 * @param Config      $config Config object.
 	 * @param Logging     $logging Logging object.
@@ -159,6 +184,8 @@ final class Form {
 	/**
 	 * If the current request is a valid login screen override, print the TrustedLogin request screen.
 	 *
+	 * @since 1.5.0
+	 *
 	 * @return void
 	 */
 	public function maybe_print_request_screen() {
@@ -192,6 +219,8 @@ final class Form {
 	 * site's folder (a proxy can remove the folder before the request reaches WordPress), it is the default
 	 * wp-login.php of the site.
 	 *
+	 * @since 1.12.0
+	 *
 	 * @return string
 	 */
 	private function get_request_login_url() {
@@ -223,6 +252,8 @@ final class Form {
 	 *
 	 * Without pretty permalinks, plugins that move the login page find it by a parameter, such as "?hidden-login".
 	 *
+	 * @since 1.12.0
+	 *
 	 * @return array<string, string>
 	 */
 	private function get_login_route_args() {
@@ -246,6 +277,8 @@ final class Form {
 	 *
 	 * Only {@see Form::$grant_screen_query_params} are kept. Array values are skipped.
 	 *
+	 * @since 1.12.0
+	 *
 	 * @return array<string, string>
 	 */
 	private function get_grant_screen_args() {
@@ -264,6 +297,8 @@ final class Form {
 
 	/**
 	 * Returns whether the request's origin parameter is on the vendor's website.
+	 *
+	 * @since 1.12.0
 	 *
 	 * @see Utils::get_url_site() for how the two URLs are compared.
 	 *
@@ -287,6 +322,8 @@ final class Form {
 	 * (the vendor/website setting). The URL keeps the request's host, takes the scheme from wp_login_url() and
 	 * the path (and query, for sites without pretty permalinks) from wp_login_url(). It carries
 	 * {@see Form::LOGIN_REDIRECT_PARAM} so the redirect happens at most once.
+	 *
+	 * @since 1.12.0
 	 *
 	 * @param bool $login_page_blocked Whether a plugin is about to block this request to wp-login.php. The request
 	 *                                 is then redirected even though $pagenow is wp-login.php.
@@ -404,6 +441,8 @@ final class Form {
 	/**
 	 * Redirects a logged-in admin from a blocked login URL to the site's login page, once.
 	 *
+	 * @since 1.12.0
+	 *
 	 * @see Form::get_login_screen_redirect_url()
 	 *
 	 * @return void
@@ -417,6 +456,8 @@ final class Form {
 	 *
 	 * Hooked to an action the blocking plugin fires before it serves its 404.
 	 *
+	 * @since 1.12.0
+	 *
 	 * @see Form::get_login_screen_redirect_url()
 	 *
 	 * @return void
@@ -427,6 +468,8 @@ final class Form {
 
 	/**
 	 * Sends an uncached 302 redirect and ends the request. Does nothing when the URL is empty.
+	 *
+	 * @since 1.12.0
 	 *
 	 * @param string $url Redirect URL.
 	 *
@@ -444,6 +487,8 @@ final class Form {
 
 	/**
 	 * Print the TrustedLogin override of the WP Login screen.
+	 *
+	 * @since 1.5.0
 	 *
 	 * @return void
 	 */
@@ -557,6 +602,8 @@ final class Form {
 
 	/**
 	 * Returns the HTML for the auth header, which shows whether support user has access, and the Revoke Access button.
+	 *
+	 * @since 1.5.0
 	 *
 	 * @return string
 	 */
@@ -865,6 +912,8 @@ final class Form {
 		/**
 		 * Filter trustedlogin/{ns}/template/auth
 		 *
+		 * @since 1.0.0
+		 *
 		 * @param string $output_template The Auth form HTML
 		 */
 		$auth_screen_template = apply_filters( 'trustedlogin/' . $this->config->ns() . '/template/auth', $auth_screen_template );
@@ -874,6 +923,8 @@ final class Form {
 
 	/**
 	 * Returns the support users, read once per Grant Access screen render.
+	 *
+	 * @since 1.11.0
 	 *
 	 * @return \WP_User[]
 	 */
@@ -889,7 +940,7 @@ final class Form {
 	/**
 	 * Returns the HTML for the header of the Auth screen, which includes the vendor logo.
 	 *
-	 * @since 1.6.0
+	 * @since 1.5.0
 	 *
 	 * @return string
 	 */
@@ -958,6 +1009,8 @@ final class Form {
 
 	/**
 	 * Shows the current site URL and, if passed as $_GET['ref'], a support reference ID
+	 *
+	 * @since 1.5.0
 	 *
 	 * @return string Empty string if there is no reference or if the `trustedlogin/{ns}/template/auth/display_reference` filter returns false.
 	 */
@@ -1058,6 +1111,8 @@ final class Form {
 	/**
 	 * Whether a webhook may fire for this grant. True before the first grant
 	 * has synced, when the dashboard URL is not known yet.
+	 *
+	 * @since 1.11.0
 	 *
 	 * @return bool
 	 */
@@ -1223,6 +1278,8 @@ final class Form {
 	/**
 	 * Get role capabilities HTML the Auth form
 	 *
+	 * @since 1.5.0
+	 *
 	 * @return string Empty string if there are no caps defined. Otherwise, HTML of caps in lists.
 	 */
 	private function get_caps_html() {
@@ -1243,6 +1300,8 @@ final class Form {
 
 	/**
 	 * Generate additional/removed capabilities sections.
+	 *
+	 * @since 1.5.0
 	 *
 	 * @param array  $caps_array Associative array of cap => reason why cap is set.
 	 * @param string $heading Text to show for the heading of the caps section.
@@ -1277,6 +1336,8 @@ final class Form {
 
 	/**
 	 * Generates HTML for notices about current server environment perhaps not being accessible.
+	 *
+	 * @since 1.5.0
 	 *
 	 * @return string
 	 */
@@ -1314,6 +1375,8 @@ final class Form {
 	/**
 	 * Returns the logo HTML shown at the top of the Auth form.
 	 *
+	 * @since 1.5.0
+	 *
 	 * @return string
 	 */
 	private function get_logo_html() {
@@ -1338,6 +1401,8 @@ final class Form {
 
 	/**
 	 * Returns the HTML for the footer in the Auth form
+	 *
+	 * @since 1.5.0
 	 *
 	 * @return string
 	 */
@@ -1394,6 +1459,8 @@ final class Form {
 	/**
 	 * Reduces a host to its last two labels (`….pipedream.net`). IP addresses
 	 * and two-label hosts are returned unchanged.
+	 *
+	 * @since 1.11.0
 	 *
 	 * @param string $host Host name.
 	 *
@@ -1535,6 +1602,8 @@ final class Form {
 
 	/**
 	 * Replace placeholders in a template with content.
+	 *
+	 * @since 1.5.0
 	 *
 	 * @param string $template The template to use for the output.
 	 * @param array  $content  The content to replace in the template.
@@ -1805,6 +1874,8 @@ final class Form {
 
 	/**
 	 * Generates HTML for a TrustedLogin Grant Access button
+	 *
+	 * @since 1.5.0
 	 *
 	 * @param array $atts {
 	 * Settings for the button.
@@ -2216,6 +2287,8 @@ EOD;
 	 * {@see Endpoint::maybe_login_support()} so the agent gets clear
 	 * feedback instead of landing on wp-admin with no context.
 	 *
+	 * @since 1.10.0
+	 *
 	 * @return void
 	 */
 	public function admin_notice_login_outcome() {
@@ -2297,6 +2370,8 @@ EOD;
 	/**
 	 * Notice: Shown when a support user is manually revoked by admin;
 	 *
+	 * @since 1.5.0
+	 *
 	 * @return void
 	 */
 	public function admin_notice_revoked() {
@@ -2327,6 +2402,8 @@ EOD;
 
 	/**
 	 * Is this a login screen and should TrustedLogin override the login screen for the current namespace?
+	 *
+	 * @since 1.5.0
 	 *
 	 * @return bool
 	 */

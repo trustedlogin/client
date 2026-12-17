@@ -14,12 +14,16 @@ use WP_Error;
 /**
  * Class SecurityChecks
  *
+ * @since 1.0.0
+ *
  * @package GravityView\TrustedLogin\Client
  */
 final class SecurityChecks {
 
 	/**
 	 * Logging object.
+	 *
+	 * @since 1.0.0
 	 *
 	 * @var Logging $logging
 	 */
@@ -28,12 +32,16 @@ final class SecurityChecks {
 	/**
 	 * Config object.
 	 *
+	 * @since 1.0.0
+	 *
 	 * @var Config $config
 	 */
 	private $config;
 
 	/**
 	 * The transient slug used for storing used accesskeys.
+	 *
+	 * @since 1.0.0
 	 *
 	 * @var string
 	 */
@@ -42,12 +50,16 @@ final class SecurityChecks {
 	/**
 	 * The transient slug used for noting if we're temporarily blocking access.
 	 *
+	 * @since 1.0.0
+	 *
 	 * @var string
 	 */
 	private $in_lockdown_transient;
 
 	/**
 	 * The number of incorrect access keys that should trigger an anomaly alert.
+	 *
+	 * @since 1.0.0
 	 *
 	 * @var int
 	 */
@@ -56,12 +68,16 @@ final class SecurityChecks {
 	/**
 	 * The number of seconds we should keep incorrect access keys stored for.
 	 *
+	 * @since 1.0.0
+	 *
 	 * @var int
 	 */
 	const ACCESSKEY_LIMIT_EXPIRY = 600; // 10 * MINUTE_IN_SECONDS
 
 	/**
 	 * The number of seconds should block trustedlogin auto-logins for.
+	 *
+	 * @since 1.0.0
 	 *
 	 * @var int
 	 */
@@ -70,6 +86,8 @@ final class SecurityChecks {
 	/**
 	 * TrustedLogin endpoint to notify brute-force activity.
 	 *
+	 * @since 1.0.0
+	 *
 	 * @var string
 	 */
 	const BRUTE_FORCE_ENDPOINT = 'report-brute-force';
@@ -77,12 +95,16 @@ final class SecurityChecks {
 	/**
 	 * TrustedLogin endpoint to verify valid support activity.
 	 *
+	 * @since 1.0.0
+	 *
 	 * @var string
 	 */
 	const VERIFY_SUPPORT_AGENT_ENDPOINT = 'verify-identifier';
 
 	/**
 	 * SecurityChecks constructor.
+	 *
+	 * @since 1.0.0
 	 *
 	 * @param Config  $config  The Config object.
 	 * @param Logging $logging The Logging object.
@@ -100,6 +122,8 @@ final class SecurityChecks {
 	 * Verifies that a provided user identifier is still valid.
 	 *
 	 * Multiple security checks are performed, including brute-force and known-attacker-list checks
+	 *
+	 * @since 1.0.0
 	 *
 	 * @param string $passed_user_identifier The identifier provided via {@see SupportUser::maybe_login()}.
 	 *
@@ -155,6 +179,8 @@ final class SecurityChecks {
 	/**
 	 * Detects if this identifier indicates that the site's access keys may be under a brute force attack.
 	 *
+	 * @since 1.0.0
+	 *
 	 * @param  string $identifier The identifier provided via {@see Endpoint::maybe_login_support()}.
 	 *
 	 * @return true|WP_Error WP_Error if an anomaly was detected and site may be under attack. Else true.
@@ -189,6 +215,8 @@ final class SecurityChecks {
 	 * different IP starts fresh — preventing cross-IP DoS (anyone who
 	 * knows the endpoint can otherwise lock legitimate support out of the
 	 * site by cycling 3 random identifiers).
+	 *
+	 * @since 1.0.0
 	 *
 	 * @param string $user_identifier The identifier provided via {@see Endpoint::maybe_login_support()}.
 	 *
@@ -255,6 +283,8 @@ final class SecurityChecks {
 	 * This function sends server variables to the TrustedLogin server to help prevent a number of attack vectors.
 	 * It is *only* ever triggered as part of the auto-login sequence.
 	 * The session data synced will only ever be from authorized support teams, or potential attackers.
+	 *
+	 * @since 1.0.0
 	 *
 	 * @param string $secret_id The secret ID for the site.
 	 *
@@ -332,6 +362,8 @@ final class SecurityChecks {
 
 	/**
 	 * Locks down the site to new access by TrustedLogin identifiers, reports lockdown to TrustedLogin
+	 *
+	 * @since 1.0.0
 	 */
 	private function do_lockdown() {
 
@@ -351,12 +383,16 @@ final class SecurityChecks {
 
 		/**
 		 * Runs after the site is locked down to access from the Vendor.
+		 *
+		 * @since 1.0.0
 		 */
 		do_action( 'trustedlogin/' . $this->config->ns() . '/lockdown/after' );
 	}
 
 	/**
 	 * Is this site in local development mode?
+	 *
+	 * @since 1.0.0
 	 *
 	 * @uses \wp_get_environment_type() If available, used to fetch site's development environment
 	 *
@@ -398,6 +434,8 @@ final class SecurityChecks {
 		 * `WP_ENVIRONMENT_TYPE=local` and the brute-force tests need the real check
 		 * to fire. Production code should not need to flip this.
 		 *
+		 * @since 1.10.1
+		 *
 		 * @param bool   $is_local True if the SDK considers this a local/dev env.
 		 * @param Config $config   The active Config instance.
 		 */
@@ -410,6 +448,8 @@ final class SecurityChecks {
 
 	/**
 	 * Checks if TrustedLogin is currently in lockdown
+	 *
+	 * @since 1.0.0
 	 *
 	 * @return int|false Int: in lockdown. The value returned is the timestamp when lockdown ends. False: not in lockdown, or overridden by a constant.
 	 */

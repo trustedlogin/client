@@ -30,6 +30,8 @@ use WP_Error;
 
 /**
  * The TrustedLogin all-in-one drop-in class.
+ *
+ * @since 1.0.0
  */
 final class Client {
 
@@ -44,12 +46,16 @@ final class Client {
 	/**
 	 * Instance of Config
 	 *
+	 * @since 1.0.0
+	 *
 	 * @var Config
 	 */
 	private $config;
 
 	/**
 	 * Whether the configuration is valid.
+	 *
+	 * @since 1.0.0
 	 *
 	 * @var bool True if the configuration is valid; false if not.
 	 */
@@ -58,12 +64,16 @@ final class Client {
 	/**
 	 * Instance of Logging
 	 *
+	 * @since 1.0.0
+	 *
 	 * @var null|Logging $logging
 	 */
 	private $logging;
 
 	/**
 	 * Instance of SupportUser
+	 *
+	 * @since 1.0.0
 	 *
 	 * @var SupportUser $support_user
 	 */
@@ -72,12 +82,16 @@ final class Client {
 	/**
 	 * Instance of Remote
 	 *
+	 * @since 1.0.0
+	 *
 	 * @var Remote $remote
 	 */
 	private $remote;
 
 	/**
 	 * Instance of Cron
+	 *
+	 * @since 1.0.0
 	 *
 	 * @var Cron $cron
 	 */
@@ -86,12 +100,16 @@ final class Client {
 	/**
 	 * Instance of Endpoint
 	 *
+	 * @since 1.0.0
+	 *
 	 * @var Endpoint $endpoint
 	 */
 	private $endpoint;
 
 	/**
 	 * Instance of Admin
+	 *
+	 * @since 1.0.0
 	 *
 	 * @var Admin $admin
 	 */
@@ -100,12 +118,16 @@ final class Client {
 	/**
 	 * Instance of Compatibility
 	 *
+	 * @since 1.12.0
+	 *
 	 * @var Compatibility $compatibility
 	 */
 	private $compatibility;
 
 	/**
 	 * Instance of Ajax
+	 *
+	 * @since 1.0.0
 	 *
 	 * @var Ajax
 	 */
@@ -114,6 +136,8 @@ final class Client {
 	/**
 	 * Instance of SiteAccess
 	 *
+	 * @since 1.0.0
+	 *
 	 * @var SiteAccess $site_access
 	 */
 	private $site_access;
@@ -121,6 +145,8 @@ final class Client {
 
 	/**
 	 * TrustedLogin constructor.
+	 *
+	 * @since 1.0.0
 	 *
 	 * @see https://docs.trustedlogin.com/ for more information.
 	 *
@@ -181,6 +207,8 @@ final class Client {
 	/**
 	 * Should the Client fully initialize?
 	 *
+	 * @since 1.0.0
+	 *
 	 * @param Config $config The configuration object.
 	 *
 	 * @return true|WP_Error
@@ -215,6 +243,8 @@ final class Client {
 
 	/**
 	 * Initialize all the things!
+	 *
+	 * @since 1.0.0
 	 */
 	public function init() {
 		$this->admin->init();
@@ -260,6 +290,8 @@ final class Client {
 	/**
 	 * Returns the current access key (hashed license key or generated access key
 	 *
+	 * @since 1.0.0
+	 *
 	 * @see SiteAccess::get_access_key()
 	 *
 	 * @return string|null|WP_Error
@@ -276,6 +308,7 @@ final class Client {
 	/**
 	 * Creates a TrustedLogin support user.
 	 *
+	 * @since 1.0.0
 	 * @since 1.5.0 Added $ticket_data parameter.
 	 *
 	 * @param bool       $include_debug_data Whether to include debug data in the response.
@@ -459,6 +492,8 @@ final class Client {
 		/**
 		 * Action performed when access is created.
 		 *
+		 * @since 1.0.0
+		 *
 		 * @param array $action_data{url:string,ns:string,action:string,ref:string,access_key:string} Array of data about the action.
 		 *
 		 * @usedby Remote::maybe_send_webhook()
@@ -578,6 +613,8 @@ final class Client {
 		/**
 		 * Action performed when access is extended.
 		 *
+		 * @since 1.0.0
+		 *
 		 * @used-by Remote::maybe_send_webhook()
 		 */
 		do_action(
@@ -596,6 +633,8 @@ final class Client {
 
 	/**
 	 * Revoke access to a site
+	 *
+	 * @since 1.0.0
 	 *
 	 * @param string $identifier Unique ID or "all".
 	 *
@@ -695,6 +734,8 @@ final class Client {
 		/**
 		 * Local cleanup succeeded. SaaS sync is either done already or
 		 * queued in the retry cron.
+		 *
+		 * @since 1.0.0
 		 */
 		do_action(
 			'trustedlogin/' . $this->config->ns() . '/access/revoked',
@@ -752,6 +793,8 @@ final class Client {
 	 * Rolls back a support user whose grant failed partway. On multisite
 	 * the user is removed from the current site, and deleted from the
 	 * network only when they belong to no other site.
+	 *
+	 * @since 1.10.0
 	 *
 	 * @param int $support_user_id The user id to remove.
 	 *

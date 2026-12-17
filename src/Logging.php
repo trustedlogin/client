@@ -14,16 +14,22 @@ use WP_Filesystem;
 
 /**
  * Handles all logging for the client.
+ *
+ * @since 1.0.0
  */
 class Logging {
 
 	/**
 	 * Path to logging directory (inside the WP Uploads base dir)
+	 *
+	 * @since 1.0.0
 	 */
 	const DIRECTORY_PATH = 'trustedlogin-logs/';
 
 	/**
 	 * Namespace for the vendor.
+	 *
+	 * @since 1.0.0
 	 *
 	 * @var string
 	 */
@@ -32,12 +38,16 @@ class Logging {
 	/**
 	 * Config object.
 	 *
+	 * @since 1.6.1
+	 *
 	 * @var Config
 	 */
 	private $config = null;
 
 	/**
 	 * Whether logging is enabled. Can be overridden by a filter.
+	 *
+	 * @since 1.0.0
 	 *
 	 * @var bool $logging_enabled
 	 */
@@ -46,12 +56,16 @@ class Logging {
 	/**
 	 * KLogger instance.
 	 *
+	 * @since 1.0.0
+	 *
 	 * @var Logger|null|false Null: not instantiated; False: failed to instantiate.
 	 */
 	private $klogger = null;
 
 	/**
 	 * Logger constructor.
+	 *
+	 * @since 1.0.0
 	 *
 	 * @param Config $config Config object.
 	 */
@@ -66,6 +80,8 @@ class Logging {
 
 	/**
 	 * Attempts to initialize KLogger logging
+	 *
+	 * @since 1.0.0
 	 *
 	 * @param Config $config Config object.
 	 *
@@ -131,6 +147,8 @@ class Logging {
 	 * Returns (and lazily creates) the per-namespace random salt used to
 	 * obscure the log filename hash. Stored in wp_options so it persists
 	 * across requests but rotates if the integrator wipes options.
+	 *
+	 * @since 1.10.0
 	 *
 	 * @return string 64-char hex salt, or empty string if the option can't be written.
 	 */
@@ -210,6 +228,8 @@ class Logging {
 	/**
 	 * Checks whether a path exists and is writable
 	 *
+	 * @since 1.0.0
+	 *
 	 * @param string $dirpath Path to directory.
 	 *
 	 * @return bool|string If exists and writable, returns original string. Otherwise, returns false.
@@ -242,6 +262,8 @@ class Logging {
 	 *
 	 * Note: Created directories are protected by an index.html file to prevent browsing.
 	 *
+	 * @since 1.0.0
+	 *
 	 * @return false|string Directory path, if exists; False if failure.
 	 */
 	private function maybe_make_logging_directory() {
@@ -272,6 +294,8 @@ class Logging {
 	 * Prevent browsing a directory by adding an index.html file to it
 	 *
 	 * Code inspired by @see wp_privacy_generate_personal_data_export_file()
+	 *
+	 * @since 1.0.0
 	 *
 	 * @param string $dirpath Path to directory to protect (in this case, logging).
 	 *
@@ -314,6 +338,8 @@ class Logging {
 	/**
 	 * Returns whether logging is enabled
 	 *
+	 * @since 1.0.0
+	 *
 	 * @return bool
 	 */
 	public function is_enabled() {
@@ -334,6 +360,8 @@ class Logging {
 
 	/**
 	 * Log a message using KLogger or error_log().
+	 *
+	 * @since 1.0.0
 	 *
 	 * @see https://github.com/php-fig/log/blob/master/Psr/Log/LogLevel.php for log levels
 	 *
@@ -381,7 +409,27 @@ class Logging {
 			$data = array( $data );
 		}
 
+		/**
+		 * Runs when a message is logged.
+		 *
+		 * @since 1.0.0
+		 *
+		 * @param string $message The message.
+		 * @param string $method  The method that logged it.
+		 * @param string $level   The PSR-3 log level.
+		 * @param array  $data    Context data.
+		 */
 		do_action( 'trustedlogin/' . $this->ns . '/logging/log', $message, $method, $level, $data );
+
+		/**
+		 * Runs when a message is logged at a specific PSR-3 level, for example `logging/log_error`.
+		 *
+		 * @since 1.0.0
+		 *
+		 * @param string $message The message.
+		 * @param string $method  The method that logged it.
+		 * @param array  $data    Context data.
+		 */
 		do_action( 'trustedlogin/' . $this->ns . '/logging/log_' . $level, $message, $method, $data );
 
 		// If logging is in place, don't use the error_log.

@@ -40,14 +40,61 @@ use RuntimeException;
  */
 class Logger {
 
+	/**
+	 * The `emergency` log level.
+	 *
+	 * @since 1.4.0
+	 */
 	const EMERGENCY = 'emergency';
-	const ALERT     = 'alert';
-	const CRITICAL  = 'critical';
-	const ERROR     = 'error';
-	const WARNING   = 'warning';
-	const NOTICE    = 'notice';
-	const INFO      = 'info';
-	const DEBUG     = 'debug';
+
+	/**
+	 * The `alert` log level.
+	 *
+	 * @since 1.4.0
+	 */
+	const ALERT = 'alert';
+
+	/**
+	 * The `critical` log level.
+	 *
+	 * @since 1.4.0
+	 */
+	const CRITICAL = 'critical';
+
+	/**
+	 * The `error` log level.
+	 *
+	 * @since 1.4.0
+	 */
+	const ERROR = 'error';
+
+	/**
+	 * The `warning` log level.
+	 *
+	 * @since 1.4.0
+	 */
+	const WARNING = 'warning';
+
+	/**
+	 * The `notice` log level.
+	 *
+	 * @since 1.4.0
+	 */
+	const NOTICE = 'notice';
+
+	/**
+	 * The `info` log level.
+	 *
+	 * @since 1.4.0
+	 */
+	const INFO = 'info';
+
+	/**
+	 * The `debug` log level.
+	 *
+	 * @since 1.4.0
+	 */
+	const DEBUG = 'debug';
 
 	/**
 	 * KLogger options
@@ -55,6 +102,8 @@ class Logger {
 	 *  settable view the third parameter in the constructor
 	 *
 	 *  Core options include the log file path and the log threshold
+	 *
+	 * @since 1.4.0
 	 *
 	 * @var array
 	 */
@@ -71,6 +120,8 @@ class Logger {
 	/**
 	 * Path to the log file
 	 *
+	 * @since 1.4.0
+	 *
 	 * @var string
 	 * @phpcs suppress WordPress.NamingConventions.ValidVariableName.PropertyNotSnakeCase
 	 */
@@ -78,6 +129,8 @@ class Logger {
 
 	/**
 	 * Current minimum logging threshold
+	 *
+	 * @since 1.4.0
 	 *
 	 * @var string
 	 * @phpcs suppress WordPress.NamingConventions.ValidVariableName.PropertyNotSnakeCase
@@ -87,6 +140,8 @@ class Logger {
 	/**
 	 * The number of lines logged in this instance's lifetime
 	 *
+	 * @since 1.4.0
+	 *
 	 * @var int
 	 * @phpcs suppress WordPress.NamingConventions.ValidVariableName.PropertyNotSnakeCase
 	 */
@@ -94,6 +149,8 @@ class Logger {
 
 	/**
 	 * Log Levels
+	 *
+	 * @since 1.4.0
 	 *
 	 * @var array
 	 * @phpcs suppress WordPress.NamingConventions.ValidVariableName.PropertyNotSnakeCase
@@ -112,6 +169,8 @@ class Logger {
 	/**
 	 * This holds the file handle for this instance's log file
 	 *
+	 * @since 1.4.0
+	 *
 	 * @var resource|false
 	 * @phpcs suppress WordPress.NamingConventions.ValidVariableName.PropertyNotSnakeCase
 	 */
@@ -121,6 +180,8 @@ class Logger {
 	 * This holds the last line logged to the logger
 	 *  Used for unit tests
 	 *
+	 * @since 1.4.0
+	 *
 	 * @var string
 	 * @phpcs suppress WordPress.NamingConventions.ValidVariableName.PropertyNotSnakeCase
 	 */
@@ -129,6 +190,8 @@ class Logger {
 	/**
 	 * Octal notation for default permissions of the log file.
 	 *
+	 * @since 1.4.0
+	 *
 	 * @var integer
 	 * @phpcs suppress WordPress.NamingConventions.ValidVariableName.PropertyNotSnakeCase
 	 */
@@ -136,6 +199,8 @@ class Logger {
 
 	/**
 	 * Class constructor
+	 *
+	 * @since 1.4.0
 	 *
 	 * @param string $logDirectory      File path to the logging directory.
 	 * @param string $logLevelThreshold The LogLevel Threshold.
@@ -178,6 +243,8 @@ class Logger {
 	/**
 	 * Directly sets the log file path.
 	 *
+	 * @since 1.4.0
+	 *
 	 * @param string $stdOutPath The path to the standard out.
 	 */
 	public function setLogToStdOut( $stdOutPath ) {
@@ -186,6 +253,8 @@ class Logger {
 
 	/**
 	 * Sets the log file path.
+	 *
+	 * @since 1.4.0
 	 *
 	 * @param string $logDirectory The log file path.
 	 */
@@ -204,6 +273,8 @@ class Logger {
 	/**
 	 * Sets the file handle for the resource.
 	 *
+	 * @since 1.4.0
+	 *
 	 * @param string $writeMode The mode to use when opening the file handle using fopen().
 	 *
 	 * @internal param resource $fileHandle
@@ -216,6 +287,8 @@ class Logger {
 
 	/**
 	 * Class destructor
+	 *
+	 * @since 1.4.0
 	 */
 	public function __destruct() {
 		if ( $this->fileHandle ) {
@@ -227,6 +300,8 @@ class Logger {
 	/**
 	 * Sets the date format used by all instances of KLogger
 	 *
+	 * @since 1.4.0
+	 *
 	 * @param string $dateFormat Valid format string for date().
 	 */
 	public function setDateFormat( $dateFormat ) {
@@ -236,6 +311,8 @@ class Logger {
 	/**
 	 * Sets the Log Level Threshold
 	 *
+	 * @since 1.4.0
+	 *
 	 * @param string $logLevelThreshold The log level threshold.
 	 */
 	public function setLogLevelThreshold( $logLevelThreshold ) {
@@ -244,6 +321,8 @@ class Logger {
 
 	/**
 	 * Logs with an arbitrary level.
+	 *
+	 * @since 1.4.0
 	 *
 	 * @param mixed  $level  PSR-3 log level.
 	 * @param string $message The message to log.
@@ -260,6 +339,8 @@ class Logger {
 
 	/**
 	 * Writes a line to the log without prepending a status or timestamp
+	 *
+	 * @since 1.4.0
 	 *
 	 * @param string $message Line to write to the log.
 	 * @throws RuntimeException If the file cannot be written to.
@@ -285,6 +366,8 @@ class Logger {
 	/**
 	 * Get the file path that the log is currently writing to
 	 *
+	 * @since 1.4.0
+	 *
 	 * @return string
 	 */
 	public function getLogFilePath() {
@@ -294,6 +377,8 @@ class Logger {
 	/**
 	 * Get the last line logged to the log file.
 	 *
+	 * @since 1.4.0
+	 *
 	 * @return string
 	 */
 	public function getLastLogLine() {
@@ -302,6 +387,8 @@ class Logger {
 
 	/**
 	 * Formats the message for logging.
+	 *
+	 * @since 1.4.0
 	 *
 	 * @param  string $level   The Log Level of the message.
 	 * @param  string $message The message to log.
@@ -339,6 +426,8 @@ class Logger {
 	 * PHP DateTime is dump, and you have to resort to trickery to get microseconds
 	 * to work correctly, so here it is.
 	 *
+	 * @since 1.4.0
+	 *
 	 * @return string
 	 */
 	private function getTimestamp() {
@@ -352,6 +441,8 @@ class Logger {
 
 	/**
 	 * Takes the given context and coverts it to a string.
+	 *
+	 * @since 1.4.0
 	 *
 	 * @param  array $context The Context.
 	 * @return string
@@ -381,6 +472,8 @@ class Logger {
 	/**
 	 * Indents the given string with the given indent.
 	 *
+	 * @since 1.4.0
+	 *
 	 * @param  string $content The string to indent.
 	 * @param  string $indent What to use as the indent.
 	 * @return string
@@ -391,6 +484,8 @@ class Logger {
 
 	/**
 	 * System is unusable.
+	 *
+	 * @since 1.4.0
 	 *
 	 * @param string  $message The message to log.
 	 * @param mixed[] $context Additional information about the event.
@@ -407,6 +502,8 @@ class Logger {
 	 * Example: Entire website down, database unavailable, etc. This should
 	 * trigger the SMS alerts and wake you up.
 	 *
+	 * @since 1.4.0
+	 *
 	 * @param string  $message The message to log.
 	 * @param mixed[] $context Additional information about the event.
 	 *
@@ -421,6 +518,8 @@ class Logger {
 	 *
 	 * Example: Application component unavailable, unexpected exception.
 	 *
+	 * @since 1.4.0
+	 *
 	 * @param string  $message The message to log.
 	 * @param mixed[] $context Additional information about the event.
 	 *
@@ -433,6 +532,8 @@ class Logger {
 	/**
 	 * Runtime errors that do not require immediate action but should typically
 	 * be logged and monitored.
+	 *
+	 * @since 1.4.0
 	 *
 	 * @param string  $message The message to log.
 	 * @param mixed[] $context Additional information about the event.
@@ -449,6 +550,8 @@ class Logger {
 	 * Example: Use of deprecated APIs, poor use of an API, undesirable things
 	 * that are not necessarily wrong.
 	 *
+	 * @since 1.4.0
+	 *
 	 * @param string  $message The message to log.
 	 * @param mixed[] $context Additional information about the event.
 	 *
@@ -460,6 +563,8 @@ class Logger {
 
 	/**
 	 * Normal but significant events.
+	 *
+	 * @since 1.4.0
 	 *
 	 * @param string  $message The message to log.
 	 * @param mixed[] $context Additional information about the event.
@@ -475,6 +580,8 @@ class Logger {
 	 *
 	 * Example: User logs in, SQL logs.
 	 *
+	 * @since 1.4.0
+	 *
 	 * @param string  $message The message to log.
 	 * @param mixed[] $context Additional information about the event.
 	 *
@@ -486,6 +593,8 @@ class Logger {
 
 	/**
 	 * Detailed debug information.
+	 *
+	 * @since 1.4.0
 	 *
 	 * @param string  $message The message to log.
 	 * @param mixed[] $context Additional information about the event.

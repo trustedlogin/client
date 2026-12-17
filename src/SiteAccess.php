@@ -13,11 +13,15 @@ use WP_Error;
 
 /**
  * Class SiteAccess
+ *
+ * @since 1.0.0
  */
 class SiteAccess {
 
 	/**
 	 * Config instance.
+	 *
+	 * @since 1.0.0
 	 *
 	 * @var Config $config
 	 */
@@ -26,12 +30,16 @@ class SiteAccess {
 	/**
 	 * Logging instance.
 	 *
+	 * @since 1.0.0
+	 *
 	 * @var Logging $logging
 	 */
 	private $logging;
 
 	/**
 	 * Valid action types to use when syncing to TrustedLogin.
+	 *
+	 * @since 1.0.0
 	 *
 	 * @var string[]
 	 */
@@ -43,6 +51,8 @@ class SiteAccess {
 	/**
 	 * SiteAccess constructor.
 	 *
+	 * @since 1.0.0
+	 *
 	 * @param Config  $config Config instance.
 	 * @param Logging $logging Logging instance.
 	 */
@@ -53,6 +63,8 @@ class SiteAccess {
 
 	/**
 	 * Handles the syncing of newly generated support access to the TrustedLogin servers.
+	 *
+	 * @since 1.0.0
 	 *
 	 * @param string $secret_id The unique identifier for this TrustedLogin authorization. {@see Endpoint::generate_secret_id}.
 	 * @param string $site_identifier_hash The unique identifier for the WP_User created {@see Encryption::get_random_hash()}.
@@ -133,6 +145,13 @@ class SiteAccess {
 		// add_option() leaves a cached URL untouched.
 		add_option( sprintf( Config::WEBHOOK_URL_OPTION_KEY_TEMPLATE, $this->config->ns() ), '', '', false );
 
+		/**
+		 * Runs after access is saved to TrustedLogin.
+		 *
+		 * @since 1.0.0
+		 *
+		 * @param array{url:string,action:string} $data The site's URL and the action that was synced.
+		 */
 		do_action(
 			'trustedlogin/' . $this->config->ns() . '/secret/synced',
 			array(
@@ -234,6 +253,7 @@ class SiteAccess {
 	/**
 	 * Revoke a site in TrustedLogin
 	 *
+	 * @since 1.0.0
 	 * @since 1.11.0 Added the `$timeout` parameter.
 	 *
 	 * @param string   $secret_id ID of site secret identifier to be removed from TrustedLogin.

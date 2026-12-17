@@ -18,11 +18,15 @@ use WP_Error;
 
 /**
  * Class Envelope
+ *
+ * @since 1.0.0
  */
 final class Envelope {
 
 	/**
 	 * Config instance.
+	 *
+	 * @since 1.0.0
 	 *
 	 * @var Config $config
 	 */
@@ -31,6 +35,8 @@ final class Envelope {
 	/**
 	 * Encryption instance.
 	 *
+	 * @since 1.0.0
+	 *
 	 * @var Encryption
 	 */
 	private $encryption;
@@ -38,12 +44,16 @@ final class Envelope {
 	/**
 	 * API key set in software.
 	 *
+	 * @since 1.0.0
+	 *
 	 * @var string
 	 */
 	private $api_key;
 
 	/**
 	 * Envelope constructor.
+	 *
+	 * @since 1.0.0
 	 *
 	 * @param Config     $config Config instance.
 	 * @param Encryption $encryption Encryption instance.
@@ -56,6 +66,8 @@ final class Envelope {
 
 	/**
 	 * Retrieves the envelope to be sent to the TrustedLogin server.
+	 *
+	 * @since 1.0.0
 	 *
 	 * @param string $secret_id The unique identifier for this TrustedLogin authorization. {@see Endpoint::generate_secret_id}.
 	 * @param string $site_identifier_hash The unique identifier for the WP_User.
