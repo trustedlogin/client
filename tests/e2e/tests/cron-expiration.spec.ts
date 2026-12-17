@@ -3,7 +3,7 @@
  *
  * The SDK's "temporary access" promise hinges on a wp_schedule_single_event
  * registered at grant time firing at expiration time and calling
- * Cron::revoke → Client::revoke_access → SupportUser::delete. Every link
+ * Cron::revoke → Revoker::revoke → SupportUser::delete. Every link
  * in that chain is unit-tested in PHPUnit; this spec validates the chain
  * end-to-end against real wp-cron.
  *
