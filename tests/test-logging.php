@@ -110,4 +110,35 @@ class TrustedLoginLoggingTest extends WP_UnitTestCase {
 		$logging_enabled                      = new Logging( $weird_config );
 		$this->assertFalse( $logging_enabled->is_enabled(), 'empty array should have been seen as empty' );
 	}
+
+	/**
+	 * Setting up the log file logs its own errors. Those must not start the setup again.
+	 *
+	 * @covers \TrustedLogin\Logging::log()
+	 */
+	public function test_log_returns_when_the_log_folder_cannot_be_written() {
+		$settings            = $this->config_array;
+		$settings['logging'] = array(
+			'enabled'   => true,
+			'directory' => __FILE__ . '/logs/',
+		);
+
+		$calls        = 0;
+		$stop_runaway = function ( $is_enabled ) use ( &$calls ) {
+			if ( 20 < ++$calls ) {
+				throw new \Exception( 'log() calls itself without end.' );
+			}
+
+			return $is_enabled;
+		};
+		add_filter( 'trustedlogin/gravityview/logging/enabled', $stop_runaway );
+
+		$logging = new Logging( new Config( $settings ) );
+		$logging->log( 'First message.', __METHOD__, 'error' );
+		$logging->log( 'Second message.', __METHOD__, 'error' );
+
+		remove_filter( 'trustedlogin/gravityview/logging/enabled', $stop_runaway );
+
+		$this->assertNull( $logging->get_log_file_path() );
+	}
 }

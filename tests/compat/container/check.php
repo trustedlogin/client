@@ -1,0 +1,192 @@
+<?php
+/**
+ * Runs one check inside an installed WordPress and prints "ok", the value asked for, or what went wrong.
+ *
+ * Usage: php check.php <WordPress folder> <check>
+ *
+ * @package TrustedLogin\Client
+ */
+
+$check = $argv[2];
+
+if ( 'install' === $check ) {
+	define( 'WP_INSTALLING', true );
+}
+
+// Holds back the output, so a check that logs in can still send cookies.
+ob_start();
+
+require $argv[1] . '/wp-load.php';
+require_once ABSPATH . 'wp-admin/includes/user.php';
+
+/**
+ * Prints a value and ends the process.
+ *
+ * @param string $value Value.
+ */
+function compat_print( $value ) {
+	ob_end_clean();
+	echo $value;
+	exit;
+}
+
+/**
+ * Prints "ok", or what went wrong, and ends the process.
+ *
+ * @param bool   $passed  Whether the check passed.
+ * @param string $problem What to print when it didn't.
+ */
+function compat_result( $passed, $problem = 'failed' ) {
+	compat_print( $passed ? 'ok' : $problem );
+}
+
+/**
+ * Creates the support user, replacing the one an earlier check left.
+ *
+ * @param string $site_hash Site identifier hash.
+ * @param int    $expires   When access ends, as a timestamp.
+ *
+ * @return int User ID.
+ */
+function compat_create_support_user( $site_hash, $expires ) {
+	$existing = get_user_by( 'login', 'support-agent' );
+
+	if ( $existing ) {
+		wp_delete_user( $existing->ID );
+	}
+
+	$user_id = wp_insert_user(
+		array(
+			'user_login'      => 'support-agent',
+			'user_pass'       => 'password',
+			'user_email'      => 'agent@example.com',
+			'role'            => 'editor',
+			'user_registered' => gmdate( 'Y-m-d H:i:s', time() - WEEK_IN_SECONDS ),
+		)
+	);
+
+	update_user_option( $user_id, 'tl_pro-block-builder_id', TrustedLogin\Encryption::hash( $site_hash ), true );
+	update_user_option( $user_id, 'tl_pro-block-builder_site_hash', $site_hash, true );
+	update_user_option( $user_id, 'tl_pro-block-builder_expires', $expires );
+
+	return $user_id;
+}
+
+if ( 'install' === $check ) {
+	require ABSPATH . 'wp-admin/includes/upgrade.php';
+	wp_install( 'Compat', 'admin', 'admin@example.com', false, '', 'password' );
+	update_option( 'active_plugins', array( 'pro-block-builder/pro-block-builder.php' ) );
+	compat_result( true );
+}
+
+if ( 'admin-cookie' === $check ) {
+	$expires = time() + DAY_IN_SECONDS;
+	$token   = WP_Session_Tokens::get_instance( 1 )->create( $expires );
+	$cookies = array(
+		AUTH_COOKIE . '=' . rawurlencode( wp_generate_auth_cookie( 1, $expires, 'auth', $token ) ),
+		LOGGED_IN_COOKIE . '=' . rawurlencode( wp_generate_auth_cookie( 1, $expires, 'logged_in', $token ) ),
+	);
+	compat_print( implode( '; ', $cookies ) );
+}
+
+if ( 'support-user-removed' === $check ) {
+	compat_result( ! get_user_by( 'login', 'support-agent' ), 'the support user still exists' );
+}
+
+$config       = pro_block_builder_config();
+$is_supported = TrustedLogin\Client::is_wp_supported();
+$site_hash    = str_repeat( 'c3d4', 32 );
+$identifier   = TrustedLogin\Encryption::hash( $site_hash );
+$tomorrow     = time() + DAY_IN_SECONDS;
+$yesterday    = time() - DAY_IN_SECONDS;
+
+switch ( $check ) {
+	case 'can-grant-access':
+		compat_print( $is_supported ? 'yes' : 'no' );
+		break;
+
+	case 'create-support-user':
+		compat_result( 0 < compat_create_support_user( $site_hash, $tomorrow ) );
+		break;
+
+	// On a supported version, grant_access() passes the version check and stops at the next one: this site has no HTTPS.
+	case 'grant':
+		wp_set_current_user( 1 );
+		$client   = new TrustedLogin\Client( $config, false );
+		$result   = $client->grant_access();
+		$code     = is_wp_error( $result ) ? $result->get_error_code() : 'granted';
+		$expected = $is_supported ? 'fails_ssl_requirement' : 'unsupported_wordpress';
+		compat_result( $expected === $code, "expected $expected, got $code" );
+		break;
+
+	case 'extend':
+		$user_id = compat_create_support_user( $site_hash, $tomorrow );
+		wp_set_current_user( 1 );
+		$client       = new TrustedLogin\Client( $config, false );
+		$result       = $client->grant_access();
+		$was_refused  = is_wp_error( $result ) && 'unsupported_wordpress' === $result->get_error_code();
+		$was_extended = $tomorrow < (int) get_user_option( 'tl_pro-block-builder_expires', $user_id );
+		compat_result( $is_supported ? ! $was_refused : ( $was_refused && ! $was_extended ), $was_refused ? 'extending was refused' : 'extending was not refused' );
+		break;
+
+	case 'login':
+		$user_id      = compat_create_support_user( $site_hash, $tomorrow );
+		$support_user = new TrustedLogin\SupportUser( $config, new TrustedLogin\Logging( $config ) );
+		$support_user->maybe_login( $identifier );
+		compat_result( get_current_user_id() === $user_id, 'the agent is not logged in' );
+		break;
+
+	// PHP's own parse_url() can't read some of the URLs that start with a slash.
+	case 'parse-url':
+		$urls = array(
+			'/wp-login.php?x=a:80'          => array( 'path' => '/wp-login.php', 'query' => 'x=a:80' ),
+			'/page:1'                       => array( 'path' => '/page:1' ),
+			'/login?to=https://example.com' => array( 'path' => '/login', 'query' => 'to=https://example.com' ),
+			'//example.com/a'               => array( 'host' => 'example.com', 'path' => '/a' ),
+			'https://example.com:8080/a?b'  => array( 'scheme' => 'https', 'host' => 'example.com', 'port' => 8080, 'path' => '/a', 'query' => 'b' ),
+		);
+
+		foreach ( $urls as $url => $expected ) {
+			$parts = TrustedLogin\Utils::parse_url( $url );
+
+			if ( $expected !== $parts ) {
+				compat_result( false, $url . ' gave ' . json_encode( $parts ) );
+			}
+		}
+
+		compat_result( true );
+		break;
+
+	case 'scheduled-removal':
+		$user_id = compat_create_support_user( $site_hash, $yesterday );
+		do_action( 'trustedlogin/pro-block-builder/access/revoke', $identifier );
+		compat_result( ! get_user_by( 'id', $user_id ), 'the support user still exists' );
+		break;
+
+	case 'expired-access-cleanup':
+		$user_id = compat_create_support_user( $site_hash, $yesterday );
+		do_action( TrustedLogin\Cron::RECONCILE_HOOK );
+		compat_result( ! get_user_by( 'id', $user_id ), 'the support user still exists' );
+		break;
+
+	// The log folder's parent is a file, so it can't be created.
+	case 'log-folder-missing':
+		$settings                         = $config->get_settings();
+		$settings['logging']['directory'] = ABSPATH . 'index.php/logs/';
+		$logging                          = new TrustedLogin\Logging( new TrustedLogin\Config( $settings ) );
+		$logging->log( 'Not written.', __METHOD__, 'error' );
+		compat_result( true );
+		break;
+
+	case 'uninstall':
+		$user_id = compat_create_support_user( $site_hash, $tomorrow );
+		$logging = new TrustedLogin\Logging( $config );
+		$logging->log( 'Creates the log file.', __METHOD__, 'error' );
+		$report     = TrustedLogin\Client::uninstall( $config );
+		$is_removed = ! get_user_by( 'id', $user_id ) && 0 < $report['log_files'];
+		compat_result( $is_removed, 'the support user or the log file still exists: ' . wp_json_encode( $report ) );
+		break;
+
+	default:
+		compat_result( false, 'unknown check' );
+}

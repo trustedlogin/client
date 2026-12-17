@@ -1,6 +1,6 @@
 ## 1.12.0 (December 16, 2026)
 
-Support agents now see a customer's WordPress admin in their own language when the site has it. The Grant Access popup now works for logged-in admins on sites that hide the login page, and on sites that install WordPress in its own folder. A support agent whose login fails goes back to your site to see why. Plugins that change every user list, for example to sort users by last login, no longer make a site member look like a support user. The minimum supported WordPress version is now 4.5.
+Support agents now see a customer's WordPress admin in their own language when the site has it. The Grant Access popup now works for logged-in admins on sites that hide the login page, and on sites that install WordPress in its own folder. A support agent whose login fails because access expired goes back to your site to see why. Plugins that change every user list, for example to sort users by last login, no longer make a site member look like a support user. Granting support access now requires WordPress 4.5 or newer on the customer's site.
 
 #### 🚀 Added
 
@@ -17,13 +17,16 @@ Support agents now see a customer's WordPress admin in their own language when t
 - On sites with a plugin that changes every user list (for example, to sort users by last login), the Grant Access screen showed an ordinary site member as having support access, with a Revoke Access button that did nothing.
 - On those multisite networks, uninstalling could delete users who belonged to no site even though they were not support users.
 - On sites with such a plugin, when expired support access was removed while access was being granted again, the new support user could lose its role.
+- When logging was on and the log folder couldn't be written to, pages ran out of memory and didn't load.
 
 #### 💻 Developer Updates
 
 - New `trustedlogin/{namespace}/login_screen/redirect_url` filter. Return an empty string to turn off the redirect from a hidden `wp-login.php` to the site's login page. A returned URL that isn't on an allowed redirect host also turns it off.
 - New `trustedlogin/{namespace}/support_user/locale` filter for the language an agent sees. It runs at each login and receives the chosen locale, the `Config` object and the locale the agent's site sent. Return an empty string to use the site's language.
 - New `SupportUser::get_ids()` method. It returns the IDs of a namespace's support users and undoes changes that other plugins make to that user query on `pre_get_users`.
-- The minimum supported WordPress version is now 4.5.
+- Granting, extending and using support access requires WordPress 4.5 or newer. On older versions, the Grant Access screen asks the admin to update WordPress, and `Client::grant_access()` returns an `unsupported_wordpress` error.
+- Removing support access works on WordPress 4.1 or newer: when it expires, when it is revoked and when your plugin calls `Client::uninstall()`.
+- New `Client::is_wp_supported()` method and `Client::MINIMUM_WP_VERSION` constant. Use them to hide your own Grant Access links on sites that need to update WordPress first.
 
 ## 1.11.0 (September 24, 2026)
 

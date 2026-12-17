@@ -724,7 +724,11 @@ final class Uninstaller {
 					continue;
 				}
 
-				wp_delete_file( $file );
+				if ( function_exists( 'wp_delete_file' ) ) {
+					wp_delete_file( $file );
+				} else {
+					@unlink( $file ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.unlink_unlink -- WordPress 4.1 has no wp_delete_file().
+				}
 
 				if ( ! file_exists( $file ) ) {
 					++$deleted;

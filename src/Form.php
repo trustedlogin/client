@@ -225,11 +225,11 @@ final class Form {
 	 */
 	private function get_request_login_url() {
 		$site_url = site_url();
-		$site     = wp_parse_url( $site_url );
+		$site     = Utils::parse_url( $site_url );
 		$site     = is_array( $site ) ? $site : array();
 
 		$request_uri   = isset( $_SERVER['REQUEST_URI'] ) ? esc_url_raw( wp_unslash( $_SERVER['REQUEST_URI'] ) ) : '';
-		$request_parts = wp_parse_url( $request_uri );
+		$request_parts = Utils::parse_url( $request_uri );
 		$request_path  = ( is_array( $request_parts ) && isset( $request_parts['path'] ) ) ? $request_parts['path'] : '';
 
 		$has_path = 0 === strpos( $request_path, '/' ) && 0 !== strpos( $request_path, '//' );
@@ -368,7 +368,7 @@ final class Form {
 			return '';
 		}
 
-		$login_parts  = wp_parse_url( wp_login_url() );
+		$login_parts  = Utils::parse_url( wp_login_url() );
 		$login_parts  = is_array( $login_parts ) ? $login_parts : array();
 		$login_scheme = isset( $login_parts['scheme'] ) ? strtolower( $login_parts['scheme'] ) : '';
 		$login_path   = isset( $login_parts['path'] ) ? $login_parts['path'] : '';
@@ -636,7 +636,7 @@ final class Form {
 			$req_origin = Utils::get_request_param( 'origin' );
 			if ( $req_origin ) {
 				// Validate: must be an absolute http(s) URL we can parse.
-				$parsed = wp_parse_url( $req_origin );
+				$parsed = Utils::parse_url( $req_origin );
 				if ( $parsed && isset( $parsed['scheme'], $parsed['host'] ) && in_array( $parsed['scheme'], array( 'http', 'https' ), true ) ) {
 					$extra['tl_origin'] = rawurlencode( $req_origin );
 				}
@@ -688,6 +688,24 @@ final class Form {
 		$key = $encryption->get_vendor_public_key();
 
 		return is_wp_error( $key ) ? $key : null;
+	}
+
+	/**
+	 * Returns the message shown when this site's WordPress version is older than {@see Client::MINIMUM_WP_VERSION}.
+	 *
+	 * @since 1.12.0
+	 *
+	 * @param Config $config Configuration of the plugin asking for access.
+	 *
+	 * @return string
+	 */
+	public static function get_unsupported_wp_message( Config $config ) {
+		return sprintf(
+			// translators: %1$s is the plugin's name, %2$s is a WordPress version number, such as "4.5".
+			esc_html__( 'To give %1$s support access to this site, update WordPress to version %2$s or newer.', 'trustedlogin' ),
+			esc_html( $config->get_setting( 'vendor/title' ) ),
+			Client::MINIMUM_WP_VERSION
+		);
 	}
 
 	/**
@@ -761,6 +779,11 @@ final class Form {
 			esc_url( $retry_url ),
 			esc_html__( 'Try reconnecting', 'trustedlogin' )
 		);
+
+		// Reconnecting can't help when WordPress itself needs an update.
+		if ( 'unsupported_wordpress' === $error->get_error_code() ) {
+			$retry_html = '';
+		}
 
 		return array(
 			'response_html' => $response_html,
@@ -839,7 +862,9 @@ final class Form {
 		// button is replaced by a greyed-out version with a Contact +
 		// Retry pair, inside the normal auth template (no template fork).
 		$preflight_error = null;
-		if ( ! $this->get_support_users() ) {
+		if ( ! Client::is_wp_supported() ) {
+			$preflight_error = new \WP_Error( 'unsupported_wordpress', self::get_unsupported_wp_message( $this->config ) );
+		} elseif ( ! $this->get_support_users() ) {
 			$preflight_error = $this->get_preflight_error();
 		}
 
@@ -1800,6 +1825,8 @@ final class Form {
 	/**
 	 * Output the TrustedLogin Button and required scripts
 	 *
+	 * Returns an empty string when {@see Client::is_wp_supported()} is false.
+	 *
 	 * @since 1.0.0
 	 *
 	 * @param array|string $atts {@see get_button()} for configuration array.
@@ -1809,7 +1836,7 @@ final class Form {
 	 */
 	public function generate_button( $atts = array(), $print_and_return = true ) {
 
-		if ( ! current_user_can( 'create_users' ) ) {
+		if ( ! current_user_can( 'create_users' ) || ! Client::is_wp_supported() ) {
 			return '';
 		}
 

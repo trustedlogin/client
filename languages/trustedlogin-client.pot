@@ -2,571 +2,624 @@
 # This file is distributed under the same license as the TrustedLogin Client Test plugin.
 msgid ""
 msgstr ""
+"Content-Transfer-Encoding: 8bit\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language-Team: LANGUAGE <LL@li.org>\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"MIME-Version: 1.0\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"POT-Creation-Date: 2026-12-17T00:21:06+00:00\n"
 "Project-Id-Version: TrustedLogin Client\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/client\n"
-"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
-"Language-Team: LANGUAGE <LL@li.org>\n"
-"MIME-Version: 1.0\n"
-"Content-Type: text/plain; charset=UTF-8\n"
-"Content-Transfer-Encoding: 8bit\n"
-"POT-Creation-Date: 2026-05-08T01:51:13+00:00\n"
-"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
-"X-Generator: WP-CLI 2.12.0\n"
 "X-Domain: trustedlogin\n"
+"X-Generator: WP-CLI 3.0.1\n"
 
 #. Plugin Name of the plugin
-#: client.php
+#: client.php:3
 msgid "TrustedLogin Client Test"
 msgstr ""
 
-#: src/Admin.php:229
-#: src/Admin.php:270
-#: src/Form.php:316
+#: src/Admin.php:249
+#: src/Admin.php:292
+#: src/Form.php:662
 msgid "Revoke Access"
 msgstr ""
 
-#: src/Admin.php:275
+#: src/Admin.php:297
 msgid "You are logged in as a support user. Click to permanently revoke access."
 msgstr ""
 
-#: src/Admin.php:308
+#: src/Admin.php:337
 msgid "Grant Support Access"
 msgstr ""
 
-#: src/Ajax.php:118
+#: src/Ajax.php:132
 msgid "Verification issue: Request could not be verified. Please reload the page."
 msgstr ""
 
-#: src/Ajax.php:124
+#: src/Ajax.php:138
 msgid "You do not have the ability to create users."
 msgstr ""
 
-#: src/Client.php:266
-#: src/Client.php:451
+#: src/Client.php:370
+#: src/Client.php:555
 msgid "Support access requires a secure (HTTPS) connection. Please enable HTTPS on this site and try again."
 msgstr ""
 
-#: src/Client.php:652
+#: src/Client.php:760
 msgid "The support user was not deleted."
 msgstr ""
 
-#: src/Encryption.php:263
+#: src/Encryption.php:279
 msgid "Support access could not be set up. The plugin's support team's encryption key has an unexpected format — please contact them and let them know."
 msgstr ""
 
-#: src/Encryption.php:279
+#: src/Encryption.php:302
 msgid "Support access could not be set up. The plugin's support team's encryption key didn't match the configured fingerprint — please contact them."
 msgstr ""
 
-#: src/Endpoint.php:400
+#: src/Endpoint.php:485
 msgid "Support login could not complete"
 msgstr ""
 
-#: src/Endpoint.php:401
+#: src/Endpoint.php:486
 msgid "Return to your support tool to try again."
 msgstr ""
 
 #. translators: %s is the ID of the user who created the support session. The user can't be found; only the User ID is known.
-#: src/Form.php:277
+#: src/Form.php:623
 #, php-format
 msgid "Unknown (User #%d)"
 msgstr ""
 
 #. translators: %s is the display name of the user who granted access.
-#: src/Form.php:318
+#: src/Form.php:664
 #, php-format
 msgid "Created %1$s ago by %2$s"
 msgstr ""
 
+#. translators: %1$s is the plugin's name, %2$s is a WordPress version number, such as "4.5".
+#: src/Form.php:705
+#, php-format
+msgid "To give %1$s support access to this site, update WordPress to version %2$s or newer."
+msgstr ""
+
 #. translators: %s: the plugin's name
-#: src/Form.php:380
+#: src/Form.php:744
 #, php-format
 msgid "Contact %s support"
 msgstr ""
 
-#. translators: %s: the support email address
-#: src/Form.php:381
+#. translators: %s: the plugin's name
+#: src/Form.php:745
 #, php-format
 msgid "Email %s"
 msgstr ""
 
-#: src/Form.php:393
+#: src/Form.php:757
 msgid "Support access is temporarily unavailable. Please try again in a few minutes."
 msgstr ""
 
-#: src/Form.php:416
+#: src/Form.php:780
 msgid "Try reconnecting"
 msgstr ""
 
-#: src/Form.php:504
-#: src/Form.php:1506
+#: src/Form.php:900
+msgid "What is TrustedLogin?"
+msgstr ""
+
+#: src/Form.php:901
+#: src/Form.php:1993
 msgid "Secured by TrustedLogin"
 msgstr ""
 
-#: src/Form.php:598
+#: src/Form.php:1012
 msgid "Terms of Service"
 msgstr ""
 
-#: src/Form.php:614
+#: src/Form.php:1028
 msgid "By granting access, you agree to the {{tos_link}}."
 msgstr ""
 
 #. translators: %s is the reference ID.
-#: src/Form.php:655
+#: src/Form.php:1071
 #, php-format
 msgid "Reference #%s"
 msgstr ""
 
 #. translators: %1$s is replaced with the name of the software developer (e.g. "Acme Widgets"). %2$s is the amount of time remaining for access ("1 week").
-#: src/Form.php:677
+#: src/Form.php:1093
 #, php-format
 msgid "%1$s has site access that expires in %2$s."
 msgstr ""
 
 #. translators: %1$s is replaced with the name of the software developer (e.g. "Acme Widgets").
-#: src/Form.php:685
+#: src/Form.php:1101
 #, php-format
 msgid "%1$s would like support access to this site."
 msgstr ""
 
 #. translators: %1$s is replaced with the name of the software developer (e.g. "Acme Widgets").
-#: src/Form.php:688
+#: src/Form.php:1104
 #, php-format
 msgid "Grant %1$s access to this site."
 msgstr ""
 
-#: src/Form.php:766
+#. translators: %s is replaced with the name of the software developer (e.g. "Acme Widgets").
+#: src/Form.php:1173
+#, php-format
+msgid "This will allow %s to:"
+msgstr ""
+
+#: src/Form.php:1197
 msgid "Include a message for support?"
 msgstr ""
 
-#: src/Form.php:781
+#: src/Form.php:1212
 msgid "Please describe the issue you are having."
 msgstr ""
 
 #. translators: %s is replaced with the of time that the login will be active for (e.g. "1 week").
-#: src/Form.php:808
+#: src/Form.php:1239
 #, php-format
 msgid "Access this site for %s."
 msgstr ""
 
 #. translators: %s is replaced by the amount of time that the login will be active for (e.g. "1 week").
-#: src/Form.php:811
+#: src/Form.php:1242
 #, php-format
 msgid "Access auto-expires in %s. You may revoke access at any time."
 msgstr ""
 
 #. translators: %s is replaced with the name of the role (e.g. "Administrator").
-#: src/Form.php:818
+#: src/Form.php:1249
 #, php-format
 msgid "Create a user with a role based on %s."
 msgstr ""
 
-#: src/Form.php:821
+#: src/Form.php:1252
 msgid "View modified role capabilities"
 msgstr ""
 
 #. translators: %s is replaced with the name of the role (e.g. "Administrator").
-#: src/Form.php:826
+#: src/Form.php:1257
 #, php-format
 msgid "Create a user with a role of %s."
 msgstr ""
 
-#: src/Form.php:857
+#: src/Form.php:1288
 msgid "Include the [link]Site Health[/link] troubleshooting report"
 msgstr ""
 
-#: src/Form.php:883
+#: src/Form.php:1316
 msgid "Additional capabilities:"
 msgstr ""
 
-#: src/Form.php:884
+#: src/Form.php:1317
 msgid "Removed capabilities:"
 msgstr ""
 
 #. translators: %s is replaced with the name of the software developer (e.g. "Acme Widgets").
-#: src/Form.php:954
+#: src/Form.php:1391
 #, php-format
 msgid "%s support may not be able to access this site."
 msgstr ""
 
-#: src/Form.php:955
+#: src/Form.php:1392
 msgid "This website is running in a local development environment. To provide support, we must be able to access your site using a publicly-accessible URL."
 msgstr ""
 
-#: src/Form.php:957
+#: src/Form.php:1394
 msgid "Learn more."
 msgstr ""
 
-#: src/Form.php:1010
+#. translators: %s is replaced with the name of the software developer (e.g. "Acme Widgets").
+#: src/Form.php:1418
+#, php-format
+msgid "Visit the %s website (opens in a new tab)"
+msgstr ""
+
+#: src/Form.php:1451
 msgid "Learn about TrustedLogin"
 msgstr ""
 
-#: src/Form.php:1094
+#. translators: %s is replaced with the name of the software developer (e.g. "Acme Widgets").
+#: src/Form.php:1453
+#, php-format
+msgid "Visit %s support"
+msgstr ""
+
+#: src/Form.php:1563
+msgctxt "Webhook URL in the debug panel when none is set"
+msgid "(Empty)"
+msgstr ""
+
+#: src/Form.php:1565
+msgctxt "Where the webhook URL in the debug panel is set"
+msgid "from Config (deprecated)"
+msgstr ""
+
+#: src/Form.php:1568
+msgctxt "Where the webhook URL in the debug panel is set"
+msgid "from the TrustedLogin dashboard"
+msgstr ""
+
+#: src/Form.php:1573
 msgid "TrustedLogin Status"
 msgstr ""
 
-#: src/Form.php:1094
+#: src/Form.php:1573
 msgid "Offline"
 msgstr ""
 
-#: src/Form.php:1094
+#: src/Form.php:1573
 msgid "Online"
 msgstr ""
 
-#: src/Form.php:1095
+#: src/Form.php:1574
 msgid "API Key"
 msgstr ""
 
-#: src/Form.php:1096
+#: src/Form.php:1575
 msgid "License Key"
 msgstr ""
 
-#: src/Form.php:1097
+#: src/Form.php:1576
 msgid "Log URL"
 msgstr ""
 
-#: src/Form.php:1098
+#: src/Form.php:1577
 msgid "(Log path is outside ABSPATH; not exposing as URL.)"
 msgstr ""
 
-#: src/Form.php:1099
+#: src/Form.php:1578
 msgid "Download the log"
 msgstr ""
 
-#: src/Form.php:1100
+#: src/Form.php:1579
 msgid "Log Level"
 msgstr ""
 
-#: src/Form.php:1100
+#: src/Form.php:1579
 msgid "(Default)"
 msgstr ""
 
-#: src/Form.php:1101
+#: src/Form.php:1580
 msgid "Webhook URL"
 msgstr ""
 
-#: src/Form.php:1102
+#: src/Form.php:1581
 msgid "Vendor Public Key"
 msgstr ""
 
-#: src/Form.php:1102
+#: src/Form.php:1581
 msgid "Verify key"
 msgstr ""
 
-#: src/Form.php:1141
+#: src/Form.php:1620
 msgid "Debugging Info"
 msgstr ""
 
-#: src/Form.php:1143
+#: src/Form.php:1622
 msgid "TrustedLogin Config"
 msgstr ""
 
 #. translators: %s is replaced with the name of the software developer (e.g. "Acme Widgets").
-#: src/Form.php:1440
+#: src/Form.php:1927
 #, php-format
 msgid "Grant %s Access"
 msgstr ""
 
 #. translators: %s is replaced with the name of the software developer (e.g. "Acme Widgets").
-#: src/Form.php:1442
+#: src/Form.php:1929
 #, php-format
 msgid "Extend %s Access"
 msgstr ""
 
-#: src/Form.php:1581
+#: src/Form.php:2068
 msgid "Could not create support access."
 msgstr ""
 
 #. translators: %s is replaced with the name of the software developer (e.g. "Acme Widgets").
-#: src/Form.php:1590
+#: src/Form.php:2077
 #, php-format
 msgid "The user details could not be sent to %1$s automatically."
 msgstr ""
 
 #. translators: %1$s is the vendor support url and %2$s is the vendor title.
-#: src/Form.php:1595
+#: src/Form.php:2082
 #, php-format
 msgid "Please <a href=\"%1$s\" target=\"_blank\">click here</a> to go to the %2$s support site"
 msgstr ""
 
-#: src/Form.php:1603
+#: src/Form.php:2090
 msgid "Confirm"
 msgstr ""
 
-#: src/Form.php:1604
+#: src/Form.php:2091
 msgid "Ok"
 msgstr ""
 
 #. translators: %1$s is the vendor title.
-#: src/Form.php:1606
+#: src/Form.php:2093
 #, php-format
 msgid "Go to %1$s support site"
 msgstr ""
 
-#: src/Form.php:1607
+#: src/Form.php:2094
 msgid "Close"
 msgstr ""
 
-#: src/Form.php:1608
+#: src/Form.php:2095
 msgid "Cancel"
 msgstr ""
 
 #. translators: %1$s is the vendor title.
-#: src/Form.php:1610
+#: src/Form.php:2097
 #, php-format
 msgid "Revoke %1$s support access"
 msgstr ""
 
-#: src/Form.php:1611
-#: src/Form.php:1795
+#: src/Form.php:2098
+#: src/Form.php:2284
 msgid "Copy"
 msgstr ""
 
-#: src/Form.php:1612
+#: src/Form.php:2099
 msgid "Copied!"
 msgstr ""
 
-#: src/Form.php:1615
+#: src/Form.php:2102
 msgid "(This link opens in a new window.)"
 msgstr ""
 
-#: src/Form.php:1616
+#: src/Form.php:2103
 msgid "The access key has been copied to your clipboard."
 msgstr ""
 
-#: src/Form.php:1620
+#: src/Form.php:2107
 msgid "Support access granted"
 msgstr ""
 
 #. translators: %1$s is the vendor title.
-#: src/Form.php:1623
+#: src/Form.php:2110
 #, php-format
 msgid "A temporary support user has been created, and sent to %1$s support."
 msgstr ""
 
 #. translators: %1$s is the vendor title.
-#: src/Form.php:1629
+#: src/Form.php:2116
 #, php-format
 msgid "Generating & encrypting secure support access for %1$s"
 msgstr ""
 
 #. translators: %1$s is the vendor title and %2$s is the human-readable expiration time (for example, "1 week").
-#: src/Form.php:1633
+#: src/Form.php:2120
 #, php-format
 msgid "Extending support access for %1$s by %2$s"
 msgstr ""
 
 #. translators: %1$s is the vendor title.
-#: src/Form.php:1637
+#: src/Form.php:2124
 #, php-format
 msgid "Sending encrypted access to %1$s."
 msgstr ""
 
 #. translators: %1$s is the vendor title.
-#: src/Form.php:1641
+#: src/Form.php:2128
 #, php-format
 msgid "Couldn't register support access with %1$s"
 msgstr ""
 
-#: src/Form.php:1655
+#: src/Form.php:2142
 msgid "Action Cancelled"
 msgstr ""
 
 #. translators: %1$s is the vendor title.
-#: src/Form.php:1658
+#: src/Form.php:2145
 #, php-format
 msgid "A support account for %1$s was not created."
 msgstr ""
 
-#: src/Form.php:1663
+#: src/Form.php:2150
 msgid "Support Access Was Not Granted"
 msgstr ""
 
-#: src/Form.php:1664
-msgid "There was an error granting access: "
+#: src/Form.php:2151
+msgid "There was an error granting access."
 msgstr ""
 
-#: src/Form.php:1667
+#. translators: %s is the reason access was not granted, a full sentence from the server.
+#: src/Form.php:2153
+#, php-format
+msgid "There was an error granting access: %s"
+msgstr ""
+
+#: src/Form.php:2156
 msgid "Your authorized session has expired. Please refresh the page."
 msgstr ""
 
-#: src/Form.php:1670
+#: src/Form.php:2159
 msgid "The request took too long to complete. Please try again."
 msgstr ""
 
-#: src/Form.php:1673
+#: src/Form.php:2162
 msgid "Support Access Key Created"
 msgstr ""
 
 #. translators: %1$s is the vendor title.
-#: src/Form.php:1676
+#: src/Form.php:2165
 #, php-format
 msgid "Share this access key with %1$s to give them secure access:"
 msgstr ""
 
-#: src/Form.php:1682
+#: src/Form.php:2171
 msgid "The support team's site could not be found."
 msgstr ""
 
 #. translators: %1$s is the vendor title.
-#: src/Form.php:1688
+#: src/Form.php:2177
 #, php-format
 msgid "%1$s Support user already exists"
 msgstr ""
 
 #. translators: %1$s is the vendor title, %2$s is the URL to the users list page.
-#: src/Form.php:1694
+#: src/Form.php:2183
 #, php-format
 msgid "A support user for %1$s already exists. You may revoke this support access from your <a href=\"%2$s\" target=\"_blank\">Users list</a>."
 msgstr ""
 
 #. translators: %s is replaced with the name of the software developer (e.g. "Acme Widgets").
-#: src/Form.php:1737
+#: src/Form.php:2226
 #, php-format
 msgid "No %s users exist."
 msgstr ""
 
-#: src/Form.php:1763
+#: src/Form.php:2252
 msgid "Error"
 msgstr ""
 
-#: src/Form.php:1767
+#: src/Form.php:2256
 msgid "There was an error returning the access key."
 msgstr ""
 
-#: src/Form.php:1789
+#: src/Form.php:2278
 msgid "Site access key:"
 msgstr ""
 
-#: src/Form.php:1791
+#: src/Form.php:2280
 msgid "Access Key"
 msgstr ""
 
-#: src/Form.php:1799
+#: src/Form.php:2288
 msgid "Copy the access key to your clipboard"
 msgstr ""
 
 #. translators: %s is the display name of the TrustedLogin support user.
-#: src/Form.php:1802
+#: src/Form.php:2291
 #, php-format
 msgid "The access key is not a password; only %1$s will be able to access your site using this code. You may share this access key on support forums."
 msgstr ""
 
 #. translators: %s vendor title (e.g. Acme Widgets).
-#: src/Form.php:1866
+#: src/Form.php:2353
 #, php-format
 msgid "You are logged in as a %s support user."
 msgstr ""
 
 #. translators: %s human-readable duration like "1 week".
-#: src/Form.php:1878
+#: src/Form.php:2365
 #, php-format
 msgid "Access expires in %s."
 msgstr ""
 
 #. translators: %s: the currently signed-in user's display name
-#: src/Form.php:1900
+#: src/Form.php:2387
 #, php-format
 msgid "You were already signed in as %s, so the support login was skipped. You can grant or revoke access as usual."
 msgstr ""
 
 #. translators: %s is replaced with the name of the software developer (e.g. "Acme Widgets").
-#: src/Form.php:1929
+#: src/Form.php:2418
 #, php-format
 msgid "%s access revoked."
 msgstr ""
 
-#: src/Form.php:1933
+#: src/Form.php:2422
 msgid "You may safely close this window."
 msgstr ""
 
-#: src/Remote.php:609
+#: src/Remote.php:668
 msgid "Support access could not be set up right now. Please try again in a few minutes, or contact the plugin's support team."
 msgstr ""
 
-#: src/Remote.php:612
+#: src/Remote.php:671
 msgid "Support access could not be verified. Please contact the plugin's support team."
 msgstr ""
 
-#: src/Remote.php:615
+#: src/Remote.php:674
 msgid "The support team's account has an issue that's preventing access. Please contact them directly."
 msgstr ""
 
-#: src/Remote.php:618
+#: src/Remote.php:677
 msgid "Support access was refused. Please contact the plugin's support team."
 msgstr ""
 
-#: src/Remote.php:624
+#: src/Remote.php:683
 msgid "The support team's site is not ready to receive access requests. Please contact their support team and let them know."
 msgstr ""
 
-#: src/Remote.php:634
+#: src/Remote.php:693
 msgid "The support team's site is temporarily unreachable. Please try again in a few minutes."
 msgstr ""
 
-#: src/Remote.php:641
+#: src/Remote.php:700
 msgid "The support team's site returned an error. Please contact their support team directly."
 msgstr ""
 
-#: src/Remote.php:646
+#: src/Remote.php:705
 msgid "Could not reach the support team's site. Please check your internet connection and try again."
 msgstr ""
 
 #. translators: %d: the HTTP status code returned by the vendor site
-#: src/Remote.php:665
+#: src/Remote.php:724
 #, php-format
 msgid "Support access could not be set up (HTTP %d). Please contact the plugin's support team and share this number."
 msgstr ""
 
 #. translators: %d: the HTTP status code returned by the support team's site
-#: src/Remote.php:747
+#: src/Remote.php:806
 #, php-format
 msgid "Support access could not be set up. A firewall on the plugin's support team's site blocked the request (HTTP %d). Please contact them and let them know — they'll need to allowlist this site or check their firewall logs."
 msgstr ""
 
-#: src/Remote.php:807
+#: src/Remote.php:866
 msgid "Support access could not be set up. The plugin's support team's site returned nothing — a firewall on their side may have blocked the request. Please contact them and share this error."
 msgstr ""
 
 #. translators: %d: the HTTP status code returned by the support team's site
-#: src/Remote.php:833
+#: src/Remote.php:888
 #, php-format
 msgid "Support access could not be set up — the plugin's support team's site returned an unexpected response (HTTP %d). Please contact them and share this error."
 msgstr ""
 
-#: src/Remote.php:872
+#: src/Remote.php:927
 msgid "Support access could not be set up. The plugin's support team needs to finish configuring their end — please contact them and let them know."
 msgstr ""
 
-#: src/Remote.php:879
+#: src/Remote.php:934
 msgid "Support access could not be set up. The plugin's support team's response was incomplete — please contact them and share this error."
 msgstr ""
 
-#: src/SecurityChecks.php:115
+#: src/SecurityChecks.php:139
 msgid "Support access is temporarily disabled on this site after repeated failed attempts. Please try again later."
 msgstr ""
 
 #. translators: %s is the error message.
-#: src/SecurityChecks.php:142
+#: src/SecurityChecks.php:166
 #, php-format
 msgid "Support access could not be verified — login aborted. (%s)"
 msgstr ""
 
-#: src/SiteAccess.php:70
+#: src/SiteAccess.php:82
 msgid "Unexpected action value"
 msgstr ""
 
-#: src/SiteAccess.php:101
+#: src/SiteAccess.php:113
 msgid "Support access could not be registered. Please try again in a minute, or contact the plugin's support team."
 msgstr ""
 
 #. translators: %s is replaced with the name of the software developer (e.g. "Acme Widgets").
-#: src/SupportRole.php:276
-#: src/SupportUser.php:269
+#: src/SupportRole.php:304
+#: src/SupportUser.php:376
 #, php-format
 msgid "%s Support"
 msgstr ""
 
-#: src/SupportUser.php:232
+#: src/SupportUser.php:257
 msgid "User not created; User with that email already exists"
+msgstr ""
+
+#: src/SupportUser.php:1082
+msgid "The access expiration could not be rescheduled."
 msgstr ""

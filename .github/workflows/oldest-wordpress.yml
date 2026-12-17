@@ -1,0 +1,54 @@
+name: Oldest WordPress
+
+on:
+  # Only for changes that can break old WordPress versions. A release PR always
+  # matches, because every release changes VERSION in src/Client.php.
+  pull_request:
+    branches: [ main, develop ]
+    paths:
+      - 'src/**'
+      - 'client.php'
+      - 'bin/phpstan-bootstrap.php'
+      - 'composer.json'
+      - 'composer.lock'
+      - 'tests/compat/**'
+      - '.github/workflows/oldest-wordpress.yml'
+  workflow_dispatch:
+
+# A new push to a PR cancels that PR's older run.
+concurrency:
+  group: oldest-wordpress-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  static:
+    name: No calls newer than WordPress 4.1
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          tools: composer:v2
+
+      - name: Install dependencies
+        run: composer install --no-progress
+
+      - name: Check WordPress functions
+        run: composer test:compat:static
+
+  run:
+    name: Run on WordPress 4.1, 4.4 and 4.5
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run the checks
+        run: tests/compat/run.sh
