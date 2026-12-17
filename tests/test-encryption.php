@@ -12,6 +12,7 @@ use WP_UnitTestCase;
 use WP_Error;
 
 require_once __DIR__ . '/Helpers/SupportUserFixtureTrait.php';
+require_once __DIR__ . '/Helpers/LogCaptureTrait.php';
 
 /**
  * Override default function_exists() behavior
@@ -34,6 +35,7 @@ function function_exists( $function ) {
 class TrustedLoginEncryptionTest extends WP_UnitTestCase {
 
 	use SupportUserFixtureTrait;
+	use Tests\Helpers\LogCaptureTrait;
 
 	/**
 	 * @var \TrustedLogin\Client
@@ -187,6 +189,7 @@ class TrustedLoginEncryptionTest extends WP_UnitTestCase {
 
 		remove_all_actions( 'trustedlogin/gravityview/access/revoke' );
 		self::$functions_not_exist = array( 'sodium_crypto_generichash' );
+		$this->start_log_capture( 'gravityview' );
 
 		try {
 			$is_available = Client::is_available( $this->config );
@@ -199,7 +202,10 @@ class TrustedLoginEncryptionTest extends WP_UnitTestCase {
 			}
 
 			do_action( 'trustedlogin/gravityview/access/revoke', $identifier );
+			$this->assertLogContains( 'sodium_crypto_generichash_not_available', 'error' );
+			$this->assertLogContains( 'sodium_crypto_generichash not available', 'error' );
 		} finally {
+			$this->stop_log_capture();
 			self::$functions_not_exist = array();
 		}
 

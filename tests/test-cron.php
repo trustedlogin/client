@@ -175,6 +175,65 @@ class TrustedLoginCronTest extends WP_UnitTestCase {
 		);
 	}
 
+	public function test_new_revokes_run_in_the_background_without_advancing_existing_retries() {
+		$this->cron->init();
+		$this->cron->queue_saas_revoke_retry( 'older', 3 );
+		$retry_time = wp_next_scheduled( $this->retry_hook_name );
+		$requests   = array();
+		$cron       = $this->cron;
+		$record     = function ( $response, $args, $url ) use ( &$requests, $cron ) {
+			$requests[] = $args['method'] . ' ' . basename( $url );
+			if ( 'first' === basename( $url ) ) {
+				$cron->queue_saas_revoke( 'during-request' );
+				return new \WP_Error( 'offline', 'offline' );
+			}
+			return array( 'response' => array( 'code' => 204 ), 'headers' => array(), 'body' => '' );
+		};
+		add_filter( 'trustedlogin/' . $this->ns . '/meets_ssl_requirement', '__return_true' );
+		add_filter( 'pre_http_request', $record, 9, 3 );
+
+		$this->assertTrue( $cron->queue_saas_revoke( 'first' ) );
+		$this->assertTrue( $cron->queue_saas_revoke( 'second' ) );
+		$this->assertSame( array(), $requests );
+		$args = array( 'initial' );
+		$due  = wp_next_scheduled( $this->retry_hook_name, $args );
+		$this->assertNotFalse( $due );
+		$this->assertLessThanOrEqual( time(), $due );
+		wp_unschedule_event( $due, $this->retry_hook_name, $args );
+		do_action( $this->retry_hook_name, 'initial' );
+
+		$this->assertSame( array( 'DELETE first', 'DELETE second' ), $requests );
+		$this->assertSame( array( 'older' => 3, 'first' => 1, 'during-request' => 0 ), get_option( 'tl_' . $this->ns . '_pending_saas_revoke' ) );
+		$this->assertSame( $retry_time, wp_next_scheduled( $this->retry_hook_name ) );
+		$this->assertNotFalse( wp_next_scheduled( $this->retry_hook_name, $args ) );
+	}
+
+	public function test_hourly_cleanup_recovers_a_missed_initial_revoke() {
+		$this->cron->init();
+		$this->assertTrue( $this->cron->queue_saas_revoke( 'missed' ) );
+		wp_clear_scheduled_hook( $this->retry_hook_name, array( 'initial' ) );
+		add_filter( 'wp_doing_cron', '__return_true' );
+		add_filter( 'trustedlogin/' . $this->ns . '/meets_ssl_requirement', '__return_true' );
+		add_filter(
+			'pre_http_request',
+			function () {
+				return new \WP_Error( 'offline', 'offline' );
+			}
+		);
+
+		$this->cron->reconcile();
+
+		$this->assertSame( array( 'missed' => 1 ), get_option( 'tl_' . $this->ns . '_pending_saas_revoke' ) );
+		$this->assertGreaterThan( time(), wp_next_scheduled( $this->retry_hook_name ) );
+	}
+
+	public function test_new_revoke_falls_back_when_scheduling_is_rejected() {
+		$this->cron->init();
+		add_filter( 'pre_schedule_event', '__return_false' );
+		$this->assertFalse( $this->cron->queue_saas_revoke( 'first' ) );
+		$this->assertFalse( get_option( 'tl_' . $this->ns . '_pending_saas_revoke' ) );
+	}
+
 	// -----------------------------------------------------------------
 	//  retry_saas_revoke
 	// -----------------------------------------------------------------

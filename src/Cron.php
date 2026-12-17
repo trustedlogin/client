@@ -181,6 +181,12 @@ final class Cron {
 
 		try {
 			$this->revoke_expired();
+
+			// WordPress can consume a one-off event while the integration is inactive.
+			$recover = Utils::doing_cron() && ! wp_next_scheduled( $this->retry_hook_name, array( 'initial' ) );
+			if ( $recover ) {
+				$this->retry_saas_revoke( 'initial' );
+			}
 		} catch ( \Exception $exception ) {
 			$this->logging->log( 'The expired-access sweep failed: ' . $exception->getMessage(), __METHOD__, 'error' );
 		} catch ( \Error $error ) {
@@ -411,6 +417,50 @@ final class Cron {
 	}
 
 	/**
+	 * Queues the first request separately from retries so it doesn't wait for their backoff.
+	 * Attempt zero also lets uninstall send a pending request before clearing the cron events.
+	 *
+	 * @since 1.13.0
+	 *
+	 * @param string $secret_id Site secret identifier.
+	 *
+	 * @return bool Whether cron will send the request.
+	 */
+	public function queue_saas_revoke( $secret_id ) {
+		$valid = is_string( $secret_id ) && '' !== $secret_id && has_action( $this->retry_hook_name );
+		if ( ! $valid ) {
+			return false;
+		}
+
+		$queue = $this->get_pending_saas_revoke_queue();
+		if ( ! empty( $queue[ $secret_id ] ) ) {
+			return true;
+		}
+
+		$queue[ $secret_id ] = 0;
+		$this->save_pending_saas_revoke_queue( $queue );
+		$stored = $this->get_pending_saas_revoke_queue();
+		if ( ! isset( $stored[ $secret_id ] ) ) {
+			return false;
+		}
+
+		$args = array( 'initial' );
+		$next = wp_next_scheduled( $this->retry_hook_name, $args );
+		if ( ! $next ) {
+			wp_schedule_single_event( time(), $this->retry_hook_name, $args );
+			$next = wp_next_scheduled( $this->retry_hook_name, $args );
+		}
+
+		if ( ! $next ) {
+			unset( $stored[ $secret_id ] );
+			$this->save_pending_saas_revoke_queue( $stored );
+			return false;
+		}
+
+		return true;
+	}
+
+	/**
 	 * Queue a deferred SaaS-revoke retry for a secret_id whose initial
 	 * sync failed. {@see Revoker::revoke()} calls this when
 	 * SiteAccess::revoke returns WP_Error so the local delete can complete
@@ -450,24 +500,34 @@ final class Cron {
 	 * {@see self::MAX_SAAS_REVOKE_RETRIES} attempts we log and drop it.
 	 *
 	 * @since 1.10.0
+	 * @since 1.13.0 Added the initial batch.
+	 *
+	 * @param string $batch 'initial' for new requests, empty for retries.
 	 */
-	public function retry_saas_revoke() {
+	public function retry_saas_revoke( $batch = '' ) {
 		$queue = $this->get_pending_saas_revoke_queue();
 		if ( empty( $queue ) ) {
 			return;
 		}
 
-		$revoker   = new Revoker( $this->config, $this->logging );
-		$remaining = array();
+		$revoker = new Revoker( $this->config, $this->logging );
+		$initial = 'initial' === $batch;
+		$updates = array();
 
 		foreach ( $queue as $secret_id => $attempt ) {
 			$secret_id = (string) $secret_id;
-			$attempt   = max( 1, (int) $attempt );
+			$attempt   = (int) $attempt;
+			$is_new    = 0 === $attempt;
+			if ( $initial !== $is_new ) {
+				continue;
+			}
+
+			$updates[ $secret_id ] = null;
 
 			$ok = ! is_wp_error( $revoker->send_saas_revoke( $secret_id ) );
 
 			if ( $ok ) {
-				$this->logging->log( 'Pending SaaS revoke succeeded after ' . $attempt . ' attempt(s).', __METHOD__, 'notice' );
+				$this->logging->log( 'Pending SaaS revoke succeeded after ' . $attempt . ' retries.', __METHOD__, 'notice' );
 				continue;
 			}
 
@@ -477,13 +537,27 @@ final class Cron {
 				continue;
 			}
 
-			$remaining[ $secret_id ] = $next_attempt;
+			$updates[ $secret_id ] = $next_attempt;
 		}
 
+		if ( empty( $updates ) ) {
+			return;
+		}
+
+		// Another request can queue a revoke while the HTTP requests are in flight.
+		$remaining = $this->get_pending_saas_revoke_queue();
+		foreach ( $updates as $secret_id => $next_attempt ) {
+			if ( null === $next_attempt ) {
+				unset( $remaining[ $secret_id ] );
+			} else {
+				$remaining[ $secret_id ] = $next_attempt;
+			}
+		}
 		$this->save_pending_saas_revoke_queue( $remaining );
 
-		if ( ! empty( $remaining ) ) {
-			$next_delay = $this->retry_backoff_seconds( max( $remaining ) );
+		$retries = array_filter( $remaining );
+		if ( $retries && ! wp_next_scheduled( $this->retry_hook_name ) ) {
+			$next_delay = $this->retry_backoff_seconds( max( $retries ) );
 			wp_schedule_single_event( time() + $next_delay, $this->retry_hook_name );
 		}
 	}

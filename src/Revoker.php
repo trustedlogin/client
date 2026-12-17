@@ -17,7 +17,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 use WP_Error;
 
 /**
- * Revokes support access: tells TrustedLogin, then removes the support user from the site.
+ * Removes the support user locally and arranges for TrustedLogin to revoke the grant.
  *
  * Needs no {@see Client}, so access also ends when TrustedLogin is turned off by a constant or the
  * site doesn't meet the encryption requirements.
@@ -115,8 +115,7 @@ final class Revoker {
 		}
 
 		/**
-		 * Local cleanup succeeded. SaaS sync is either done already or
-		 * queued in the retry cron.
+		 * Local cleanup succeeded. TrustedLogin may still be processing the revoke.
 		 *
 		 * @since 1.0.0
 		 */
@@ -133,7 +132,7 @@ final class Revoker {
 	}
 
 	/**
-	 * Tells TrustedLogin that a support user's access is revoked, and queues a retry when the request fails.
+	 * Queues the notification to TrustedLogin, or sends it directly when cron is unavailable or already running.
 	 *
 	 * @since 1.13.0
 	 *
@@ -145,10 +144,21 @@ final class Revoker {
 
 		$secret_id = $this->support_user->get_secret_id( $identifier );
 
-		// The secret ID is a hash, and a site without sodium can't create it.
-		if ( ! is_string( $secret_id ) ) {
-			$this->logging->log( 'TrustedLogin was not told that access is revoked: the secret ID is not available.', __METHOD__, 'error' );
+		$missing_user = null === $secret_id;
+		if ( $missing_user ) {
+			$this->logging->log( 'Could not notify TrustedLogin of the revoke because the support user no longer exists.', __METHOD__, 'error' );
+			return;
+		}
 
+		$hash_failed = is_wp_error( $secret_id );
+		if ( $hash_failed ) {
+			$this->logging->log( sprintf( 'Could not generate the secret ID for the TrustedLogin revoke (%s): %s', $secret_id->get_error_code(), $secret_id->get_error_message() ), __METHOD__, 'error' );
+			return;
+		}
+
+		$cron      = new Cron( $this->config, $this->logging );
+		$can_defer = ! ( defined( 'DISABLE_WP_CRON' ) && DISABLE_WP_CRON ) && ! Utils::doing_cron();
+		if ( $can_defer && $cron->queue_saas_revoke( $secret_id ) ) {
 			return;
 		}
 
@@ -160,7 +170,6 @@ final class Revoker {
 
 		$this->logging->log( 'SaaS revoke sync failed (' . $revoked->get_error_code() . '). Queueing retry; local revoke will continue.', __METHOD__, 'error' );
 
-		$cron = new Cron( $this->config, $this->logging );
 		$cron->queue_saas_revoke_retry( $secret_id );
 	}
 

@@ -73,7 +73,7 @@ final class SupportUser {
 	protected $role;
 
 	/**
-	 * Finds support users. Created on first use, because most requests don't look for any.
+	 * Created on the first support user lookup.
 	 *
 	 * @since 1.13.0
 	 *
