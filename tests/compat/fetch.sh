@@ -21,3 +21,4 @@ done
 
 fetch https://github.com/paragonie/sodium_compat/archive/refs/tags/v1.21.1.tar.gz sodium_compat
 fetch https://github.com/paragonie/random_compat/archive/refs/tags/v2.0.21.tar.gz random_compat
+fetch https://github.com/trustedlogin/client/archive/refs/tags/v1.11.0.tar.gz client-1.11.0

@@ -414,13 +414,60 @@ final class Uninstaller {
 				$this->revoke_at_saas( $secret_id );
 			}
 
-			// Role and endpoint are handled separately by the run.
-			$deleted = $support_user->delete( $identifier, false, false );
+			// Role and endpoint are handled separately by the run. An SDK older than 1.12.0
+			// doesn't confirm in delete() which user it found, so delete by ID instead.
+			$deleted = method_exists( $support_user, 'get_ids' )
+				? $support_user->delete( $identifier, false, false )
+				: $this->delete_user_by_id( $support_user, $user_id );
 
 			if ( true === $deleted ) {
 				++$this->report['support_users'];
 			}
 		}
+	}
+
+	/**
+	 * Deletes a support user from the current site, as {@see SupportUser::delete()} does.
+	 *
+	 * @since 1.12.0
+	 *
+	 * @param SupportUser $support_user The loaded class, which can be from an older SDK.
+	 * @param int         $user_id      A user whose identifier has been checked.
+	 *
+	 * @return bool Whether the user was deleted.
+	 */
+	private function delete_user_by_id( $support_user, $user_id ) {
+
+		require_once ABSPATH . 'wp-admin/includes/user.php';
+
+		$reassign_id = null;
+
+		if ( $this->config->get_setting( 'reassign_posts' ) ) {
+			$admins = get_users(
+				array(
+					'role'    => 'administrator',
+					'orderby' => 'registered',
+					'order'   => 'DESC',
+				)
+			);
+
+			foreach ( $admins as $admin ) {
+				if ( $admin->ID !== $user_id && in_array( 'administrator', $admin->roles, true ) ) {
+					$reassign_id = $admin->ID;
+					break;
+				}
+			}
+		}
+
+		$deleted = wp_delete_user( $user_id, $reassign_id );
+
+		if ( $deleted && is_multisite() && method_exists( $support_user, 'maybe_delete_from_network' ) ) {
+			require_once ABSPATH . 'wp-admin/includes/ms.php';
+
+			$support_user->maybe_delete_from_network( $user_id );
+		}
+
+		return (bool) $deleted;
 	}
 
 	/**

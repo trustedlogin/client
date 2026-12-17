@@ -661,6 +661,47 @@ class SupportUserQueryFiltersTest extends WP_UnitTestCase {
 		$this->assertNull( $not_found );
 	}
 
+	public function test_lookups_work_when_a_plugin_changes_the_returned_fields_last() {
+		list( $support_user_id, $identifier ) = $this->create_support_user();
+
+		foreach ( array( 'ID', 'all', array( 'ID', 'user_login' ) ) as $fields ) {
+			$change_fields = function ( $query ) use ( $fields ) {
+				$query->query_vars['fields'] = $fields;
+			};
+			$add_last      = function () use ( $change_fields ) {
+				add_action( 'pre_get_users', $change_fields, PHP_INT_MAX );
+			};
+			add_action( 'pre_get_users', $add_last );
+
+			$ids = $this->support_user->get_ids();
+			remove_action( 'pre_get_users', $change_fields, PHP_INT_MAX );
+			$found = $this->support_user->get( $identifier );
+			remove_action( 'pre_get_users', $change_fields, PHP_INT_MAX );
+			$all = $this->support_user->get_all();
+
+			remove_action( 'pre_get_users', $change_fields, PHP_INT_MAX );
+			remove_action( 'pre_get_users', $add_last );
+
+			$label = wp_json_encode( $fields );
+			$this->assertSame( array( $support_user_id ), $ids, $label );
+			$this->assertSame( $support_user_id, $found->ID, $label );
+			$this->assertSame( array( $support_user_id ), wp_list_pluck( $all, 'ID' ), $label );
+		}
+	}
+
+	public function test_delete_keeps_the_support_users_posts_when_no_admin_has_the_plugins_meta() {
+		$admin_id                             = self::factory()->user->create( array( 'role' => 'administrator', 'user_registered' => gmdate( 'Y-m-d H:i:s', time() + HOUR_IN_SECONDS ) ) );
+		list( $support_user_id, $identifier ) = $this->create_support_user();
+		$post_id                              = self::factory()->post->create( array( 'post_author' => $support_user_id ) );
+		add_action( 'pre_get_users', array( $this, 'sort_users_by_last_login' ) );
+
+		$this->support_user->delete( $identifier );
+
+		$post = get_post( $post_id );
+		$this->assertSame( 'publish', $post->post_status );
+		$this->assertSame( $admin_id, (int) $post->post_author );
+	}
+
 	public function test_get_ids_returns_only_holders_when_a_plugin_widens_the_sql() {
 		$this->create_member();
 		list( $support_user_id ) = $this->create_support_user();

@@ -13,6 +13,10 @@ if ( 'install' === $check ) {
 	define( 'WP_INSTALLING', true );
 }
 
+if ( 'uninstall-older-support-user' === $check ) {
+	define( 'COMPAT_OLDER_SUPPORT_USER', true );
+}
+
 // Holds back the output, so a check that logs in can still send cookies.
 ob_start();
 
@@ -215,6 +219,47 @@ switch ( $check ) {
 		$report     = TrustedLogin\Client::uninstall( $config );
 		$is_removed = ! get_user_by( 'id', $user_id ) && 0 < $report['log_files'];
 		compat_result( $is_removed, 'the support user or the log file still exists: ' . wp_json_encode( $report ) );
+		break;
+
+	case 'lookup-queries':
+		$user_ids = array();
+
+		for ( $i = 1; $i <= 5; $i++ ) {
+			$user_ids[] = wp_create_user( "agent-$i", 'password', "agent-$i@example.com" );
+			update_user_option( end( $user_ids ), 'tl_pro-block-builder_id', md5( $i ), true );
+		}
+
+		$support_user = new TrustedLogin\SupportUser( $config, new TrustedLogin\Logging( $config ) );
+		wp_cache_flush();
+		$before  = $wpdb->num_queries;
+		$found   = $support_user->get_ids();
+		$queries = $wpdb->num_queries - $before;
+		array_map( 'wp_delete_user', $user_ids );
+		compat_result( ! array_diff( $user_ids, $found ) && 3 >= $queries, count( $found ) . " users in $queries queries" );
+		break;
+
+	// Every user query matches every user, as a user search plugin can make it do.
+	case 'uninstall-older-support-user':
+		$user_id   = compat_create_support_user( $site_hash, $tomorrow );
+		$member_id = username_exists( 'member' );
+		$member_id = $member_id ? $member_id : wp_create_user( 'member', 'password', 'member@example.com' );
+
+		add_action(
+			'pre_user_query',
+			function ( $query ) {
+				global $wpdb;
+
+				$query->query_from  = "FROM $wpdb->users";
+				$query->query_where = 'WHERE 1=1';
+			}
+		);
+
+		$is_older = ! method_exists( 'TrustedLogin\\SupportUser', 'get_ids' );
+		TrustedLogin\Client::uninstall( $config );
+
+		$is_removed   = ! get_user_by( 'id', $user_id );
+		$members_stay = get_user_by( 'id', 1 ) && get_user_by( 'id', $member_id );
+		compat_result( $is_older && $is_removed && $members_stay, $is_removed ? 'a site member was removed' : 'the support user still exists' );
 		break;
 
 	default:

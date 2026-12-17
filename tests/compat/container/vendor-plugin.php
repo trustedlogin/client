@@ -10,6 +10,11 @@
 require '/cache/random_compat/lib/random.php';
 require '/cache/sodium_compat/autoload.php';
 
+// Two plugins from one vendor can share a PHP prefix: the active one has already loaded its own, older SupportUser.
+if ( defined( 'COMPAT_OLDER_SUPPORT_USER' ) ) {
+	require '/cache/client-1.11.0/src/SupportUser.php';
+}
+
 spl_autoload_register(
 	function ( $class_name ) {
 		$file = __DIR__ . '/src/' . substr( $class_name, strlen( 'TrustedLogin\\' ) ) . '.php';

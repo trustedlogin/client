@@ -169,12 +169,11 @@ final class SupportUser {
 			'meta_key'     => $this->user_identifier_meta_key, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
 			'meta_value'   => '', // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
 			'meta_compare' => 'EXISTS',
-			'fields'       => 'ID',
 		);
 
-		$user_ids = $this->query_users( $args );
+		$user_ids = $this->query_user_ids( $args );
 
-		return empty( $user_ids ) ? false : (int) $user_ids[0];
+		return empty( $user_ids ) ? false : $user_ids[0];
 	}
 
 	/**
@@ -533,13 +532,9 @@ final class SupportUser {
 			'meta_value' => $user_identifier_hash, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
 		);
 
-		foreach ( $this->query_users( $args ) as $user ) {
-			if ( get_user_option( $this->user_identifier_meta_key, $user->ID ) === $user_identifier_hash ) {
-				return $user;
-			}
-		}
+		$user_id = array_search( $user_identifier_hash, $this->get_identifiers( $this->query_user_ids( $args ) ), true );
 
-		return null;
+		return $user_id ? get_userdata( $user_id ) : null;
 	}
 
 	/**
@@ -573,7 +568,7 @@ final class SupportUser {
 	 * @return WP_User[]
 	 */
 	public function get_all() {
-		return $this->get_identifier_holders();
+		return array_map( 'get_userdata', $this->get_ids() );
 	}
 
 	/**
@@ -587,46 +582,48 @@ final class SupportUser {
 	 */
 	public function get_ids( $network_wide = false ) {
 
-		$args = array();
+		$args = array(
+			'number'       => 0, // Every user. WordPress 4.3 and older can't run a query with -1.
+			'meta_key'     => $this->user_identifier_meta_key, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+			'meta_compare' => 'EXISTS',
+			'meta_value'   => '', // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
+		);
 
 		if ( $network_wide && is_multisite() ) {
 			$args['blog_id'] = 0;
 		}
 
-		return array_map( 'intval', wp_list_pluck( $this->get_identifier_holders( $args ), 'ID' ) );
+		return array_keys( $this->get_identifiers( $this->query_user_ids( $args ) ) );
 	}
 
 	/**
-	 * Returns the users who hold this namespace's identifier.
+	 * Returns the identifiers of the users who hold one for this namespace, keyed by user ID.
 	 *
-	 * Another plugin can change the query's SQL or answer the query itself, so each user's identifier is checked.
+	 * Another plugin can change a query's SQL or answer the query itself, so a user ID from a query
+	 * is a support user only if it is in this list.
 	 *
 	 * @since 1.12.0
 	 *
-	 * @param array $args Additional WP_User_Query arguments.
+	 * @param int[] $user_ids User IDs.
 	 *
-	 * @return WP_User[]
+	 * @return array<int, string>
 	 */
-	private function get_identifier_holders( $args = array() ) {
+	private function get_identifiers( $user_ids ) {
 
-		$args['number']       = 0; // Every user. WordPress 4.3 and older can't run a query with -1.
-		$args['meta_key']     = $this->user_identifier_meta_key; // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
-		$args['meta_compare'] = 'EXISTS';
-		$args['meta_value']   = ''; // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
+		// Loads the users and their meta in two queries, however many there are.
+		cache_users( $user_ids );
 
-		$holders = array();
+		$identifiers = array();
 
-		foreach ( $this->query_users( $args ) as $user ) {
-			$user_identifier = get_user_option( $this->user_identifier_meta_key, $user->ID );
+		foreach ( $user_ids as $user_id ) {
+			$identifier = get_user_option( $this->user_identifier_meta_key, $user_id );
 
-			if ( ! is_string( $user_identifier ) || '' === $user_identifier ) {
-				continue;
+			if ( is_string( $identifier ) && '' !== $identifier ) {
+				$identifiers[ $user_id ] = $identifier;
 			}
-
-			$holders[] = $user;
 		}
 
-		return $holders;
+		return $identifiers;
 	}
 
 	/**
@@ -639,16 +636,17 @@ final class SupportUser {
 	 *
 	 * @since 1.12.0
 	 *
-	 * @param array $args WP_User_Query arguments.
+	 * @param array $args WP_User_Query arguments. `fields` is always `ID`.
 	 *
-	 * @return array User IDs or WP_User objects, depending on `fields`.
+	 * @return int[]
 	 *
 	 * @throws \Exception When a `pre_get_users` callback throws; our callbacks are removed first.
 	 */
-	private function query_users( $args ) {
+	private function query_user_ids( $args ) {
 		global $wp_filter;
 
 		$args['count_total'] = false;
+		$args['fields']      = 'ID';
 
 		// No arguments, so the constructor runs nothing yet.
 		$query = new WP_User_Query();
@@ -704,7 +702,13 @@ final class SupportUser {
 
 		$query->query();
 
-		return (array) $query->get_results();
+		$user_ids = array();
+
+		foreach ( (array) $query->get_results() as $user ) {
+			$user_ids[] = (int) ( isset( $user->ID ) ? $user->ID : $user );
+		}
+
+		return array_values( array_filter( $user_ids ) );
 	}
 
 	/**
@@ -802,11 +806,10 @@ final class SupportUser {
 			return false;
 		}
 
-		$holders = $this->query_users(
+		$holders = $this->query_user_ids(
 			array(
 				'role'   => $this->role->get_name(),
 				'number' => 1,
-				'fields' => 'ID',
 			)
 		);
 
@@ -825,7 +828,6 @@ final class SupportUser {
 
 		$args = array(
 			'number'       => 1,
-			'fields'       => 'ID',
 			'meta_key'     => $this->user_identifier_meta_key, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
 			'meta_compare' => 'EXISTS',
 		);
@@ -834,7 +836,7 @@ final class SupportUser {
 			$args['blog_id'] = 0;
 		}
 
-		$user_ids = $this->query_users( $args );
+		$user_ids = $this->query_user_ids( $args );
 
 		return ! empty( $user_ids );
 	}
@@ -1012,7 +1014,7 @@ final class SupportUser {
 		}
 
 		// TODO: Add a filter to modify who gets auto-reassigned.
-		$admins = get_users(
+		$admin_ids = $this->query_user_ids(
 			array(
 				'role'    => 'administrator',
 				'orderby' => 'registered',
@@ -1021,7 +1023,7 @@ final class SupportUser {
 			)
 		);
 
-		$reassign_id = empty( $admins ) ? null : $admins[0]->ID;
+		$reassign_id = empty( $admin_ids ) ? null : $admin_ids[0];
 
 		// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_var_export
 		$this->logging->log( 'Reassign user ID: ' . var_export( $reassign_id, true ), __METHOD__, 'info' );

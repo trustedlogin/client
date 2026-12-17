@@ -123,7 +123,9 @@ check "revoke link" support-user-removed
 check "scheduled removal" scheduled-removal
 check "scheduled removal, with plugins that change user queries" scheduled-removal-changed-queries
 check "expired access cleanup" expired-access-cleanup
+check "support user lookup in 3 queries" lookup-queries
 check "uninstall" uninstall
+check "uninstall, with an older SupportUser loaded" uninstall-older-support-user
 check "log folder that can't be written" log-folder-missing
 
 [ "$failures" -eq 0 ]
