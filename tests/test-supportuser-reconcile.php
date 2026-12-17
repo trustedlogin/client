@@ -13,12 +13,22 @@
 
 namespace TrustedLogin;
 
+use TrustedLogin\Tests\Helpers\SupportUserFixtureTrait;
 use WP_UnitTestCase;
+
+require_once __DIR__ . '/Helpers/SupportUserFixtureTrait.php';
 
 class SupportUserReconcileTest extends WP_UnitTestCase {
 
+	use SupportUserFixtureTrait;
+
 	const NS = 'reconcile-vendor';
 	const NS_OTHER = 'reconcile-other-vendor';
+
+	public function tearDown(): void {
+		unset( $GLOBALS['trustedlogin_admin_recovery_attempted'] );
+		parent::tearDown();
+	}
 
 	/**
 	 * Builds a SupportUser bound to the given namespace.
@@ -64,7 +74,7 @@ class SupportUserReconcileTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * Creates a support user for a namespace.
+	 * Creates a support user that get_all() finds.
 	 *
 	 * @param string   $ns         Namespace.
 	 * @param int|null $expires    Expiration timestamp, or null to write none.
@@ -72,22 +82,9 @@ class SupportUserReconcileTest extends WP_UnitTestCase {
 	 *
 	 * @return int User ID.
 	 */
-	private function seed_support_user( $ns, $expires, $registered = '2020-01-01 00:00:00' ) {
-		$user_id = self::factory()->user->create(
-			array(
-				'role'            => 'editor',
-				'user_registered' => $registered,
-			)
-		);
+	private function seed_visible_support_user( $ns, $expires, $registered = '2020-01-01 00:00:00' ) {
+		list( $user_id ) = $this->seed_support_user( $ns, $expires, $registered );
 
-		update_user_option( $user_id, 'tl_' . $ns . '_id', md5( wp_generate_uuid4() ), true );
-		update_user_option( $user_id, 'tl_' . $ns . '_site_hash', str_repeat( 'b', 32 ), true );
-
-		if ( ! is_null( $expires ) ) {
-			update_user_option( $user_id, 'tl_' . $ns . '_expires', $expires );
-		}
-
-		$this->assertInstanceOf( \WP_User::class, get_user_by( 'id', $user_id ), 'fixture: the seeded user must exist' );
 		$this->assertContains(
 			$user_id,
 			wp_list_pluck( $this->support_user_for( $ns )->get_all(), 'ID' ),
@@ -101,7 +98,7 @@ class SupportUserReconcileTest extends WP_UnitTestCase {
 	 * The case the sweep exists for: expiry passed, cron consumed, user left.
 	 */
 	public function test_sweep_deletes_a_support_user_whose_expiry_has_passed() {
-		$user_id = $this->seed_support_user( self::NS, time() - HOUR_IN_SECONDS );
+		$user_id = $this->seed_visible_support_user( self::NS, time() - HOUR_IN_SECONDS );
 
 		$deleted = $this->sweep( self::NS );
 
@@ -113,7 +110,7 @@ class SupportUserReconcileTest extends WP_UnitTestCase {
 	 * Access that has not expired must be left alone.
 	 */
 	public function test_sweep_keeps_a_support_user_whose_access_is_still_valid() {
-		$user_id = $this->seed_support_user( self::NS, time() + WEEK_IN_SECONDS );
+		$user_id = $this->seed_visible_support_user( self::NS, time() + WEEK_IN_SECONDS );
 
 		$deleted = $this->sweep( self::NS );
 
@@ -127,7 +124,7 @@ class SupportUserReconcileTest extends WP_UnitTestCase {
 	 * already treats that state as expired.
 	 */
 	public function test_sweep_deletes_a_support_user_that_has_no_expiration() {
-		$user_id = $this->seed_support_user( self::NS, null );
+		$user_id = $this->seed_visible_support_user( self::NS, null );
 
 		$deleted = $this->sweep( self::NS );
 
@@ -141,7 +138,7 @@ class SupportUserReconcileTest extends WP_UnitTestCase {
 	 * TrustedLogin, the sweep must leave it.
 	 */
 	public function test_sweep_keeps_a_just_created_user_that_has_no_expiration_yet() {
-		$user_id = $this->seed_support_user( self::NS, null, gmdate( 'Y-m-d H:i:s' ) );
+		$user_id = $this->seed_visible_support_user( self::NS, null, gmdate( 'Y-m-d H:i:s' ) );
 
 		$deleted = $this->sweep( self::NS );
 
@@ -157,8 +154,8 @@ class SupportUserReconcileTest extends WP_UnitTestCase {
 	 * The sweep must only touch its own namespace.
 	 */
 	public function test_sweep_leaves_another_namespaces_expired_user_alone() {
-		$mine   = $this->seed_support_user( self::NS, time() - HOUR_IN_SECONDS );
-		$theirs = $this->seed_support_user( self::NS_OTHER, time() - HOUR_IN_SECONDS );
+		$mine   = $this->seed_visible_support_user( self::NS, time() - HOUR_IN_SECONDS );
+		$theirs = $this->seed_visible_support_user( self::NS_OTHER, time() - HOUR_IN_SECONDS );
 
 		$deleted = $this->sweep( self::NS );
 
@@ -206,7 +203,7 @@ class SupportUserReconcileTest extends WP_UnitTestCase {
 	 * Firing the core hook must actually remove an expired support user.
 	 */
 	public function test_firing_the_core_hook_deletes_an_expired_support_user() {
-		$user_id = $this->seed_support_user( self::NS, time() - HOUR_IN_SECONDS );
+		$user_id = $this->seed_visible_support_user( self::NS, time() - HOUR_IN_SECONDS );
 
 		$this->client_for( self::NS )->init();
 
@@ -300,7 +297,7 @@ class SupportUserReconcileTest extends WP_UnitTestCase {
 	 * @return int User ID.
 	 */
 	private function seed_revocable_user( $ns ) {
-		$user_id = $this->seed_support_user( $ns, time() - HOUR_IN_SECONDS );
+		$user_id = $this->seed_visible_support_user( $ns, time() - HOUR_IN_SECONDS );
 
 		update_user_option( $user_id, 'tl_' . $ns . '_site_hash', str_repeat( 'b', 32 ), true );
 
@@ -425,18 +422,153 @@ class SupportUserReconcileTest extends WP_UnitTestCase {
 	// Fallback when core's event is not scheduled
 	// ---------------------------------------------------------------
 
+	public function test_revoke_all_reports_an_unreadable_identifier_and_continues() {
+		$broken = $this->seed_revocable_user( self::NS );
+		$other  = $this->seed_revocable_user( self::NS );
+		$client = $this->client_for( self::NS );
+		$this->record_saas_requests( array( 'response' => array( 'code' => 204 ), 'body' => '', 'headers' => array() ) );
+		$reads = 0;
+		add_filter(
+			'get_user_option_tl_' . self::NS . '_id',
+			function ( $id, $option, $user ) use ( $broken, &$reads ) {
+				if ( $broken === $user->ID && ++$reads > 1 ) {
+					return new \WP_Error( 'unavailable' );
+				}
+				return $id;
+			},
+			10,
+			3
+		);
+		$result = $client->revoke_access( 'all' );
+		$this->assertWPError( $result );
+		$this->assertSame( 'support_user_not_deleted', $result->get_error_code() );
+		$this->assertNotFalse( get_userdata( $broken ) );
+		$this->assertFalse( get_userdata( $other ) );
+	}
+
+	public function test_deferred_cleanup_discards_its_own_notice_after_a_renewal() {
+		$user_id = $this->seed_revocable_user( self::NS );
+		$key = 'tl_' . self::NS . '_pending_saas_revoke';
+		$requests = $this->record_saas_requests( new \WP_Error( 'offline', 'offline' ) );
+		$this->client_for( self::NS )->init();
+		add_filter( 'trustedlogin/' . self::NS . '/defer_revoke', '__return_true' );
+		add_filter( 'pre_update_option_' . $key, function ( $value ) use ( $user_id ) {
+			update_user_option( $user_id, 'tl_' . self::NS . '_expires', time() + WEEK_IN_SECONDS );
+			return $value;
+		} );
+
+		$config = $this->config_for( self::NS );
+		$identifier = $this->support_user_for( self::NS )->get_user_identifier( $user_id );
+		$revoker = new Revoker( $config, new Logging( $config ) );
+		$revoker->revoke( $identifier, true, true );
+		$this->assertGreaterThan( time(), get_user_option( 'tl_' . self::NS . '_expires', $user_id ) );
+		$this->assertFalse( get_option( $key ) );
+		$this->assertCount( 0, $requests );
+	}
+
+	public function test_delivery_an_extension_during_the_expiry_request_survives_a_late_failure() {
+		$user_id = $this->seed_revocable_user( self::NS );
+		$expires = time() + WEEK_IN_SECONDS;
+		$requests = $this->record_saas_requests( new \WP_Error( 'offline', 'offline' ) );
+		add_filter(
+			'pre_http_request',
+			function ( $response ) use ( $user_id, $expires ) {
+				update_user_option( $user_id, 'tl_' . self::NS . '_expires', $expires );
+				return $response;
+			},
+			11
+		);
+		$hook = 'trustedlogin/' . self::NS . '/access/revoked';
+		$before = did_action( $hook );
+
+		$this->sweep( self::NS );
+
+		$this->assertCount( 1, $requests );
+		$this->assertNotFalse( get_userdata( $user_id ) );
+		$this->assertSame( $expires, (int) get_user_option( 'tl_' . self::NS . '_expires', $user_id ) );
+		$this->assertSame( $before, did_action( $hook ) );
+		$this->assertFalse( get_option( 'tl_' . self::NS . '_pending_saas_revoke' ) );
+	}
+
+	public function test_throwing_http_filter_does_not_interrupt_local_removal_or_retry() {
+		$user_id  = $this->seed_revocable_user( self::NS );
+		$client   = $this->client_for( self::NS );
+		$requests = $this->record_saas_requests( new \WP_Error( 'offline', 'offline' ) );
+		add_filter(
+			'pre_http_request',
+			function () {
+				throw new \TypeError( 'HTTP adapter failed' );
+			},
+			11
+		);
+		$identifier = $this->support_user_for( self::NS )->get_user_identifier( get_userdata( $user_id ) );
+		$this->assertTrue( $client->revoke_access( $identifier ) );
+		$this->assertFalse( get_userdata( $user_id ) );
+		$this->assertCount( 1, $requests );
+		$this->assertSame( array( 1 ), array_values( get_option( 'tl_' . self::NS . '_pending_saas_revoke', array() ) ) );
+	}
+
+	public function test_recovery_can_send_one_notice_when_the_queue_cannot_be_saved() {
+		$this->log_in_administrator();
+		wp_unschedule_hook( Cron::RECONCILE_HOOK );
+		Utils::delete_transient( sprintf( Cron::RECONCILE_FALLBACK_TRANSIENT, self::NS ) );
+		$config   = $this->config_for( self::NS );
+		$cron     = new Cron( $config, new Logging( $config ) );
+		$requests = $this->record_saas_requests( array( 'response' => array( 'code' => 204 ), 'headers' => array(), 'body' => '' ) );
+		$first    = $this->seed_revocable_user( self::NS );
+		$second   = $this->seed_revocable_user( self::NS );
+		update_user_option( $second, 'tl_' . self::NS . '_site_hash', wp_generate_uuid4(), true );
+		add_filter( 'pre_update_option_tl_' . self::NS . '_pending_saas_revoke', '__return_false' );
+
+		$cron->maybe_reconcile_without_core_event();
+
+		$this->assertFalse( get_userdata( $first ) );
+		$this->assertFalse( get_userdata( $second ) );
+		$this->assertCount( 1, $requests );
+		$this->assertStringStartsWith( 'DELETE ', $requests[0] );
+	}
+
+	public function test_admin_sweep_removes_every_expired_user_but_sends_only_one_notification_across_vendors() {
+		unset( $GLOBALS['trustedlogin_admin_recovery_attempted'] );
+		$this->log_in_administrator();
+		wp_unschedule_hook( Cron::RECONCILE_HOOK );
+		$requests = $this->record_saas_requests( new \WP_Error( 'offline', 'offline' ) );
+		$pending  = array();
+		foreach ( array( self::NS, self::NS_OTHER ) as $ns ) {
+			$config = $this->config_for( $ns );
+			$cron   = new Cron( $config, new Logging( $config ) );
+			$cron->init();
+			Utils::delete_transient( sprintf( Cron::RECONCILE_FALLBACK_TRANSIENT, $ns ) );
+			add_filter( 'trustedlogin/' . $ns . '/meets_ssl_requirement', '__return_true' );
+			$users = array();
+			for ( $i = 0; $i < 2; ++$i ) {
+				$id = $this->seed_revocable_user( $ns );
+				update_user_option( $id, 'tl_' . $ns . '_site_hash', wp_generate_uuid4(), true );
+				$users[] = $id;
+			}
+			$cron->maybe_reconcile_without_core_event();
+			foreach ( $users as $id ) {
+				$this->assertFalse( get_userdata( $id ) );
+			}
+			$pending = array_merge( $pending, get_option( 'tl_' . $ns . '_pending_saas_revoke', array() ) );
+		}
+		$this->assertCount( 1, $requests );
+		$this->assertCount( 4, $pending );
+		$this->assertSame( 1, array_sum( $pending ) );
+	}
+
 	public function test_admin_page_load_runs_the_sweep_once_an_hour_when_core_event_is_missing() {
 		$this->log_in_administrator();
 		$cron = new Cron( $this->config_for( self::NS ), new Logging( $this->config_for( self::NS ) ) );
 		wp_unschedule_hook( Cron::RECONCILE_HOOK );
 		Utils::delete_transient( sprintf( Cron::RECONCILE_FALLBACK_TRANSIENT, self::NS ) );
 
-		$first = $this->seed_support_user( self::NS, time() - HOUR_IN_SECONDS );
+		$first = $this->seed_visible_support_user( self::NS, time() - HOUR_IN_SECONDS );
 		$cron->maybe_reconcile_without_core_event();
 
 		$this->assertFalse( get_user_by( 'id', $first ), 'with no core event, an admin page load must run the sweep' );
 
-		$second = $this->seed_support_user( self::NS, time() - HOUR_IN_SECONDS );
+		$second = $this->seed_visible_support_user( self::NS, time() - HOUR_IN_SECONDS );
 		$cron->maybe_reconcile_without_core_event();
 
 		$this->assertInstanceOf( \WP_User::class, get_user_by( 'id', $second ), 'the fallback runs at most once an hour' );
@@ -452,7 +584,7 @@ class SupportUserReconcileTest extends WP_UnitTestCase {
 			wp_schedule_event( time() + HOUR_IN_SECONDS, 'hourly', Cron::RECONCILE_HOOK );
 		}
 
-		$user_id = $this->seed_support_user( self::NS, time() - HOUR_IN_SECONDS );
+		$user_id = $this->seed_visible_support_user( self::NS, time() - HOUR_IN_SECONDS );
 		$cron->maybe_reconcile_without_core_event();
 
 		$this->assertInstanceOf( \WP_User::class, get_user_by( 'id', $user_id ), 'the core event runs the sweep; admin pages must not' );
@@ -483,7 +615,7 @@ class SupportUserReconcileTest extends WP_UnitTestCase {
 		wp_schedule_event( time() - 2 * HOUR_IN_SECONDS, 'hourly', Cron::RECONCILE_HOOK );
 		Utils::delete_transient( sprintf( Cron::RECONCILE_FALLBACK_TRANSIENT, self::NS ) );
 
-		$user_id = $this->seed_support_user( self::NS, time() - HOUR_IN_SECONDS );
+		$user_id = $this->seed_visible_support_user( self::NS, time() - HOUR_IN_SECONDS );
 		$cron->maybe_reconcile_without_core_event();
 
 		$this->assertFalse( get_user_by( 'id', $user_id ), 'an overdue core event must not block the admin fallback' );
@@ -498,7 +630,7 @@ class SupportUserReconcileTest extends WP_UnitTestCase {
 		wp_unschedule_hook( Cron::RECONCILE_HOOK );
 		Utils::delete_transient( sprintf( Cron::RECONCILE_FALLBACK_TRANSIENT, self::NS ) );
 
-		$user_id = $this->seed_support_user( self::NS, time() - HOUR_IN_SECONDS );
+		$user_id = $this->seed_visible_support_user( self::NS, time() - HOUR_IN_SECONDS );
 		$cron->maybe_reconcile_without_core_event();
 
 		$this->assertInstanceOf( \WP_User::class, get_user_by( 'id', $user_id ), 'an anonymous admin-post or admin-ajax request must not run the sweep' );
@@ -511,7 +643,7 @@ class SupportUserReconcileTest extends WP_UnitTestCase {
 		wp_unschedule_hook( Cron::RECONCILE_HOOK );
 		Utils::delete_transient( sprintf( Cron::RECONCILE_FALLBACK_TRANSIENT, self::NS ) );
 
-		$user_id = $this->seed_support_user( self::NS, time() - HOUR_IN_SECONDS );
+		$user_id = $this->seed_visible_support_user( self::NS, time() - HOUR_IN_SECONDS );
 		$cron->maybe_reconcile_without_core_event();
 
 		$this->assertInstanceOf( \WP_User::class, get_user_by( 'id', $user_id ) );
@@ -524,7 +656,7 @@ class SupportUserReconcileTest extends WP_UnitTestCase {
 		Utils::delete_transient( sprintf( Cron::RECONCILE_FALLBACK_TRANSIENT, self::NS ) );
 		add_filter( 'wp_doing_ajax', '__return_true' );
 
-		$user_id = $this->seed_support_user( self::NS, time() - HOUR_IN_SECONDS );
+		$user_id = $this->seed_visible_support_user( self::NS, time() - HOUR_IN_SECONDS );
 		$cron->maybe_reconcile_without_core_event();
 
 		remove_filter( 'wp_doing_ajax', '__return_true' );
@@ -591,8 +723,8 @@ class SupportUserReconcileTest extends WP_UnitTestCase {
 	 * Access extended while the sweep is revoking others must be kept.
 	 */
 	public function test_sweep_keeps_a_user_whose_access_is_extended_during_the_sweep() {
-		$first  = $this->seed_support_user( self::NS, time() - HOUR_IN_SECONDS );
-		$second = $this->seed_support_user( self::NS, time() - HOUR_IN_SECONDS );
+		$first  = $this->seed_visible_support_user( self::NS, time() - HOUR_IN_SECONDS );
+		$second = $this->seed_visible_support_user( self::NS, time() - HOUR_IN_SECONDS );
 
 		$extend = function () use ( $first, $second ) {
 			foreach ( array( $first, $second ) as $user_id ) {
@@ -621,7 +753,7 @@ class SupportUserReconcileTest extends WP_UnitTestCase {
 			$this->markTestSkipped( 'Multisite only.' );
 		}
 
-		$user_id  = $this->seed_support_user( self::NS, time() - HOUR_IN_SECONDS );
+		$user_id  = $this->seed_visible_support_user( self::NS, time() - HOUR_IN_SECONDS );
 		$sub_site = self::factory()->blog->create();
 
 		add_user_to_blog( $sub_site, $user_id, 'editor' );
@@ -653,7 +785,7 @@ class SupportUserReconcileTest extends WP_UnitTestCase {
 			$this->markTestSkipped( 'Multisite only.' );
 		}
 
-		$user_id = $this->seed_support_user( self::NS, time() - HOUR_IN_SECONDS );
+		$user_id = $this->seed_visible_support_user( self::NS, time() - HOUR_IN_SECONDS );
 
 		$this->assertSame( 1, $this->sweep( self::NS ) );
 		$this->assertFalse( get_user_by( 'id', $user_id ), 'a user who belongs to no site must be deleted from the network' );
@@ -675,7 +807,7 @@ class SupportUserReconcileTest extends WP_UnitTestCase {
 
 		$this->assertInstanceOf( \WP_Role::class, $role, 'fixture: the cloned role must exist' );
 
-		$expired = $this->seed_support_user( self::NS, time() - HOUR_IN_SECONDS );
+		$expired = $this->seed_visible_support_user( self::NS, time() - HOUR_IN_SECONDS );
 
 		self::factory()->user->create( array( 'role' => $role->name ) );
 
@@ -746,7 +878,7 @@ class SupportUserReconcileTest extends WP_UnitTestCase {
 			$this->markTestSkipped( 'Multisite only.' );
 		}
 
-		$user_id  = $this->seed_support_user( self::NS, time() + WEEK_IN_SECONDS );
+		$user_id  = $this->seed_visible_support_user( self::NS, time() + WEEK_IN_SECONDS );
 		$sub_site = self::factory()->blog->create();
 
 		add_user_to_blog( $sub_site, $user_id, 'editor' );
@@ -775,10 +907,10 @@ class SupportUserReconcileTest extends WP_UnitTestCase {
 		$sub_site = self::factory()->blog->create();
 
 		switch_to_blog( $sub_site );
-		$this->seed_support_user( self::NS, time() + WEEK_IN_SECONDS );
+		$this->seed_visible_support_user( self::NS, time() + WEEK_IN_SECONDS );
 		restore_current_blog();
 
-		$expired = $this->seed_support_user( self::NS, time() - HOUR_IN_SECONDS );
+		$expired = $this->seed_visible_support_user( self::NS, time() - HOUR_IN_SECONDS );
 
 		$this->assertSame( 1, $this->sweep( self::NS ) );
 		$this->assertFalse( get_user_by( 'id', $expired ) );
@@ -868,7 +1000,7 @@ class SupportUserReconcileTest extends WP_UnitTestCase {
 			$this->markTestSkipped( 'Multisite only.' );
 		}
 
-		$user_id  = $this->seed_support_user( self::NS, time() - HOUR_IN_SECONDS );
+		$user_id  = $this->seed_visible_support_user( self::NS, time() - HOUR_IN_SECONDS );
 		$sub_site = self::factory()->blog->create();
 		add_user_to_blog( $sub_site, $user_id, 'editor' );
 

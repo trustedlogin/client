@@ -553,7 +553,10 @@ final class Config {
 		}
 
 		if ( is_null( $default_value ) ) {
-			$default_value = $this->get_multi_array_value( $this->get_default_settings(), $key );
+			// Only asset paths depend on the current site's filtered plugin URL.
+			$needs_paths   = 'paths' === $key || 0 === strpos( $key, 'paths/' );
+			$defaults      = $needs_paths ? $this->get_default_settings() : $this->default_settings;
+			$default_value = $this->get_multi_array_value( $defaults, $key );
 		}
 
 		if ( empty( $settings ) || ! is_array( $settings ) ) {

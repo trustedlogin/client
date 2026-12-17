@@ -370,119 +370,71 @@ final class Uninstaller {
 	 */
 	private function support_user_ids( $network_wide = false ) {
 
-		$support_user = new SupportUser( $this->config, $this->logging );
+		$query = new SupportUserQuery( $this->config, $this->logging );
 
-		// When two plugins share a PHP prefix, the active one may have loaded an SDK older than 1.12.0.
-		if ( method_exists( $support_user, 'get_ids' ) ) {
-			return $support_user->get_ids( $network_wide );
-		}
-
-		$args = array(
-			'meta_key'     => $support_user->user_identifier_meta_key, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key -- @phpstan-ignore-line
-			'meta_compare' => 'EXISTS',
-			'fields'       => 'ID',
-			'number'       => 0,
-		);
-
-		if ( $network_wide && is_multisite() ) {
-			$args['blog_id'] = 0;
-		}
-
-		$user_ids = array();
-
-		foreach ( get_users( $args ) as $user ) {
-			$user_id    = (int) ( is_object( $user ) ? $user->ID : $user );
-			$identifier = get_user_option( $support_user->user_identifier_meta_key, $user_id ); // @phpstan-ignore-line
-
-			// Another plugin can make the query return users who hold no identifier.
-			if ( is_string( $identifier ) && '' !== $identifier ) {
-				$user_ids[] = $user_id;
-			}
-		}
-
-		return $user_ids;
+		return array_keys( $query->get_identifiers( $network_wide ) );
 	}
 
 	/**
-	 * Deletes this site's support users through {@see SupportUser::delete()},
-	 * which reassigns their posts.
+	 * Deletes this site's support users.
 	 *
 	 * @since 1.11.0
 	 */
 	private function delete_support_users() {
 
 		$support_user = new SupportUser( $this->config, $this->logging );
-		$endpoint     = new Endpoint( $this->config, $this->logging );
+		$revoker      = new Revoker( $this->config, $this->logging );
+		$user_ids     = $this->support_user_ids();
 
-		foreach ( $this->support_user_ids() as $user_id ) {
-			// Read from this user: an SDK older than 1.12.0 can return another user for the identifier.
-			$site_hash = $support_user->get_site_hash( $user_id );
-
-			if ( is_string( $site_hash ) && '' !== $site_hash ) {
-				$secret_id = $endpoint->generate_secret_id( $site_hash );
-
-				if ( is_string( $secret_id ) ) {
-					$this->revoke_at_saas( $secret_id );
-				}
+		foreach ( $user_ids as $user_id ) {
+			$secret_id = $revoker->get_revoke_id( $user_id );
+			$has_id    = is_string( $secret_id );
+			if ( $has_id ) {
+				$this->revoke_at_saas( $secret_id );
 			}
 
-			// Role and endpoint are handled separately by the run. An SDK older than 1.12.0
-			// doesn't confirm in delete() which user it found, so delete by ID instead.
-			$deleted = method_exists( $support_user, 'get_ids' )
-				? $support_user->delete( $support_user->get_user_identifier( $user_id ), false, false )
-				: $this->delete_user_by_id( $support_user, $user_id );
-
-			if ( true === $deleted ) {
+			$removed = $this->delete_support_user( $support_user, $user_id );
+			if ( $removed ) {
 				++$this->report['support_users'];
 			}
 		}
 	}
 
 	/**
-	 * Deletes a support user from the current site, as {@see SupportUser::delete()} does.
+	 * Deletes a support user from the current site and gives their posts to an admin.
 	 *
-	 * @since 1.12.0
+	 * Doesn't use {@see SupportUser::delete()}: when two plugins share a PHP prefix, the active one can have
+	 * loaded an older SupportUser, whose delete() can pick another user.
+	 *
+	 * @since 1.13.0
 	 *
 	 * @param SupportUser $support_user The loaded class, which can be from an older SDK.
 	 * @param int         $user_id      A user whose identifier has been checked.
 	 *
-	 * @return bool Whether the user was deleted.
+	 * @return bool Whether the user was removed from this site.
 	 */
-	private function delete_user_by_id( $support_user, $user_id ) {
+	private function delete_support_user( $support_user, $user_id ) {
 
 		require_once ABSPATH . 'wp-admin/includes/user.php';
 
 		$reassign_id = null;
 
 		if ( $this->config->get_setting( 'reassign_posts' ) ) {
-			$admins = get_users(
-				array(
-					'role'    => 'administrator',
-					'orderby' => 'registered',
-					'order'   => 'DESC',
-					'fields'  => 'ID',
-				)
-			);
-
-			foreach ( $admins as $admin_id ) {
-				$admin = get_userdata( is_object( $admin_id ) ? $admin_id->ID : $admin_id );
-
-				if ( $admin && $admin->ID !== $user_id && ! empty( $admin->caps['administrator'] ) ) {
-					$reassign_id = $admin->ID;
-					break;
-				}
-			}
+			$query       = new SupportUserQuery( $this->config, $this->logging );
+			$reassign_id = $query->get_user_id_with_role( 'administrator', $user_id );
 		}
 
 		$deleted = wp_delete_user( $user_id, $reassign_id );
 
-		if ( $deleted && is_multisite() ) {
+		$removed       = $deleted && ! SupportUserQuery::is_on_site( $user_id );
+		$check_network = $removed && is_multisite();
+		if ( $check_network ) {
 			require_once ABSPATH . 'wp-admin/includes/ms.php';
 
 			$support_user->maybe_delete_from_network( $user_id );
 		}
 
-		return (bool) $deleted;
+		return $removed;
 	}
 
 	/**
@@ -535,13 +487,8 @@ final class Uninstaller {
 	 */
 	private function revoke_pending_saas_revokes() {
 
-		$queue = get_option( 'tl_' . $this->ns . '_pending_saas_revoke', array() );
-
-		if ( ! is_array( $queue ) ) {
-			return;
-		}
-
-		foreach ( array_keys( $queue ) as $secret_id ) {
+		$queue = new RevokeQueue( $this->ns );
+		foreach ( array_keys( $queue->read() ) as $secret_id ) {
 			$this->revoke_at_saas( (string) $secret_id );
 		}
 	}
@@ -723,6 +670,8 @@ final class Uninstaller {
 			sprintf( Config::WEBHOOK_URL_OPTION_KEY_TEMPLATE, $this->ns ),
 			'tl_' . $this->ns . '_log_salt',
 			'tl_' . $this->ns . '_pending_saas_revoke',
+			'tl_' . $this->ns . '_pending_saas_revoke_active',
+			'tl_' . $this->ns . '_pending_saas_revoke_fallback',
 			(string) $vendor_public_key_option,
 			'tl-' . $this->ns . '-used_accesskeys',
 			'tl-' . $this->ns . '-in_lockdown',

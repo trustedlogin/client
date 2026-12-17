@@ -122,7 +122,6 @@ services:
       # changes are exercised without any build step.
       - ../..:/var/www/html/wp-content/plugins/trustedlogin-client:ro
       - ./mu-plugins/client-fake-saas.php:/var/www/html/wp-content/mu-plugins/client-fake-saas.php
-      - ./mu-plugins/tl-extra-referer.php:/var/www/html/wp-content/mu-plugins/tl-extra-referer.php
       - ./mu-plugins/tl-webhook-capture.php:/var/www/html/wp-content/mu-plugins/tl-webhook-capture.php
       - ./mu-plugins/tl-wf-compat-harness.php:/var/www/html/wp-content/mu-plugins/tl-wf-compat-harness.php
       - ./mu-plugins/tl-response-injector.php:/var/www/html/wp-content/mu-plugins/tl-response-injector.php
@@ -195,7 +194,6 @@ services:
       - ./mu-plugins/tl-test-harness.php:/var/www/html/wp-content/mu-plugins/tl-test-harness.php
       - ./mu-plugins/tl-second-namespace.php:/var/www/html/wp-content/mu-plugins/tl-second-namespace.php
       - ./mu-plugins/client-fake-saas.php:/var/www/html/wp-content/mu-plugins/client-fake-saas.php
-      - ./mu-plugins/tl-extra-referer.php:/var/www/html/wp-content/mu-plugins/tl-extra-referer.php
       - ./mu-plugins/tl-webhook-capture.php:/var/www/html/wp-content/mu-plugins/tl-webhook-capture.php
       - ./mu-plugins/tl-wf-compat-harness.php:/var/www/html/wp-content/mu-plugins/tl-wf-compat-harness.php
       - ./mu-plugins/tl-response-injector.php:/var/www/html/wp-content/mu-plugins/tl-response-injector.php

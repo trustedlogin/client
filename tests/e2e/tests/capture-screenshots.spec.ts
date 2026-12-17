@@ -1,7 +1,7 @@
 /**
  * Screenshot capture for login-feedback documentation.
  *
- * Drives each UX state end-to-end against the real stack and saves PNGs into
+ * Saves the images that docs/Client/login-feedback-flow.md shows, under the names it uses, into
  * the TrustedLogin docs site at
  *   <TL_DOCS_REPO>/static/img/client/login-feedback/
  *
@@ -12,7 +12,7 @@
  *
  * Override with the `TL_DOCS_STATIC_DIR` env var to point elsewhere.
  *
- * Run: `npx playwright test capture-screenshots.spec.ts`
+ * Run: `CAPTURE_SCREENSHOTS=1 npx playwright test capture-screenshots.spec.ts`
  */
 
 import { test, BrowserContext, Page } from '@playwright/test';
@@ -20,6 +20,7 @@ import { execFileSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import { wpCli, resetClientState as resetClientStateShared, fillWpLogin, exchangeAccessKey } from './_helpers';
+import { GrantForm } from './helpers/grant-form';
 
 const DEFAULT_DOCS_DIR = path.resolve(
     __dirname,
@@ -109,18 +110,13 @@ async function loginClientAdmin( ctx: BrowserContext ) {
     await p.close();
 }
 
-async function grantAndCaptureSecrets( ctx: BrowserContext, captureForm = false ): Promise<{
+async function grantAndCaptureSecrets( ctx: BrowserContext ): Promise<{
     key: string; endpoint: string; identifier: string;
 }> {
     await loginClientAdmin( ctx );
     const vp = await ctx.newPage();
     await vp.goto( VENDOR_STATE.form_page_url, { waitUntil: 'domcontentloaded' } );
     await vp.locator( '.tl-grant-access' ).waitFor( { state: 'visible', timeout: 15_000 } );
-
-    if ( captureForm ) {
-        await vp.locator( '.tl-grant-access' ).scrollIntoViewIfNeeded();
-        await shot( vp, '01-vendor-grant-form.png' );
-    }
 
     await vp.locator( '.tl-grant-access .tl-site-url' ).fill( VENDOR_STATE.client_url );
     await vp.locator( '.tl-grant-access .tl-site-url' ).press( 'Tab' );
@@ -138,11 +134,6 @@ async function grantAndCaptureSecrets( ctx: BrowserContext, captureForm = false 
         return el && el.textContent && el.textContent.length > 10;
     }, null, { timeout: 30_000 } );
 
-    if ( captureForm ) {
-        await vp.locator( '.tl-site-key' ).scrollIntoViewIfNeeded();
-        await shot( vp, '02-vendor-after-grant.png' );
-    }
-
     const key = await vp.evaluate( () => document.querySelector( '.tl-site-key' )!.textContent! );
     await vp.close();
 
@@ -154,8 +145,7 @@ test.describe.configure( { mode: 'serial' } );
 test.beforeEach( () => { resetClientStateShared(); } );
 
 // Submit the trustedlogin POST from a real vendor URL so the browser
-// sends a Referer — captures the production shape (including the
-// "Go back" link on the feedback screen).
+// sends a Referer, as it does in production.
 async function submitFromVendor( p: Page, endpoint: string, identifier: string ) {
     // Land on a real vendor page first so the upcoming POST has an origin.
     await p.goto( VENDOR_STATE.form_page_url, { waitUntil: 'domcontentloaded' } );
@@ -172,16 +162,16 @@ async function submitFromVendor( p: Page, endpoint: string, identifier: string )
     }, { action: VENDOR_STATE.client_url + '/', endpoint, identifier } );
 }
 
-test( 'capture: vendor form + success notice', async ( { browser } ) => {
+test( 'capture: success notice', async ( { browser } ) => {
     const grantCtx = await browser.newContext();
-    const { endpoint, identifier } = await grantAndCaptureSecrets( grantCtx, true );
+    const { endpoint, identifier } = await grantAndCaptureSecrets( grantCtx );
     await grantCtx.close();
 
     const agentCtx = await browser.newContext();
     const p = await agentCtx.newPage();
     await submitFromVendor( p, endpoint, identifier );
     await p.waitForURL( /\/wp-admin\/.*tl_notice=logged_in/, { timeout: 15_000 } );
-    await p.locator( '.notice-success' ).waitFor( { state: 'visible', timeout: 10_000 } );
+    await p.locator( '.notice-success' ).filter( { hasText: 'You are logged in as' } ).waitFor( { state: 'visible', timeout: 10_000 } );
     await shot( p, '03-success-banner.png' );
     await agentCtx.close();
 } );
@@ -196,238 +186,33 @@ test( 'capture: already-logged-in info notice', async ( { browser } ) => {
     const p = await agentCtx.newPage();
     await submitFromVendor( p, endpoint, identifier );
     await p.waitForURL( /\/wp-admin\/.*tl_notice=already_logged_in/, { timeout: 15_000 } );
-    await p.locator( '.notice-info' ).waitFor( { state: 'visible', timeout: 10_000 } );
+    await p.locator( '.notice-info' ).filter( { hasText: 'You were already signed in as' } ).waitFor( { state: 'visible', timeout: 10_000 } );
     await shot( p, '04-already-logged-in.png' );
     await agentCtx.close();
 } );
 
-test( 'capture: security_check_failed feedback', async ( { browser } ) => {
-    const ctx = await browser.newContext();
-    const { endpoint } = await grantAndCaptureSecrets( ctx );
-    await ctx.close();
+test( 'capture: support login could not complete', async ( { browser } ) => {
+    const grantCtx = await browser.newContext();
+    const { endpoint } = await grantAndCaptureSecrets( grantCtx );
+    await grantCtx.close();
 
     const unknownIdentifier = wpCli( 'wp-cli-client', `echo bin2hex( random_bytes( 64 ) );`, 'rand ident' );
 
     const agentCtx = await browser.newContext();
     const p = await agentCtx.newPage();
     await submitFromVendor( p, endpoint, unknownIdentifier );
-    await p.waitForURL( /wp-login\.php.*tl_error=security_check_failed/, { timeout: 15_000 } );
-    await p.locator( '.tl-login-feedback--error' ).waitFor( { state: 'visible' } );
-    await shot( p, '05-security-check-failed.png' );
+    await p.getByRole( 'heading', { name: 'Support login could not complete' } ).waitFor( { timeout: 15_000 } );
+    await shot( p, '05-support-login-could-not-complete.png' );
     await agentCtx.close();
 } );
 
-test( 'capture: login_failed feedback (expired support user)', async ( { browser } ) => {
+test( 'capture: Grant Support Access screen', async ( { browser } ) => {
     const ctx = await browser.newContext();
-    const { endpoint, identifier } = await grantAndCaptureSecrets( ctx );
-    await ctx.close();
-
-    wpCli(
-        'wp-cli-client',
-        `$u = get_users( array( "meta_key" => "tl_pro-block-builder_id", "number" => 1 ) );`
-        + `if ( $u ) { update_user_option( $u[0]->ID, "wp_tl_pro-block-builder_expires", time() - 86400, true ); echo "aged"; } else { echo "nouser"; }`,
-        'expire support user',
-    );
-
-    const agentCtx = await browser.newContext();
-    const p = await agentCtx.newPage();
-    await submitFromVendor( p, endpoint, identifier );
-    await p.waitForURL( /wp-login\.php.*tl_error=login_failed/, { timeout: 15_000 } );
-    await p.locator( '.tl-login-feedback--error' ).waitFor( { state: 'visible' } );
-    await shot( p, '06-login-failed.png' );
-    await agentCtx.close();
-} );
-
-test( 'capture: crafted tl_error URL shows nothing', async ( { browser } ) => {
-    const ctx = await browser.newContext();
+    await loginClientAdmin( ctx );
     const p = await ctx.newPage();
-    const url = `${ VENDOR_STATE.client_url }/wp-login.php?action=trustedlogin&ns=${ VENDOR_STATE.namespace }&tl_error=login_failed`;
-    await p.goto( url, { waitUntil: 'domcontentloaded' } );
-    await shot( p, '07-crafted-url-no-message.png' );
-    await ctx.close();
-} );
-
-// ---------------------------------------------------------------------------
-// Referer allowlist — the `login_feedback/allowed_referer_urls` filter.
-// Each test below reproduces the assertion scenario from
-// tests/login-feedback.spec.ts and captures the feedback screen at the
-// moment the Go-back link is (or isn't) rendered.
-// ---------------------------------------------------------------------------
-
-test( 'capture: Go-back points at filter-extended vendor domain', async ( { browser } ) => {
-    // mu-plugin `tl-extra-referer.php` registers an extra trusted URL:
-    //   https://support.vendor.test/portal
-    // POST carries a Referer whose HOST matches that URL. The rendered
-    // Go-back link points at the FILTER-ADDED URL (deep path discarded),
-    // demonstrating host-match + render-the-configured-URL behavior.
-    const grantCtx = await browser.newContext();
-    const { endpoint } = await grantAndCaptureSecrets( grantCtx );
-    await grantCtx.close();
-
-    const unknownIdentifier = wpCli( 'wp-cli-client', `echo bin2hex( random_bytes( 64 ) );`, 'rand ident' );
-
-    const agentCtx = await browser.newContext();
-    const resp = await agentCtx.request.post( VENDOR_STATE.client_url + '/', {
-        maxRedirects: 0,
-        form: { action: 'trustedlogin', endpoint, identifier: unknownIdentifier },
-        headers: { Referer: 'https://support.vendor.test/some/deep/path?x=1' },
-    } );
-    const location = resp.headers()[ 'location' ] || '';
-    const p = await agentCtx.newPage();
-    await p.goto( location, { waitUntil: 'domcontentloaded' } );
-    await p.locator( '.tl-login-feedback--error' ).waitFor( { state: 'visible' } );
-    await p.locator( '.tl-login-feedback__actions a', { hasText: /go back/i } ).waitFor( { state: 'visible' } );
-    await shot( p, '08-goback-filter-extended.png' );
-    await agentCtx.close();
-} );
-
-test( 'capture: spoofed Referer → Go-back is absent', async ( { browser } ) => {
-    // Attacker POSTs with a forged Referer. The host doesn't match any URL
-    // on the allowlist, so nothing is stored and the Go-back link is
-    // omitted. The spoofed host appears nowhere on the page.
-    const grantCtx = await browser.newContext();
-    const { endpoint } = await grantAndCaptureSecrets( grantCtx );
-    await grantCtx.close();
-
-    const unknownIdentifier = wpCli( 'wp-cli-client', `echo bin2hex( random_bytes( 64 ) );`, 'rand ident' );
-
-    const agentCtx = await browser.newContext();
-    const resp = await agentCtx.request.post( VENDOR_STATE.client_url + '/', {
-        maxRedirects: 0,
-        form: { action: 'trustedlogin', endpoint, identifier: unknownIdentifier },
-        headers: { Referer: 'https://evil.example/phish' },
-    } );
-    const location = resp.headers()[ 'location' ] || '';
-    const p = await agentCtx.newPage();
-    await p.goto( location, { waitUntil: 'domcontentloaded' } );
-    await p.locator( '.tl-login-feedback--error' ).waitFor( { state: 'visible' } );
-    await shot( p, '09-goback-spoof-rejected.png' );
-    await agentCtx.close();
-} );
-
-test( 'capture: no Referer → Go-back is absent, Contact support remains', async ( { browser } ) => {
-    // Direct navigation to the POST endpoint (about:blank origin). No
-    // Referer header at all. Go-back is omitted gracefully; the other
-    // actions (Contact support, back-to-site) remain.
-    const grantCtx = await browser.newContext();
-    const { endpoint } = await grantAndCaptureSecrets( grantCtx );
-    await grantCtx.close();
-
-    const unknownIdentifier = wpCli( 'wp-cli-client', `echo bin2hex( random_bytes( 64 ) );`, 'rand ident' );
-
-    const agentCtx = await browser.newContext();
-    const p = await agentCtx.newPage();
-    await p.setContent( `<form id="f" method="POST" action="${ VENDOR_STATE.client_url }/">
-        <input name="action" value="trustedlogin">
-        <input name="endpoint" value="${ endpoint }">
-        <input name="identifier" value="${ unknownIdentifier }">
-    </form><script>document.getElementById('f').submit();</script>` );
-    await p.waitForURL( /wp-login\.php.*tl_error=security_check_failed/, { timeout: 15_000 } );
-    await p.locator( '.tl-login-feedback--error' ).waitFor( { state: 'visible' } );
-    await shot( p, '10-goback-no-referer.png' );
-    await agentCtx.close();
-} );
-
-// ---------------------------------------------------------------------------
-// Pre-flight fallback screen: shown on the Grant Access admin page when
-// the Client can't reach the plugin's support team's site (firewall
-// intercept, misconfigured Connector, unreachable host). These shots
-// demonstrate the screen that replaces the usual Grant Access form —
-// what 150+ stuck customers would have seen instead of a dead-end form.
-// ---------------------------------------------------------------------------
-
-const NS = 'pro-block-builder';
-
-/**
- * Tell the injector mu-plugin which scripted pubkey response to return
- * on the next fetch, and wipe the 10-minute cache so the screen actually
- * hits it. Used by the pre-flight screenshot tests below.
- */
-function injectPubkey( mode: string ): void {
-    wpCli(
-        'wp-cli-client',
-        `update_option( "tl_inject_pubkey_response", array( "mode" => ${ JSON.stringify( mode ) } ), false );`
-        + `delete_option( "tl_${ NS }_vendor_public_key" );`
-        + `wp_cache_delete( "tl_${ NS }_vendor_public_key", "options" );`
-        + `echo "ok";`,
-        'inject ' + mode,
-    );
-}
-
-function clearPubkeyInjection(): void {
-    wpCli(
-        'wp-cli-client',
-        `delete_option( "tl_inject_pubkey_response" );`
-        + `delete_option( "tl_${ NS }_vendor_public_key" );`
-        + `wp_cache_delete( "tl_${ NS }_vendor_public_key", "options" );`
-        + `echo "ok";`,
-        'clear pubkey injection',
-    );
-}
-
-async function openGrantAccessPage( ctx: BrowserContext ): Promise<Page> {
-    const p = await ctx.newPage();
-    // Log in first — the Grant Support Access menu requires manage_options.
-    await p.goto( `${ VENDOR_STATE.client_url }/wp-login.php`, { waitUntil: 'domcontentloaded' } );
-    if ( p.url().includes( 'wp-login.php' ) ) {
-        await fillWpLogin( p );
-        await p.locator( '#wp-submit' ).click( { noWaitAfter: true } );
-        await p.waitForURL( /\/wp-admin\//, { timeout: 30_000, waitUntil: 'commit' } );
-    }
-    await p.goto(
-        `${ VENDOR_STATE.client_url }/wp-admin/admin.php?page=grant-${ NS }-access`,
-        { waitUntil: 'domcontentloaded' },
-    );
-    return p;
-}
-
-test( 'capture: pre-flight fallback — firewall intercept (Cloudflare 415)', async ( { browser } ) => {
-    resetClientStateShared();
-    injectPubkey( 'html_cloudflare_415' );
-
-    const ctx = await browser.newContext();
-    const p = await openGrantAccessPage( ctx );
-    await p.locator( `.tl-${ NS }-auth__response_error[data-preflight-error]` ).waitFor( { state: 'visible' } );
-    await shot( p, '11-preflight-firewall.png' );
-    await ctx.close();
-
-    clearPubkeyInjection();
-} );
-
-test( 'capture: pre-flight fallback — Connector not configured (501)', async ( { browser } ) => {
-    resetClientStateShared();
-    injectPubkey( 'http_501' );
-
-    const ctx = await browser.newContext();
-    const p = await openGrantAccessPage( ctx );
-    await p.locator( `.tl-${ NS }-auth__response_error[data-preflight-error]` ).waitFor( { state: 'visible' } );
-    await shot( p, '12-preflight-not-configured.png' );
-    await ctx.close();
-
-    clearPubkeyInjection();
-} );
-
-test( 'capture: pre-flight fallback — support site unreachable (DNS/timeout)', async ( { browser } ) => {
-    resetClientStateShared();
-    injectPubkey( 'request_failed' );
-
-    const ctx = await browser.newContext();
-    const p = await openGrantAccessPage( ctx );
-    await p.locator( `.tl-${ NS }-auth__response_error[data-preflight-error]` ).waitFor( { state: 'visible' } );
-    await shot( p, '13-preflight-unreachable.png' );
-    await ctx.close();
-
-    clearPubkeyInjection();
-} );
-
-test( 'capture: healthy Grant Access screen (pre-flight passes)', async ( { browser } ) => {
-    resetClientStateShared();
-    clearPubkeyInjection();
-
-    const ctx = await browser.newContext();
-    const p = await openGrantAccessPage( ctx );
-    // Usual form — NOT the fallback screen.
-    await p.locator( `.tl-${ NS }-auth__actions .tl-client-grant-button` ).waitFor( { state: 'visible' } );
-    await shot( p, '14-grant-access-healthy.png' );
+    const form = new GrantForm( p, VENDOR_STATE.client_url );
+    await form.navigate();
+    await form.grantButton().waitFor( { state: 'visible' } );
+    await shot( p, '01-grant-support-access.png' );
     await ctx.close();
 } );

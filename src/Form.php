@@ -2375,9 +2375,12 @@ EOD;
 		}
 
 		if ( 'already_logged_in' === $notice ) {
-			// Only surface this to users who actually triggered the flow:
-			// they can land here while authenticated as themselves. Show a
-			// calm informational notice explaining what happened.
+			// Every integration registers this callback, but this message belongs to the WordPress user.
+			static $displayed_notice = false;
+			if ( $displayed_notice ) {
+				return;
+			}
+			$displayed_notice = true;
 			?>
 			<div class="notice notice-info is-dismissible">
 				<p>

@@ -69,9 +69,10 @@ final class Envelope {
 	 *
 	 * @since 1.0.0
 	 *
-	 * @param string $secret_id The unique identifier for this TrustedLogin authorization. {@see Endpoint::generate_secret_id}.
-	 * @param string $site_identifier_hash The unique identifier for the WP_User.
-	 * @param string $access_key Shareable access key. {@see SiteAccess::get_access_key()}.
+	 * @param string         $secret_id The unique identifier for this TrustedLogin authorization. {@see Endpoint::generate_secret_id}.
+	 * @param string         $site_identifier_hash The unique identifier for the WP_User.
+	 * @param string         $access_key Shareable access key. {@see SiteAccess::get_access_key()}.
+	 * @param int|false|null $expiration Unix timestamp used by WordPress, false for no expiry, or null to calculate it.
 	 *
 	 * @return array|WP_Error {
 	 *   The envelope for the TrustedLogin server.
@@ -89,7 +90,7 @@ final class Envelope {
 	 *   @type array $metaData Custom metadata to be synced via TrustedLogin.
 	 * }
 	 */
-	public function get( $secret_id, $site_identifier_hash, $access_key = '' ) {
+	public function get( $secret_id, $site_identifier_hash, $access_key = '', $expiration = null ) {
 
 		if ( ! is_string( $secret_id ) ) {
 			// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_print_r
@@ -140,6 +141,10 @@ final class Envelope {
 		 */
 		$metadata = apply_filters( 'trustedlogin/' . $this->config->ns() . '/envelope/meta', array(), $this->config );
 
+		if ( null === $expiration ) {
+			$expiration = $this->config->get_expiration_timestamp( null, true );
+		}
+
 		return array(
 			'secretId'        => $secret_id,
 			'identifier'      => $encrypted_identifier,
@@ -147,7 +152,7 @@ final class Envelope {
 			'publicKey'       => $this->api_key,
 			'accessKey'       => $access_key,
 			'wpUserId'        => get_current_user_id(),
-			'expiresAt'       => $this->config->get_expiration_timestamp( null, true ),
+			'expiresAt'       => $expiration,
 			'version'         => Client::VERSION,
 			'nonce'           => \sodium_bin2hex( $nonce ),
 			'clientPublicKey' => \sodium_bin2hex( $e_keys->public_key ),

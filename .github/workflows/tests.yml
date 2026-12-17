@@ -47,3 +47,6 @@ jobs:
       # workflow can't `npm run` anything anymore.
       - name: Run PHP unit tests
         run: wp-env run tests-cli --env-cwd=wp-content/plugins/client vendor/bin/phpunit
+
+      - name: Run PHP unit tests on a single site
+        run: wp-env run tests-cli --env-cwd=wp-content/plugins/client env WP_MULTISITE=0 vendor/bin/phpunit

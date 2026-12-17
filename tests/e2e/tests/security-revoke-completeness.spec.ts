@@ -1,21 +1,6 @@
 /**
- * Security E2E: revoke-access must clean up every artifact a
- * subsequent magic-link could exploit.
- *
- * `revoke-flow-browser.spec.ts` proves the user-visible state
- * reverts to "no grant exists". This spec audits the SECONDARY
- * artifacts whose continued presence would be a hazard:
- *
- *   - WP user record (per-site AND network on multisite — wpmu_delete_user)
- *   - tl_<ns>_endpoint site_option (the hash check in maybe_login_support)
- *   - tl_<ns>_id and tl_<ns>_site_hash user_options (the user-meta lookup keys)
- *   - access/revoke cron event (the expire timer)
- *   - site/retry_revoke cron event (the SaaS-retry timer)
- *   - fake-saas envelope (the SaaS-side credential)
- *
- * If any one of these survives, the magic-link replay spec\'s
- * preconditions break and the SDK has a credential-still-works-
- * after-revoke hazard.
+ * Local access ends during the revoke request. The scheduled notification
+ * removes the remote envelope on the next WP-Cron run.
  */
 
 import { test, expect } from '@playwright/test';
@@ -129,17 +114,21 @@ test( 'revoke cleans up every artifact a magic-link could exploit', async ( { pa
 		'expire cron must be unscheduled' )
 		.toBe( 0 );
 
-	// 4e. Retry cron also unscheduled (only present if a previous
-	// SaaS-revoke failed; on a successful revoke it should never be
-	// scheduled in the first place, but assert anyway).
-	const cronRetry = wpCli(
+	// The default delivery must finish without another visit or a cron run.
+	const remaining = wpCli(
 		'wp-cli-client',
-		`$cron = (array) get_option("cron", array()); $n = 0; foreach ($cron as $hooks) { foreach (array_keys((array) $hooks) as $h) { if ("trustedlogin/${ NS }/site/retry_revoke" === $h) { $n++; } } } echo (int) $n;`,
-		'count retry cron events',
-	).trim();
-	expect( parseInt( cronRetry, 10 ),
-		'SaaS-retry cron must be unscheduled' )
-		.toBe( 0 );
+		[
+			`$hook = "trustedlogin/${ NS }/site/retry_revoke";`,
+			`$pending = get_option( "tl_${ NS }_pending_saas_revoke", array() );`,
+			'$events = 0;',
+			'foreach ( _get_cron_array() as $hooks ) {',
+			'  if ( isset( $hooks[ $hook ] ) ) { $events += count( $hooks[ $hook ] ); }',
+			'}',
+			'echo wp_json_encode( array( "pending" => count( $pending ), "events" => $events ) );',
+		].join( ' ' ),
+		'check for pending revoke notifications without running cron',
+	);
+	expect( JSON.parse( remaining ) ).toEqual( { pending: 0, events: 0 } );
 
 	// 4f. fake-saas envelope was deleted.
 	expect( fakeSaasEnvelopeCount(),

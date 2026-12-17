@@ -635,10 +635,10 @@ class Endpoint {
 		 */
 		do_action( 'trustedlogin/' . $this->config->ns() . '/access/revoke', $user_identifier );
 
-		$should_be_deleted = $support_user->get( $user_identifier );
+		$should_be_deleted = 'all' === $user_identifier ? $support_user->get_ids() : $support_user->get( $user_identifier );
 
 		if ( ! empty( $should_be_deleted ) ) {
-			$this->logging->log( 'User #' . $should_be_deleted->ID . ' was not removed', __METHOD__, 'error' );
+			$this->logging->log( 'The support user was not removed.', __METHOD__, 'error' );
 			return; // Don't trigger `access_revoked` if anything fails.
 		}
 

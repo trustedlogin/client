@@ -3,12 +3,8 @@ import { defineConfig } from '@playwright/test';
 export default defineConfig({
   testDir: './tests',
   // capture-screenshots.spec.ts is a documentation-generation tool, not a
-  // regression test — its own file header documents that it should be run
-  // individually (`npx playwright test capture-screenshots.spec.ts`).
-  // Excluding it from the default invocation prevents the screenshot
-  // pipeline\'s state assumptions from polluting regression runs.
-  // Run it explicitly when generating docs.
-  testIgnore: [ '**/capture-screenshots.spec.ts' ],
+  // regression test, so it runs only with CAPTURE_SCREENSHOTS=1.
+  testIgnore: process.env.CAPTURE_SCREENSHOTS ? [] : [ '**/capture-screenshots.spec.ts' ],
   timeout: 60_000,
   // CI gets one retry to absorb transient docker/Apache races (e.g.
   // envelope-signing tamper mu-plugin docker-cp racing realpath cache).

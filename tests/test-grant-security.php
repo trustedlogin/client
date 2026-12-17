@@ -139,8 +139,7 @@ class TrustedLoginGrantSecurityTest extends WP_UnitTestCase {
 
 		// In multisite, regular administrators don't have
 		// delete_users by default — that's a super-admin cap.
-		// The test framework runs as multisite (WP_TESTS_MULTISITE=1
-		// in phpunit.xml.dist), so promote so the cap-check
+		// The tests run on multisite by default, so promote so the cap-check
 		// branches in maybe_revoke_support behave like a real WP
 		// admin would on a single-site install.
 		if ( function_exists( 'grant_super_admin' ) ) {
@@ -537,11 +536,11 @@ class TrustedLoginGrantSecurityTest extends WP_UnitTestCase {
 
 		$next_a = wp_next_scheduled(
 			$hook_name,
-			array( \TrustedLogin\Encryption::hash( self::IDENT_A ) )
+			array( \TrustedLogin\Encryption::hash( self::IDENT_A ), 'expiry' )
 		);
 		$next_b = wp_next_scheduled(
 			$hook_name,
-			array( \TrustedLogin\Encryption::hash( self::IDENT_REAL ) )
+			array( \TrustedLogin\Encryption::hash( self::IDENT_REAL ), 'expiry' )
 		);
 
 		$this->assertSame(
@@ -556,8 +555,8 @@ class TrustedLoginGrantSecurityTest extends WP_UnitTestCase {
 		);
 
 		// Cleanup so subsequent tests don't see leftover schedules.
-		wp_clear_scheduled_hook( $hook_name, array( \TrustedLogin\Encryption::hash( self::IDENT_A ) ) );
-		wp_clear_scheduled_hook( $hook_name, array( \TrustedLogin\Encryption::hash( self::IDENT_REAL ) ) );
+		wp_clear_scheduled_hook( $hook_name, array( \TrustedLogin\Encryption::hash( self::IDENT_A ), 'expiry' ) );
+		wp_clear_scheduled_hook( $hook_name, array( \TrustedLogin\Encryption::hash( self::IDENT_REAL ), 'expiry' ) );
 	}
 
 	public function test_cron_reschedule_targets_only_the_named_identifier(): void {
@@ -574,11 +573,11 @@ class TrustedLoginGrantSecurityTest extends WP_UnitTestCase {
 
 		$next_a = wp_next_scheduled(
 			$hook_name,
-			array( \TrustedLogin\Encryption::hash( self::IDENT_A ) )
+			array( \TrustedLogin\Encryption::hash( self::IDENT_A ), 'expiry' )
 		);
 		$next_b = wp_next_scheduled(
 			$hook_name,
-			array( \TrustedLogin\Encryption::hash( self::IDENT_REAL ) )
+			array( \TrustedLogin\Encryption::hash( self::IDENT_REAL ), 'expiry' )
 		);
 
 		$this->assertSame(
@@ -592,8 +591,8 @@ class TrustedLoginGrantSecurityTest extends WP_UnitTestCase {
 			'reschedule(A) must NOT touch B\'s pending revoke.'
 		);
 
-		wp_clear_scheduled_hook( $hook_name, array( \TrustedLogin\Encryption::hash( self::IDENT_A ) ) );
-		wp_clear_scheduled_hook( $hook_name, array( \TrustedLogin\Encryption::hash( self::IDENT_REAL ) ) );
+		wp_clear_scheduled_hook( $hook_name, array( \TrustedLogin\Encryption::hash( self::IDENT_A ), 'expiry' ) );
+		wp_clear_scheduled_hook( $hook_name, array( \TrustedLogin\Encryption::hash( self::IDENT_REAL ), 'expiry' ) );
 	}
 
 	public function test_two_consecutive_grant_setups_produce_distinct_identifier_hashes(): void {
