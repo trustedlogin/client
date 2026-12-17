@@ -388,7 +388,19 @@ final class Uninstaller {
 			$args['blog_id'] = 0;
 		}
 
-		return array_map( 'intval', (array) get_users( $args ) );
+		$user_ids = array();
+
+		foreach ( get_users( $args ) as $user ) {
+			$user_id    = (int) ( is_object( $user ) ? $user->ID : $user );
+			$identifier = get_user_option( $support_user->user_identifier_meta_key, $user_id ); // @phpstan-ignore-line
+
+			// Another plugin can make the query return users who hold no identifier.
+			if ( is_string( $identifier ) && '' !== $identifier ) {
+				$user_ids[] = $user_id;
+			}
+		}
+
+		return $user_ids;
 	}
 
 	/**
@@ -403,24 +415,21 @@ final class Uninstaller {
 		$endpoint     = new Endpoint( $this->config, $this->logging );
 
 		foreach ( $this->support_user_ids() as $user_id ) {
-			$identifier = get_user_option( $support_user->user_identifier_meta_key, $user_id ); // @phpstan-ignore-line
-
-			if ( ! is_string( $identifier ) || '' === $identifier ) {
-				continue;
-			}
-
 			// Read from this user: an SDK older than 1.12.0 can return another user for the identifier.
 			$site_hash = $support_user->get_site_hash( $user_id );
-			$secret_id = is_string( $site_hash ) && '' !== $site_hash ? $endpoint->generate_secret_id( $site_hash ) : '';
 
-			if ( is_string( $secret_id ) && '' !== $secret_id ) {
-				$this->revoke_at_saas( $secret_id );
+			if ( is_string( $site_hash ) && '' !== $site_hash ) {
+				$secret_id = $endpoint->generate_secret_id( $site_hash );
+
+				if ( is_string( $secret_id ) ) {
+					$this->revoke_at_saas( $secret_id );
+				}
 			}
 
 			// Role and endpoint are handled separately by the run. An SDK older than 1.12.0
 			// doesn't confirm in delete() which user it found, so delete by ID instead.
 			$deleted = method_exists( $support_user, 'get_ids' )
-				? $support_user->delete( $identifier, false, false )
+				? $support_user->delete( $support_user->get_user_identifier( $user_id ), false, false )
 				: $this->delete_user_by_id( $support_user, $user_id );
 
 			if ( true === $deleted ) {
@@ -458,7 +467,7 @@ final class Uninstaller {
 			foreach ( $admins as $admin_id ) {
 				$admin = get_userdata( is_object( $admin_id ) ? $admin_id->ID : $admin_id );
 
-				if ( $admin && $admin->ID !== $user_id && in_array( 'administrator', $admin->roles, true ) ) {
+				if ( $admin && $admin->ID !== $user_id && ! empty( $admin->caps['administrator'] ) ) {
 					$reassign_id = $admin->ID;
 					break;
 				}
@@ -467,7 +476,7 @@ final class Uninstaller {
 
 		$deleted = wp_delete_user( $user_id, $reassign_id );
 
-		if ( $deleted && is_multisite() && method_exists( $support_user, 'maybe_delete_from_network' ) ) {
+		if ( $deleted && is_multisite() ) {
 			require_once ABSPATH . 'wp-admin/includes/ms.php';
 
 			$support_user->maybe_delete_from_network( $user_id );
@@ -501,17 +510,9 @@ final class Uninstaller {
 		require_once ABSPATH . 'wp-admin/includes/user.php';
 		require_once ABSPATH . 'wp-admin/includes/ms.php';
 
-		$support_user = new SupportUser( $this->config, $this->logging );
-		$deleted      = 0;
+		$deleted = 0;
 
 		foreach ( $user_ids as $user_id ) {
-			$identifier = get_user_option( $support_user->user_identifier_meta_key, $user_id ); // @phpstan-ignore-line
-
-			// Delete only users who carry this namespace's identifier.
-			if ( ! is_string( $identifier ) || '' === $identifier ) {
-				continue;
-			}
-
 			$sites = get_blogs_of_user( $user_id, true );
 
 			if ( ! empty( $sites ) ) {

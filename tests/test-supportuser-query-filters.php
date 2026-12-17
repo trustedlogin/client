@@ -86,6 +86,27 @@ class SupportUserQueryFiltersTest extends WP_UnitTestCase {
 	}
 
 	/**
+	 * Creates an ordinary site member and an administrator.
+	 *
+	 * @return int[] User IDs.
+	 */
+	private function create_member_and_admin() {
+		return array( $this->create_member(), self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+	}
+
+	/**
+	 * Creates a user with a registration date in the future, so queries that sort by it list the user first.
+	 *
+	 * @param string $role    Role name.
+	 * @param int    $seconds Seconds from now.
+	 *
+	 * @return int User ID.
+	 */
+	private function create_user_registered_in( $role, $seconds ) {
+		return self::factory()->user->create( array( 'role' => $role, 'user_registered' => gmdate( 'Y-m-d H:i:s', time() + $seconds ) ) );
+	}
+
+	/**
 	 * Creates a support user the way SupportUser::setup() stores its identifier.
 	 *
 	 * @param bool $has_logged_in Whether the login-tracking plugin has recorded a login.
@@ -383,7 +404,7 @@ class SupportUserQueryFiltersTest extends WP_UnitTestCase {
 				},
 			),
 			'get()'                          => array(
-				array( 'number' => 0, 'meta_key' => $key, 'meta_value' => $identifier ),
+				array( 'number' => 0, 'meta_key' => $key, 'meta_compare' => 'EXISTS', 'meta_value' => '' ),
 				function () use ( $support_user, $identifier ) {
 					$support_user->get( $identifier );
 				},
@@ -643,7 +664,7 @@ class SupportUserQueryFiltersTest extends WP_UnitTestCase {
 	public function test_get_returns_only_the_holder_of_the_identifier_when_a_plugin_widens_the_sql() {
 		$this->create_member();
 		list( $support_user_id, $identifier ) = $this->create_support_user();
-		list( , $other_identifier )           = $this->create_support_user();
+		$this->create_support_user();
 		add_action( 'pre_user_query', array( $this, 'match_every_user' ) );
 
 		$found     = $this->support_user->get( $identifier );
@@ -651,7 +672,6 @@ class SupportUserQueryFiltersTest extends WP_UnitTestCase {
 
 		$this->assertInstanceOf( 'WP_User', $found );
 		$this->assertSame( $support_user_id, $found->ID );
-		$this->assertNotSame( $identifier, $other_identifier );
 		$this->assertNull( $not_found );
 	}
 
@@ -684,16 +704,14 @@ class SupportUserQueryFiltersTest extends WP_UnitTestCase {
 	}
 
 	public function test_delete_keeps_the_support_users_posts_when_no_admin_has_the_plugins_meta() {
-		$admin_id                             = self::factory()->user->create( array( 'role' => 'administrator', 'user_registered' => gmdate( 'Y-m-d H:i:s', time() + HOUR_IN_SECONDS ) ) );
+		$admin_id                             = $this->create_user_registered_in( 'administrator', HOUR_IN_SECONDS );
 		list( $support_user_id, $identifier ) = $this->create_support_user();
 		$post_id                              = self::factory()->post->create( array( 'post_author' => $support_user_id ) );
 		add_action( 'pre_get_users', array( $this, 'sort_users_by_last_login' ) );
 
 		$this->support_user->delete( $identifier );
 
-		$post = get_post( $post_id );
-		$this->assertSame( 'publish', $post->post_status );
-		$this->assertSame( $admin_id, (int) $post->post_author );
+		$this->assert_post_given_to( $admin_id, $post_id );
 	}
 
 	/**
@@ -710,30 +728,28 @@ class SupportUserQueryFiltersTest extends WP_UnitTestCase {
 	}
 
 	public function test_delete_gives_posts_to_another_admin_when_the_support_user_is_the_newest_admin() {
-		$admin_id                        = self::factory()->user->create( array( 'role' => 'administrator', 'user_registered' => gmdate( 'Y-m-d H:i:s', time() + HOUR_IN_SECONDS ) ) );
+		$admin_id                        = $this->create_user_registered_in( 'administrator', HOUR_IN_SECONDS );
 		list( , $identifier, $post_id ) = $this->create_newest_admin_support_user();
 
 		$this->support_user->delete( $identifier );
 
-		$this->assertSame( 'publish', get_post( $post_id )->post_status );
-		$this->assertSame( $admin_id, (int) get_post( $post_id )->post_author );
+		$this->assert_post_given_to( $admin_id, $post_id );
 	}
 
 	public function test_delete_gives_posts_to_an_admin_when_a_plugin_widens_the_sql() {
-		$admin_id                                        = self::factory()->user->create( array( 'role' => 'administrator', 'user_registered' => gmdate( 'Y-m-d H:i:s', time() + HOUR_IN_SECONDS ) ) );
+		$admin_id                                        = $this->create_user_registered_in( 'administrator', HOUR_IN_SECONDS );
 		list( $support_user_id, $identifier, $post_id ) = $this->create_newest_admin_support_user();
-		self::factory()->user->create( array( 'role' => 'subscriber', 'user_registered' => gmdate( 'Y-m-d H:i:s', time() + WEEK_IN_SECONDS ) ) );
+		$this->create_user_registered_in( 'subscriber', WEEK_IN_SECONDS );
 		add_action( 'pre_user_query', array( $this, 'match_every_user' ) );
 
 		$this->support_user->delete( $identifier );
 
 		$this->assertFalse( get_userdata( $support_user_id ) );
-		$this->assertSame( 'publish', get_post( $post_id )->post_status );
-		$this->assertSame( $admin_id, (int) get_post( $post_id )->post_author );
+		$this->assert_post_given_to( $admin_id, $post_id );
 	}
 
 	public function test_uninstall_deletes_by_id_and_gives_posts_to_another_admin() {
-		$admin_id                              = self::factory()->user->create( array( 'role' => 'administrator', 'user_registered' => gmdate( 'Y-m-d H:i:s', time() + HOUR_IN_SECONDS ) ) );
+		$admin_id                              = $this->create_user_registered_in( 'administrator', HOUR_IN_SECONDS );
 		list( $support_user_id, , $post_id ) = $this->create_newest_admin_support_user();
 		$change_fields                         = function ( $query ) {
 			$query->set( 'fields', array( 'ID' ) );
@@ -746,8 +762,7 @@ class SupportUserQueryFiltersTest extends WP_UnitTestCase {
 
 		$this->assertTrue( $deleted );
 		$this->assertFalse( get_userdata( $support_user_id ) );
-		$this->assertSame( 'publish', get_post( $post_id )->post_status );
-		$this->assertSame( $admin_id, (int) get_post( $post_id )->post_author );
+		$this->assert_post_given_to( $admin_id, $post_id );
 	}
 
 	public function test_get_ids_returns_only_holders_when_a_plugin_widens_the_sql() {
@@ -776,7 +791,6 @@ class SupportUserQueryFiltersTest extends WP_UnitTestCase {
 
 		$user_id = $this->support_user->create();
 
-		remove_action( 'pre_user_query', array( $this, 'match_every_user' ) );
 		remove_role( $this->support_user->role->get_name() );
 
 		$this->assertIsInt( $user_id );
@@ -860,7 +874,9 @@ class SupportUserQueryFiltersTest extends WP_UnitTestCase {
 		$this->assertTrue( is_user_member_of_blog( $support_user_id, $other_blog_id ) );
 	}
 
-	public function test_picking_an_admin_runs_the_same_number_of_queries_however_many_members_there_are() {
+	public function test_delete_runs_the_same_number_of_queries_however_many_members_there_are() {
+		global $wpdb;
+
 		$counts = array();
 
 		self::factory()->user->create( array( 'role' => 'administrator' ) );
@@ -868,25 +884,23 @@ class SupportUserQueryFiltersTest extends WP_UnitTestCase {
 
 		foreach ( array( 1, 10 ) as $members ) {
 			self::factory()->user->create_many( $members, array( 'role' => 'subscriber', 'user_registered' => gmdate( 'Y-m-d H:i:s', time() + WEEK_IN_SECONDS ) ) );
+			list( , $identifier ) = $this->create_support_user();
+			wp_cache_flush();
 
-			list( $counts[] ) = $this->cold_and_warm_queries(
-				function () {
-					$this->call_private( $this->support_user, 'get_reassign_user_id', array( 0 ) );
-				}
-			);
+			$start = $wpdb->num_queries;
+			$this->support_user->delete( $identifier );
+			$counts[] = $wpdb->num_queries - $start;
 		}
 
 		$this->assertSame( $counts[0], $counts[1] );
 	}
 
 	public function test_delete_removes_only_the_support_user_when_a_plugin_widens_the_sql() {
-		$member_ids                           = array( $this->create_member(), self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$member_ids                           = $this->create_member_and_admin();
 		list( $support_user_id, $identifier ) = $this->create_support_user();
 		add_action( 'pre_user_query', array( $this, 'match_every_user' ) );
 
 		$deleted = $this->support_user->delete( $identifier );
-
-		remove_action( 'pre_user_query', array( $this, 'match_every_user' ) );
 
 		$this->assertTrue( $deleted );
 		$this->assertFalse( get_userdata( $support_user_id ), 'the support user is removed' );
@@ -894,26 +908,22 @@ class SupportUserQueryFiltersTest extends WP_UnitTestCase {
 	}
 
 	public function test_delete_removes_nobody_when_no_user_holds_the_identifier() {
-		$member_ids = array( $this->create_member(), self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$member_ids = $this->create_member_and_admin();
 		add_action( 'pre_user_query', array( $this, 'match_every_user' ) );
 
 		$deleted = $this->support_user->delete( md5( 'not-an-identifier' ) );
-
-		remove_action( 'pre_user_query', array( $this, 'match_every_user' ) );
 
 		$this->assertFalse( $deleted );
 		$this->assert_members_of_this_site( $member_ids );
 	}
 
 	public function test_login_after_expiry_removes_only_the_support_user_when_a_plugin_widens_the_sql() {
-		$member_ids                           = array( $this->create_member(), self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$member_ids                           = $this->create_member_and_admin();
 		list( $support_user_id, $identifier ) = $this->create_support_user();
 		update_user_option( $support_user_id, 'tl_' . self::NS . '_expires', time() - HOUR_IN_SECONDS );
 		add_action( 'pre_user_query', array( $this, 'match_every_user' ) );
 
 		$result = $this->support_user->maybe_login( $identifier );
-
-		remove_action( 'pre_user_query', array( $this, 'match_every_user' ) );
 
 		$this->assertWPError( $result );
 		$this->assertSame( 'access_expired', $result->get_error_code() );
@@ -922,21 +932,16 @@ class SupportUserQueryFiltersTest extends WP_UnitTestCase {
 	}
 
 	public function test_login_signs_in_the_support_user_when_a_plugin_widens_the_sql() {
-		$member_ids                           = array( $this->create_member(), self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$member_ids                           = $this->create_member_and_admin();
 		list( $support_user_id, $identifier ) = $this->create_support_user();
 		update_user_option( $support_user_id, 'tl_' . self::NS . '_expires', time() + HOUR_IN_SECONDS );
 		add_action( 'pre_user_query', array( $this, 'match_every_user' ) );
 		add_filter( 'send_auth_cookies', '__return_false' );
 
-		$result          = $this->support_user->maybe_login( $identifier );
-		$current_user_id = get_current_user_id();
-
-		remove_filter( 'send_auth_cookies', '__return_false' );
-		remove_action( 'pre_user_query', array( $this, 'match_every_user' ) );
-		wp_set_current_user( 0 );
+		$result = $this->support_user->maybe_login( $identifier );
 
 		$this->assertTrue( $result );
-		$this->assertSame( $support_user_id, $current_user_id );
+		$this->assertSame( $support_user_id, get_current_user_id() );
 		$this->assert_members_of_this_site( $member_ids );
 	}
 
@@ -976,6 +981,19 @@ class SupportUserQueryFiltersTest extends WP_UnitTestCase {
 		clean_user_cache( $support_user_id );
 
 		$this->assertInstanceOf( 'WP_User', get_userdata( $support_user_id ), 'fixture: the deletion failed' );
+	}
+
+	/**
+	 * Asserts that a post is still published and has a new author.
+	 *
+	 * @param int $user_id The new author.
+	 * @param int $post_id The post.
+	 */
+	private function assert_post_given_to( $user_id, $post_id ) {
+		$post = get_post( $post_id );
+
+		$this->assertSame( 'publish', $post->post_status );
+		$this->assertSame( $user_id, (int) $post->post_author );
 	}
 
 	/**

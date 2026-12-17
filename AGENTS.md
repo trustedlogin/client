@@ -109,7 +109,7 @@ Plugins change every user query on `pre_get_users`, for example setting `meta_ke
 What follows from that:
 
 - Other plugins' callbacks still run, on our query and on theirs, including when a lookup runs inside another plugin's `pre_get_users` callback.
-- Each lookup passes the same arguments as the equivalent `get_users()` call for IDs, so the SQL and the user-query cache match it. `get_identifiers()` then loads the users and their meta in two more queries, however many users there are.
+- A query for IDs has the same SQL and user-query cache as the equivalent `get_users()` call.
 - Changes made on `pre_user_query` (the SQL clauses) or `users_pre_query` (a short circuit) still apply, as they do for `get_users()`.
 - A callback that another plugin adds at `PHP_INT_MAX` while `pre_get_users` is running runs after ours, so its changes still apply. Running ours again after it would run every other callback twice. The identifier check below covers what this leaves.
 - Use `'number' => 0` to get every user. WordPress 4.3 and older turn `'number' => -1` into an invalid SQL limit and find nobody.
@@ -122,9 +122,9 @@ These do not work here:
 
 Because the SQL and the result can still change, check every user a query returns before acting on that user:
 
-- `get_identifiers()` checks the identifier. `exists()`, `get()`, `get_all()` and `get_ids()` return only users in its result. The identifier is stored for the whole network, so on multisite it also checks that the user is a member of the current site, unless the lookup is for the network.
+- `get_identifiers()` runs the query for support users, loads the users and their meta in two more queries, however many there are, and checks each identifier. `exists()`, `get()`, `get_all()`, `get_ids()` and `get_expired_identifiers()` use its result and don't check again. The identifier is stored for the whole network, so on multisite it also checks that the user is a member of the current site, unless the lookup is for the network.
 - `get_user_id_with_role()` checks the role. It reads `WP_User::$caps` because `WP_User::$roles` leaves out roles that aren't registered at that moment.
-- `get()` returns only the user who holds the identifier it was asked for. `delete()` removes whoever `get()` returns, so keep both the check and `'number' => 0`: with a limit of 1, another user can take the support user's place in the result.
+- `get()` returns only the user who holds the identifier it was asked for, and `delete()` removes whoever `get()` returns. Keep `'number' => 0`: with a limit, another user can take the support user's place in the result.
 - `delete()` runs again only for a different user. When the same user comes back, the deletion failed, and running again would never end.
 
 `Uninstaller` can run with an older `SupportUser`: two plugins from one vendor can share a PHP prefix, and PHP loads each class once. `SupportUser` loads with the active plugin's `Client`, and `Uninstaller` loads later from the plugin being deleted. Check with `method_exists()` before `Uninstaller` calls a method or reads a constant that 1.11.0 doesn't have, and don't rely on a change to an existing method: with an older `SupportUser`, `Uninstaller` deletes users by ID, and it always reads the secret ID from the user's own site hash. Its `get_users()` calls for that case don't undo changes made on `pre_get_users`. `composer test:compat` runs this with the 1.11.0 class.

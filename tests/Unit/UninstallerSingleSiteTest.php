@@ -116,7 +116,12 @@ class UninstallerSingleSiteTest extends TestCase {
 	public function test_uninstall_finds_support_users_with_an_older_support_user_class_loaded() {
 		require __DIR__ . '/fixtures/support-user-without-get-ids.php';
 
-		$GLOBALS['tl_unit_users'] = array( '12', '34' );
+		// User 56 is an ordinary member. A plugin that changes the returned fields made 34 an object.
+		$GLOBALS['tl_unit_users']        = array( '12', (object) array( 'ID' => '34' ), '56' );
+		$GLOBALS['tl_unit_user_options'] = array(
+			12 => array( 'tl_unit-ns_id' => 'identifier-12' ),
+			34 => array( 'tl_unit-ns_id' => 'identifier-34' ),
+		);
 
 		list( $uninstaller, $reflection ) = $this->uninstaller( array() );
 

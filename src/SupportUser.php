@@ -519,13 +519,7 @@ final class SupportUser {
 			$user_identifier_hash = Encryption::hash( $user_identifier_or_hash );
 		}
 
-		$args = array(
-			'number'     => 0, // Every match, because a plugin that changes the SQL can put other users first.
-			'meta_key'   => $this->user_identifier_meta_key, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
-			'meta_value' => $user_identifier_hash, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
-		);
-
-		$user_id = array_search( $user_identifier_hash, $this->get_identifiers( $this->query_user_ids( $args ) ), true );
+		$user_id = array_search( $user_identifier_hash, $this->get_identifiers(), true );
 
 		return $user_id ? get_userdata( $user_id ) : null;
 	}
@@ -574,6 +568,24 @@ final class SupportUser {
 	 * @return int[]
 	 */
 	public function get_ids( $network_wide = false ) {
+		return array_keys( $this->get_identifiers( $network_wide ) );
+	}
+
+	/**
+	 * Returns the identifiers of the users who hold one for this namespace, keyed by user ID.
+	 *
+	 * Another plugin can change the query's SQL or answer the query itself, so each user it returns
+	 * is checked. The identifier is stored for the whole network, so on multisite the check includes
+	 * membership of the current site.
+	 *
+	 * @since 1.12.0
+	 *
+	 * @param bool $network_wide On multisite, include users who are not members of the current site. Default: false.
+	 *
+	 * @return array<int, string>
+	 */
+	private function get_identifiers( $network_wide = false ) {
+		global $wpdb;
 
 		$args = array(
 			'number'       => 0, // Every user. WordPress 4.3 and older can't run a query with -1.
@@ -586,31 +598,12 @@ final class SupportUser {
 			$args['blog_id'] = 0;
 		}
 
-		return array_keys( $this->get_identifiers( $this->query_user_ids( $args ), $network_wide ) );
-	}
-
-	/**
-	 * Returns the identifiers of the users who hold one for this namespace, keyed by user ID.
-	 *
-	 * Another plugin can change a query's SQL or answer the query itself, so a user ID from a query
-	 * is a support user only if it is in this list. The identifier is stored for the whole network,
-	 * so on multisite the list also leaves out users who are not members of the current site.
-	 *
-	 * @since 1.12.0
-	 *
-	 * @param int[] $user_ids     User IDs.
-	 * @param bool  $network_wide On multisite, include users who are not members of the current site. Default: false.
-	 *
-	 * @return array<int, string>
-	 */
-	private function get_identifiers( $user_ids, $network_wide = false ) {
-		global $wpdb;
+		$user_ids         = $this->query_user_ids( $args );
+		$identifiers      = array();
+		$check_membership = is_multisite() && ! $network_wide;
 
 		// Loads the users and their meta in two queries, however many there are.
 		cache_users( $user_ids );
-
-		$identifiers      = array();
-		$check_membership = is_multisite() && ! $network_wide;
 
 		foreach ( $user_ids as $user_id ) {
 			if ( $check_membership && ! metadata_exists( 'user', $user_id, $wpdb->get_blog_prefix() . 'capabilities' ) ) {
@@ -731,7 +724,9 @@ final class SupportUser {
 
 		$identifiers = array();
 
-		foreach ( $this->get_all() as $support_user ) {
+		foreach ( $this->get_identifiers() as $user_id => $user_identifier ) {
+			$support_user = get_userdata( $user_id );
+
 			if ( $this->is_active( $support_user ) ) {
 				continue;
 			}
@@ -744,13 +739,7 @@ final class SupportUser {
 
 			$has_expiration_here = (bool) $this->get_expiration( $support_user );
 
-			if ( ! $has_expiration_here && $this->has_expiration_on_another_site( $support_user->ID ) ) {
-				continue;
-			}
-
-			$user_identifier = get_user_option( $this->user_identifier_meta_key, $support_user->ID );
-
-			if ( ! is_string( $user_identifier ) || '' === $user_identifier ) {
+			if ( ! $has_expiration_here && $this->has_expiration_on_another_site( $user_id ) ) {
 				continue;
 			}
 
@@ -831,8 +820,6 @@ final class SupportUser {
 				'order'   => 'DESC',
 			)
 		);
-
-		cache_users( $user_ids );
 
 		foreach ( $user_ids as $user_id ) {
 			$user = get_userdata( $user_id );
@@ -937,18 +924,18 @@ final class SupportUser {
 		}
 
 		// A grant in progress holds the role before its identifier meta is written.
-		$role_in_use = $this->cloned_role_has_users();
+		$role_in_use = $delete_role && $this->cloned_role_has_users();
 
-		if ( $delete_role && $role_in_use ) {
+		if ( $role_in_use ) {
 			$this->logging->log( 'The support role was kept: another user on this site holds it.', __METHOD__, 'notice' );
 		} elseif ( $delete_role ) {
 			$this->role->delete();
 		}
 
 		// The endpoint is one network-wide option.
-		$endpoint_in_use = array() !== $this->get_ids( true );
+		$endpoint_in_use = $delete_endpoint && array() !== $this->get_ids( true );
 
-		if ( $delete_endpoint && $endpoint_in_use ) {
+		if ( $endpoint_in_use ) {
 			$this->logging->log( 'The login endpoint was kept: a support user still exists on the network.', __METHOD__, 'notice' );
 		} elseif ( $delete_endpoint ) {
 			$endpoint = new Endpoint( $this->config, $this->logging );

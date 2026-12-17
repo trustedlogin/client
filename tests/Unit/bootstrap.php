@@ -136,6 +136,12 @@ if ( ! function_exists( 'get_users' ) ) {
 		return isset( $GLOBALS['tl_unit_users'] ) ? $GLOBALS['tl_unit_users'] : array();
 	}
 }
+if ( ! function_exists( 'get_user_option' ) ) {
+	// Tests seed the values in $GLOBALS['tl_unit_user_options'], keyed by user ID, then by option name.
+	function get_user_option( $option, $user_id = 0 ) {
+		return isset( $GLOBALS['tl_unit_user_options'][ $user_id ][ $option ] ) ? $GLOBALS['tl_unit_user_options'][ $user_id ][ $option ] : false;
+	}
+}
 if ( ! function_exists( 'is_multisite' ) ) {
 	function is_multisite() { return false; }
 }
