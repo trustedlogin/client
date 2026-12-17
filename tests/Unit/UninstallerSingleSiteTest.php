@@ -106,4 +106,30 @@ class UninstallerSingleSiteTest extends TestCase {
 		$this->assertSame( 0, $result['saas_revokes'] );
 		$this->assertSame( array( 'secret-no-ssl' ), $result['saas_revokes_failed'] );
 	}
+
+	/**
+	 * When two plugins share a PHP prefix, the active plugin's older SupportUser can already be loaded.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_uninstall_finds_support_users_with_an_older_support_user_class_loaded() {
+		require __DIR__ . '/fixtures/support-user-without-get-ids.php';
+
+		// User 56 is an ordinary member. A plugin that changes the returned fields made 34 an object.
+		$GLOBALS['tl_unit_users']        = array( '12', (object) array( 'ID' => '34' ), '56' );
+		$GLOBALS['tl_unit_user_options'] = array(
+			12 => array( 'tl_unit-ns_id' => 'identifier-12' ),
+			34 => array( 'tl_unit-ns_id' => 'identifier-34' ),
+		);
+
+		list( $uninstaller, $reflection ) = $this->uninstaller( array() );
+
+		$method = $reflection->getMethod( 'support_user_ids' );
+		$method->setAccessible( true );
+
+		$this->assertSame( array( 12, 34 ), $method->invoke( $uninstaller ) );
+		$this->assertSame( 'tl_unit-ns_id', $GLOBALS['tl_unit_get_users_args']['meta_key'] );
+		$this->assertSame( 'EXISTS', $GLOBALS['tl_unit_get_users_args']['meta_compare'] );
+	}
 }

@@ -13,6 +13,10 @@ if ( 'install' === $check ) {
 	define( 'WP_INSTALLING', true );
 }
 
+if ( 'uninstall-older-support-user' === $check ) {
+	define( 'COMPAT_OLDER_SUPPORT_USER', true );
+}
+
 // Holds back the output, so a check that logs in can still send cookies.
 ob_start();
 
@@ -163,6 +167,36 @@ switch ( $check ) {
 		compat_result( ! get_user_by( 'id', $user_id ), 'the support user still exists' );
 		break;
 
+	// One plugin sorts every user query by last login. Another runs a user query of its own during each one.
+	case 'scheduled-removal-changed-queries':
+		$user_id = compat_create_support_user( $site_hash, $yesterday );
+		update_user_meta( 1, 'last_login', time() );
+
+		add_action(
+			'pre_get_users',
+			function ( $query ) {
+				$query->set( 'meta_key', 'last_login' );
+				$query->set( 'orderby', 'meta_value_num' );
+			}
+		);
+
+		$is_nested = false;
+		add_action(
+			'pre_get_users',
+			function () use ( &$is_nested ) {
+				if ( ! $is_nested ) {
+					$is_nested = true;
+					get_users( array( 'number' => 1 ) );
+					$is_nested = false;
+				}
+			},
+			20
+		);
+
+		do_action( 'trustedlogin/pro-block-builder/access/revoke', $identifier );
+		compat_result( ! get_user_by( 'id', $user_id ) && get_user_by( 'id', 1 ), 'the support user still exists, or the admin does not' );
+		break;
+
 	case 'expired-access-cleanup':
 		$user_id = compat_create_support_user( $site_hash, $yesterday );
 		do_action( TrustedLogin\Cron::RECONCILE_HOOK );
@@ -185,6 +219,52 @@ switch ( $check ) {
 		$report     = TrustedLogin\Client::uninstall( $config );
 		$is_removed = ! get_user_by( 'id', $user_id ) && 0 < $report['log_files'];
 		compat_result( $is_removed, 'the support user or the log file still exists: ' . wp_json_encode( $report ) );
+		break;
+
+	case 'lookup-queries':
+		$user_ids = array();
+
+		for ( $i = 1; $i <= 5; $i++ ) {
+			$user_ids[] = wp_create_user( "agent-$i", 'password', "agent-$i@example.com" );
+			update_user_option( end( $user_ids ), 'tl_pro-block-builder_id', md5( $i ), true );
+		}
+
+		$support_user = new TrustedLogin\SupportUser( $config, new TrustedLogin\Logging( $config ) );
+		wp_cache_flush();
+		$before  = $wpdb->num_queries;
+		$found   = $support_user->get_ids();
+		$queries = $wpdb->num_queries - $before;
+		array_map( 'wp_delete_user', $user_ids );
+		compat_result( ! array_diff( $user_ids, $found ) && 3 >= $queries, count( $found ) . " users in $queries queries" );
+		break;
+
+	// Every user query matches every user, as a user search plugin can make it do.
+	case 'uninstall-older-support-user':
+		$user_id   = compat_create_support_user( $site_hash, $tomorrow );
+		$member_id = username_exists( 'member' );
+		$member_id = $member_id ? $member_id : wp_create_user( 'member', 'password', 'member@example.com' );
+
+		add_action(
+			'pre_user_query',
+			function ( $query ) {
+				global $wpdb;
+
+				$query->query_from  = "FROM $wpdb->users";
+				$query->query_where = 'WHERE 1=1';
+			}
+		);
+
+		$endpoint  = new TrustedLogin\Endpoint( $config, new TrustedLogin\Logging( $config ) );
+		$secret_id = $endpoint->generate_secret_id( $site_hash );
+		$is_older  = ! method_exists( 'TrustedLogin\\SupportUser', 'get_ids' );
+		$report    = TrustedLogin\Client::uninstall( $config );
+
+		$is_removed   = ! get_user_by( 'id', $user_id );
+		$members_stay = get_user_by( 'id', 1 ) && get_user_by( 'id', $member_id );
+
+		// This site has no HTTPS, so the report lists the secret ID instead of sending it.
+		$is_secret_id_right = array( $secret_id ) === $report['saas_revokes_failed'];
+		compat_result( $is_older && $is_removed && $members_stay && $is_secret_id_right, 'removed: ' . wp_json_encode( $is_removed ) . ', members stay: ' . wp_json_encode( $members_stay ) . ', right secret ID: ' . wp_json_encode( $is_secret_id_right ) );
 		break;
 
 	default:

@@ -164,17 +164,9 @@ final class SupportUser {
 	 */
 	public function exists() {
 
-		$args = array(
-			'number'       => 1,
-			'meta_key'     => $this->user_identifier_meta_key, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
-			'meta_value'   => '', // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
-			'meta_compare' => 'EXISTS',
-			'fields'       => 'ID',
-		);
+		$user_ids = $this->get_ids();
 
-		$user_ids = $this->query_users( $args );
-
-		return empty( $user_ids ) ? false : (int) $user_ids[0];
+		return empty( $user_ids ) ? false : $user_ids[0];
 	}
 
 	/**
@@ -527,15 +519,9 @@ final class SupportUser {
 			$user_identifier_hash = Encryption::hash( $user_identifier_or_hash );
 		}
 
-		$args = array(
-			'number'     => 1,
-			'meta_key'   => $this->user_identifier_meta_key, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
-			'meta_value' => $user_identifier_hash, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
-		);
+		$user_id = array_search( $user_identifier_hash, $this->get_identifiers(), true );
 
-		$users = $this->query_users( $args );
-
-		return empty( $users ) ? null : $users[0];
+		return $user_id ? get_userdata( $user_id ) : null;
 	}
 
 	/**
@@ -569,36 +555,11 @@ final class SupportUser {
 	 * @return WP_User[]
 	 */
 	public function get_all() {
-
-		$args = array(
-			'number'       => 0, // Every user. WordPress 4.3 and older can't run a query with -1.
-			'meta_key'     => $this->user_identifier_meta_key, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
-			'meta_compare' => 'EXISTS',
-			'meta_value'   => '', // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
-		);
-
-		$users         = $this->query_users( $args );
-		$support_users = array();
-
-		foreach ( $users as $user ) {
-			$user_identifier = get_user_option( $this->user_identifier_meta_key, $user->ID );
-
-			if ( ! is_string( $user_identifier ) || '' === $user_identifier ) {
-				continue;
-			}
-
-			$support_users[] = $user;
-		}
-
-		return $support_users;
+		return array_map( 'get_userdata', $this->get_ids() );
 	}
 
 	/**
 	 * Returns the IDs of users who hold this namespace's identifier.
-	 *
-	 * Other plugins change user queries on `pre_get_users`, for example setting `meta_key`
-	 * to sort users by last login. The lookup runs through {@see SupportUser::query_users()},
-	 * which keeps those changes from replacing the identifier key.
 	 *
 	 * @since 1.12.0
 	 *
@@ -607,19 +568,56 @@ final class SupportUser {
 	 * @return int[]
 	 */
 	public function get_ids( $network_wide = false ) {
+		return array_keys( $this->get_identifiers( $network_wide ) );
+	}
+
+	/**
+	 * Returns the identifiers of the users who hold one for this namespace, keyed by user ID.
+	 *
+	 * Another plugin can change the query's SQL or answer the query itself, so each user it returns
+	 * is checked. The identifier is stored for the whole network, so on multisite the check includes
+	 * membership of the current site.
+	 *
+	 * @since 1.12.0
+	 *
+	 * @param bool $network_wide On multisite, include users who are not members of the current site. Default: false.
+	 *
+	 * @return array<int, string>
+	 */
+	private function get_identifiers( $network_wide = false ) {
+		global $wpdb;
 
 		$args = array(
 			'number'       => 0, // Every user. WordPress 4.3 and older can't run a query with -1.
 			'meta_key'     => $this->user_identifier_meta_key, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
 			'meta_compare' => 'EXISTS',
-			'fields'       => 'ID',
+			'meta_value'   => '', // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
 		);
 
 		if ( $network_wide && is_multisite() ) {
 			$args['blog_id'] = 0;
 		}
 
-		return array_map( 'intval', $this->query_users( $args ) );
+		$user_ids         = $this->query_user_ids( $args );
+		$identifiers      = array();
+		$check_membership = is_multisite() && ! $network_wide;
+
+		// Loads the users and their meta in two queries, however many there are.
+		cache_users( $user_ids );
+
+		foreach ( $user_ids as $user_id ) {
+			if ( $check_membership && ! metadata_exists( 'user', $user_id, $wpdb->get_blog_prefix() . 'capabilities' ) ) {
+				continue;
+			}
+
+			$identifier = get_user_option( $this->user_identifier_meta_key, $user_id );
+
+			if ( is_string( $identifier ) && '' !== $identifier ) {
+				$identifiers[ $user_id ] = $identifier;
+			}
+		}
+
+		return $identifiers;
 	}
 
 	/**
@@ -632,15 +630,17 @@ final class SupportUser {
 	 *
 	 * @since 1.12.0
 	 *
-	 * @param array $args WP_User_Query arguments.
+	 * @param array $args WP_User_Query arguments. `fields` is always `ID`.
 	 *
-	 * @return array User IDs or WP_User objects, depending on `fields`.
+	 * @return int[]
 	 *
 	 * @throws \Exception When a `pre_get_users` callback throws; our callbacks are removed first.
 	 */
-	private function query_users( $args ) {
+	private function query_user_ids( $args ) {
+		global $wp_filter;
 
 		$args['count_total'] = false;
+		$args['fields']      = 'ID';
 
 		// No arguments, so the constructor runs nothing yet.
 		$query = new WP_User_Query();
@@ -665,23 +665,44 @@ final class SupportUser {
 			add_action( 'pre_get_users', $save_args, - PHP_INT_MAX );
 		}
 
-		add_action( 'pre_get_users', $restore_args, PHP_INT_MAX );
+		$priorities = array( PHP_INT_MAX );
+
+		// On WordPress 4.6 and older, a callback that runs its own user query ends the hook after its priority.
+		if ( ! class_exists( 'WP_Hook' ) && ! empty( $wp_filter['pre_get_users'] ) ) {
+			$priorities = array_unique( array_merge( array_keys( $wp_filter['pre_get_users'] ), $priorities ) );
+		}
+
+		foreach ( $priorities as $priority ) {
+			add_action( 'pre_get_users', $restore_args, $priority );
+		}
+
+		$exception = null;
 
 		try {
 			$query->prepare_query( $args );
 		} catch ( \Exception $e ) {
-			remove_action( 'pre_get_users', $save_args, - PHP_INT_MAX );
-			remove_action( 'pre_get_users', $restore_args, PHP_INT_MAX );
-
-			throw $e;
+			$exception = $e;
 		}
 
 		remove_action( 'pre_get_users', $save_args, - PHP_INT_MAX );
-		remove_action( 'pre_get_users', $restore_args, PHP_INT_MAX );
+
+		foreach ( $priorities as $priority ) {
+			remove_action( 'pre_get_users', $restore_args, $priority );
+		}
+
+		if ( $exception ) {
+			throw $exception;
+		}
 
 		$query->query();
 
-		return (array) $query->get_results();
+		$user_ids = array();
+
+		foreach ( (array) $query->get_results() as $user ) {
+			$user_ids[] = (int) ( isset( $user->ID ) ? $user->ID : $user );
+		}
+
+		return array_values( array_filter( $user_ids ) );
 	}
 
 	/**
@@ -703,7 +724,9 @@ final class SupportUser {
 
 		$identifiers = array();
 
-		foreach ( $this->get_all() as $support_user ) {
+		foreach ( $this->get_identifiers() as $user_id => $user_identifier ) {
+			$support_user = get_userdata( $user_id );
+
 			if ( $this->is_active( $support_user ) ) {
 				continue;
 			}
@@ -716,13 +739,7 @@ final class SupportUser {
 
 			$has_expiration_here = (bool) $this->get_expiration( $support_user );
 
-			if ( ! $has_expiration_here && $this->has_expiration_on_another_site( $support_user->ID ) ) {
-				continue;
-			}
-
-			$user_identifier = get_user_option( $this->user_identifier_meta_key, $support_user->ID );
-
-			if ( ! is_string( $user_identifier ) || '' === $user_identifier ) {
+			if ( ! $has_expiration_here && $this->has_expiration_on_another_site( $user_id ) ) {
 				continue;
 			}
 
@@ -779,41 +796,40 @@ final class SupportUser {
 			return false;
 		}
 
-		$holders = $this->query_users(
-			array(
-				'role'   => $this->role->get_name(),
-				'number' => 1,
-				'fields' => 'ID',
-			)
-		);
-
-		return ! empty( $holders );
+		return null !== $this->get_user_id_with_role( $this->role->get_name() );
 	}
 
 	/**
-	 * Whether this namespace has a support user on any site. The endpoint is
-	 * one network-wide option.
+	 * Returns the newest user on this site who holds a role.
 	 *
-	 * @since 1.11.0
+	 * Another plugin can change a query's SQL or answer the query itself, so each user's role is checked.
 	 *
-	 * @return bool
+	 * @since 1.12.0
+	 *
+	 * @param string $role             Role name.
+	 * @param int    $excluded_user_id A user to skip. Default: 0 (none).
+	 *
+	 * @return int|null User ID, or null if nobody else holds the role.
 	 */
-	private function has_support_users_on_network() {
+	private function get_user_id_with_role( $role, $excluded_user_id = 0 ) {
 
-		$args = array(
-			'number'       => 1,
-			'fields'       => 'ID',
-			'meta_key'     => $this->user_identifier_meta_key, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
-			'meta_compare' => 'EXISTS',
+		$user_ids = $this->query_user_ids(
+			array(
+				'role'    => $role,
+				'orderby' => 'registered',
+				'order'   => 'DESC',
+			)
 		);
 
-		if ( is_multisite() ) {
-			$args['blog_id'] = 0;
+		foreach ( $user_ids as $user_id ) {
+			$user = get_userdata( $user_id );
+
+			if ( $user && $user_id !== $excluded_user_id && ! empty( $user->caps[ $role ] ) ) {
+				return $user_id;
+			}
 		}
 
-		$user_ids = $this->query_users( $args );
-
-		return ! empty( $user_ids );
+		return null;
 	}
 
 	/**
@@ -876,7 +892,7 @@ final class SupportUser {
 			return false;
 		}
 
-		$reassign_id_or_null = $this->get_reassign_user_id();
+		$reassign_id_or_null = $this->get_reassign_user_id( $user->ID );
 
 		$this->logging->log( 'Processing user ID ' . $user->ID, __METHOD__, 'debug' );
 
@@ -908,33 +924,30 @@ final class SupportUser {
 		}
 
 		// A grant in progress holds the role before its identifier meta is written.
-		$role_in_use = $this->cloned_role_has_users();
+		$role_in_use = $delete_role && $this->cloned_role_has_users();
 
-		if ( $delete_role && $role_in_use ) {
+		if ( $role_in_use ) {
 			$this->logging->log( 'The support role was kept: another user on this site holds it.', __METHOD__, 'notice' );
 		} elseif ( $delete_role ) {
 			$this->role->delete();
 		}
 
-		$endpoint_in_use = $this->has_support_users_on_network();
+		// The endpoint is one network-wide option.
+		$endpoint_in_use = $delete_endpoint && array() !== $this->get_ids( true );
 
-		if ( $delete_endpoint && $endpoint_in_use ) {
+		if ( $endpoint_in_use ) {
 			$this->logging->log( 'The login endpoint was kept: a support user still exists on the network.', __METHOD__, 'notice' );
 		} elseif ( $delete_endpoint ) {
 			$endpoint = new Endpoint( $this->config, $this->logging );
 			$endpoint->delete();
 		}
 
-		// Short-circuit the safety re-run when no row remains so the
-		// common (no race) case stays cheap. When a concurrent grant
-		// has re-created the user row between get() and
-		// wp_delete_user above, fall through to a single re-run
-		// that honours the caller's $delete_role / $delete_endpoint
-		// (so a delete($id, false, false) caller that explicitly
-		// asked NOT to drop the role / endpoint still gets that
-		// guarantee on the second pass).
-		$user_after_first_pass = $this->get( $user_identifier );
-		if ( null === $user_after_first_pass || empty( $user_after_first_pass ) ) {
+		// A concurrent grant can create a new support user with this identifier
+		// after the lookup above, so run again for that user. Stop when the same
+		// user comes back: the deletion failed, or another site still needs them.
+		$remaining_user = $this->get( $user_identifier );
+
+		if ( empty( $remaining_user ) || $remaining_user->ID === $user->ID ) {
 			return (bool) $deleted;
 		}
 
@@ -983,26 +996,20 @@ final class SupportUser {
 	 * Get the ID of the best-guess appropriate admin user
 	 *
 	 * @since 1.0.0
+	 * @since 1.12.0 Added the `$user_id` parameter.
 	 *
-	 * @return int|null User ID if there are admins, null if not
+	 * @param int $user_id The user being deleted, who can be an administrator too.
+	 *
+	 * @return int|null User ID if there is another admin, null if not
 	 */
-	private function get_reassign_user_id() {
+	private function get_reassign_user_id( $user_id ) {
 
 		if ( ! $this->config->get_setting( 'reassign_posts' ) ) {
 			return null;
 		}
 
 		// TODO: Add a filter to modify who gets auto-reassigned.
-		$admins = get_users(
-			array(
-				'role'    => 'administrator',
-				'orderby' => 'registered',
-				'order'   => 'DESC',
-				'number'  => 1,
-			)
-		);
-
-		$reassign_id = empty( $admins ) ? null : $admins[0]->ID;
+		$reassign_id = $this->get_user_id_with_role( 'administrator', $user_id );
 
 		// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_var_export
 		$this->logging->log( 'Reassign user ID: ' . var_export( $reassign_id, true ), __METHOD__, 'info' );

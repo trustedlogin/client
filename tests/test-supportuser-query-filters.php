@@ -54,7 +54,9 @@ class SupportUserQueryFiltersTest extends WP_UnitTestCase {
 		remove_action( 'pre_get_users', array( $this, 'sort_users_by_last_login' ) );
 		remove_action( 'pre_get_users', array( $this, 'sort_users_by_last_login' ), PHP_INT_MAX );
 		remove_all_filters( 'users_pre_query' );
+		remove_action( 'pre_user_query', array( $this, 'match_every_user' ) );
 		remove_filter( 'pre_http_request', array( $this, 'fail_http_requests' ) );
+		remove_filter( 'query', array( $this, 'skip_user_deletes' ) );
 
 		parent::tearDown();
 	}
@@ -81,6 +83,27 @@ class SupportUserQueryFiltersTest extends WP_UnitTestCase {
 		update_user_meta( $user_id, 'last_login', time() );
 
 		return $user_id;
+	}
+
+	/**
+	 * Creates an ordinary site member and an administrator.
+	 *
+	 * @return int[] User IDs.
+	 */
+	private function create_member_and_admin() {
+		return array( $this->create_member(), self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+	}
+
+	/**
+	 * Creates a user with a registration date in the future, so queries that sort by it list the user first.
+	 *
+	 * @param string $role    Role name.
+	 * @param int    $seconds Seconds from now.
+	 *
+	 * @return int User ID.
+	 */
+	private function create_user_registered_in( $role, $seconds ) {
+		return self::factory()->user->create( array( 'role' => $role, 'user_registered' => gmdate( 'Y-m-d H:i:s', time() + $seconds ) ) );
 	}
 
 	/**
@@ -357,7 +380,7 @@ class SupportUserQueryFiltersTest extends WP_UnitTestCase {
 	}
 
 	// ---------------------------------------------------------------------
-	// Query counts: the same as get_users() with the v1.11.0 arguments.
+	// Query counts: the same as a get_users() call that returns the users and their meta.
 	// ---------------------------------------------------------------------
 
 	public function test_lookups_run_as_many_queries_as_get_users() {
@@ -375,13 +398,13 @@ class SupportUserQueryFiltersTest extends WP_UnitTestCase {
 
 		$cases = array(
 			'exists()'                       => array(
-				array( 'number' => 1, 'meta_key' => $key, 'meta_value' => '', 'meta_compare' => 'EXISTS', 'fields' => 'ID' ),
+				array( 'number' => 0, 'meta_key' => $key, 'meta_value' => '', 'meta_compare' => 'EXISTS' ),
 				function () use ( $support_user ) {
 					$support_user->exists();
 				},
 			),
 			'get()'                          => array(
-				array( 'number' => 1, 'meta_key' => $key, 'meta_value' => $identifier ),
+				array( 'number' => 0, 'meta_key' => $key, 'meta_compare' => 'EXISTS', 'meta_value' => '' ),
 				function () use ( $support_user, $identifier ) {
 					$support_user->get( $identifier );
 				},
@@ -392,26 +415,20 @@ class SupportUserQueryFiltersTest extends WP_UnitTestCase {
 					$support_user->get_all();
 				},
 			),
-			'has_support_users_on_network()' => array(
-				array( 'number' => 1, 'fields' => 'ID', 'meta_key' => $key, 'meta_compare' => 'EXISTS' ) + $network,
-				function () use ( $support_user ) {
-					$this->call_private( $support_user, 'has_support_users_on_network' );
-				},
-			),
 			'cloned_role_has_users()'        => array(
-				array( 'role' => $role_name, 'number' => 1, 'fields' => 'ID' ),
+				array( 'role' => $role_name ),
 				function () use ( $support_user ) {
 					$this->call_private( $support_user, 'cloned_role_has_users' );
 				},
 			),
 			'support_user_ids()'             => array(
-				array( 'meta_key' => $key, 'meta_compare' => 'EXISTS', 'fields' => 'ID', 'number' => -1 ),
+				array( 'meta_key' => $key, 'meta_compare' => 'EXISTS', 'meta_value' => '', 'number' => 0 ),
 				function () use ( $uninstaller ) {
 					$this->call_private( $uninstaller, 'support_user_ids' );
 				},
 			),
 			'support_user_ids( true )'       => array(
-				array( 'meta_key' => $key, 'meta_compare' => 'EXISTS', 'fields' => 'ID', 'number' => -1 ) + $network,
+				array( 'meta_key' => $key, 'meta_compare' => 'EXISTS', 'meta_value' => '', 'number' => 0 ) + $network,
 				function () use ( $uninstaller ) {
 					$this->call_private( $uninstaller, 'support_user_ids', array( true ) );
 				},
@@ -483,7 +500,7 @@ class SupportUserQueryFiltersTest extends WP_UnitTestCase {
 		$this->support_user->exists();
 		$this->support_user->get_all();
 		$this->support_user->get( $identifier );
-		$this->call_private( $this->support_user, 'has_support_users_on_network' );
+		$this->support_user->get_ids( true );
 		$this->call_private( $uninstaller, 'support_user_ids' );
 		$this->call_private( $uninstaller, 'support_user_ids', array( true ) );
 
@@ -632,6 +649,365 @@ class SupportUserQueryFiltersTest extends WP_UnitTestCase {
 		$this->assertSame( array( $support_user_id ), $found );
 	}
 
+	/**
+	 * What a user-search plugin does when it rewrites the SQL of every user query to match everyone.
+	 *
+	 * @param \WP_User_Query $query The query about to run.
+	 */
+	public function match_every_user( $query ) {
+		global $wpdb;
+
+		$query->query_from  = "FROM {$wpdb->users}";
+		$query->query_where = 'WHERE 1=1';
+	}
+
+	public function test_get_returns_only_the_holder_of_the_identifier_when_a_plugin_widens_the_sql() {
+		$this->create_member();
+		list( $support_user_id, $identifier ) = $this->create_support_user();
+		$this->create_support_user();
+		add_action( 'pre_user_query', array( $this, 'match_every_user' ) );
+
+		$found     = $this->support_user->get( $identifier );
+		$not_found = $this->support_user->get( md5( 'not-an-identifier' ) );
+
+		$this->assertInstanceOf( 'WP_User', $found );
+		$this->assertSame( $support_user_id, $found->ID );
+		$this->assertNull( $not_found );
+	}
+
+	public function test_lookups_work_when_a_plugin_changes_the_returned_fields_last() {
+		list( $support_user_id, $identifier ) = $this->create_support_user();
+
+		foreach ( array( 'ID', 'all', array( 'ID', 'user_login' ) ) as $fields ) {
+			$change_fields = function ( $query ) use ( $fields ) {
+				$query->query_vars['fields'] = $fields;
+			};
+			$add_last      = function () use ( $change_fields ) {
+				add_action( 'pre_get_users', $change_fields, PHP_INT_MAX );
+			};
+			add_action( 'pre_get_users', $add_last );
+
+			$ids = $this->support_user->get_ids();
+			remove_action( 'pre_get_users', $change_fields, PHP_INT_MAX );
+			$found = $this->support_user->get( $identifier );
+			remove_action( 'pre_get_users', $change_fields, PHP_INT_MAX );
+			$all = $this->support_user->get_all();
+
+			remove_action( 'pre_get_users', $change_fields, PHP_INT_MAX );
+			remove_action( 'pre_get_users', $add_last );
+
+			$label = wp_json_encode( $fields );
+			$this->assertSame( array( $support_user_id ), $ids, $label );
+			$this->assertSame( $support_user_id, $found->ID, $label );
+			$this->assertSame( array( $support_user_id ), wp_list_pluck( $all, 'ID' ), $label );
+		}
+	}
+
+	public function test_delete_keeps_the_support_users_posts_when_no_admin_has_the_plugins_meta() {
+		$admin_id                             = $this->create_user_registered_in( 'administrator', HOUR_IN_SECONDS );
+		list( $support_user_id, $identifier ) = $this->create_support_user();
+		$post_id                              = self::factory()->post->create( array( 'post_author' => $support_user_id ) );
+		add_action( 'pre_get_users', array( $this, 'sort_users_by_last_login' ) );
+
+		$this->support_user->delete( $identifier );
+
+		$this->assert_post_given_to( $admin_id, $post_id );
+	}
+
+	/**
+	 * A support user whose role is administrator, newer than every other admin.
+	 *
+	 * @return array{0: int, 1: string, 2: int} User ID, identifier hash and the ID of a published post.
+	 */
+	private function create_newest_admin_support_user() {
+		list( $support_user_id, $identifier ) = $this->create_support_user();
+
+		wp_update_user( array( 'ID' => $support_user_id, 'role' => 'administrator', 'user_registered' => gmdate( 'Y-m-d H:i:s', time() + DAY_IN_SECONDS ) ) );
+
+		return array( $support_user_id, $identifier, self::factory()->post->create( array( 'post_author' => $support_user_id ) ) );
+	}
+
+	public function test_delete_gives_posts_to_another_admin_when_the_support_user_is_the_newest_admin() {
+		$admin_id                        = $this->create_user_registered_in( 'administrator', HOUR_IN_SECONDS );
+		list( , $identifier, $post_id ) = $this->create_newest_admin_support_user();
+
+		$this->support_user->delete( $identifier );
+
+		$this->assert_post_given_to( $admin_id, $post_id );
+	}
+
+	public function test_delete_gives_posts_to_an_admin_when_a_plugin_widens_the_sql() {
+		$admin_id                                        = $this->create_user_registered_in( 'administrator', HOUR_IN_SECONDS );
+		list( $support_user_id, $identifier, $post_id ) = $this->create_newest_admin_support_user();
+		$this->create_user_registered_in( 'subscriber', WEEK_IN_SECONDS );
+		add_action( 'pre_user_query', array( $this, 'match_every_user' ) );
+
+		$this->support_user->delete( $identifier );
+
+		$this->assertFalse( get_userdata( $support_user_id ) );
+		$this->assert_post_given_to( $admin_id, $post_id );
+	}
+
+	public function test_uninstall_deletes_by_id_and_gives_posts_to_another_admin() {
+		$admin_id                              = $this->create_user_registered_in( 'administrator', HOUR_IN_SECONDS );
+		list( $support_user_id, , $post_id ) = $this->create_newest_admin_support_user();
+		$change_fields                         = function ( $query ) {
+			$query->set( 'fields', array( 'ID' ) );
+		};
+		add_action( 'pre_get_users', $change_fields );
+
+		$deleted = $this->call_private( new Uninstaller( $this->config ), 'delete_user_by_id', array( $this->support_user, $support_user_id ) );
+
+		remove_action( 'pre_get_users', $change_fields );
+
+		$this->assertTrue( $deleted );
+		$this->assertFalse( get_userdata( $support_user_id ) );
+		$this->assert_post_given_to( $admin_id, $post_id );
+	}
+
+	public function test_get_ids_returns_only_holders_when_a_plugin_widens_the_sql() {
+		$this->create_member();
+		list( $support_user_id ) = $this->create_support_user();
+		add_action( 'pre_user_query', array( $this, 'match_every_user' ) );
+
+		$this->assertSame( array( $support_user_id ), $this->support_user->get_ids() );
+		$this->assertSame( array( $support_user_id ), $this->support_user->get_ids( true ) );
+	}
+
+	public function test_exists_returns_only_a_support_user_when_a_plugin_widens_the_sql() {
+		$this->create_member();
+		add_action( 'pre_user_query', array( $this, 'match_every_user' ) );
+
+		$this->assertFalse( $this->support_user->exists(), 'no support user yet' );
+
+		list( $support_user_id ) = $this->create_support_user();
+
+		$this->assertSame( $support_user_id, $this->support_user->exists() );
+	}
+
+	public function test_a_support_user_can_be_created_when_a_plugin_widens_the_sql() {
+		$this->create_member();
+		add_action( 'pre_user_query', array( $this, 'match_every_user' ) );
+
+		$user_id = $this->support_user->create();
+
+		remove_role( $this->support_user->role->get_name() );
+
+		$this->assertIsInt( $user_id );
+	}
+
+	public function test_delete_removes_the_role_and_endpoint_when_a_plugin_widens_the_sql() {
+		$this->create_member();
+		$role_name                            = $this->support_user->role->get()->name;
+		list( $support_user_id, $identifier ) = $this->create_support_user();
+		wp_update_user( array( 'ID' => $support_user_id, 'role' => $role_name ) );
+
+		$endpoint = new Endpoint( $this->config, new Logging( $this->config ) );
+		$endpoint->update( 'endpoint-value' );
+		$this->assertSame( 'endpoint-value', $endpoint->get(), 'fixture: the endpoint is stored' );
+
+		add_action( 'pre_user_query', array( $this, 'match_every_user' ) );
+
+		$this->support_user->delete( $identifier );
+
+		$role_kept     = null !== get_role( $role_name );
+		$endpoint_kept = '' !== (string) $endpoint->get();
+
+		remove_role( $role_name );
+		$endpoint->delete();
+
+		$this->assertFalse( $role_kept, 'no user holds the cloned role' );
+		$this->assertFalse( $endpoint_kept, 'no support user is left' );
+	}
+
+	public function test_delete_keeps_the_cloned_role_another_user_holds_when_a_plugin_widens_the_sql() {
+		$this->create_member();
+		$role_name            = $this->create_cloned_role_holder();
+		list( , $identifier ) = $this->create_support_user();
+		add_action( 'pre_user_query', array( $this, 'match_every_user' ) );
+
+		$this->support_user->delete( $identifier );
+
+		$role_kept = null !== get_role( $role_name );
+
+		remove_role( $role_name );
+
+		$this->assertTrue( $role_kept );
+	}
+
+	public function test_lookups_leave_out_another_sites_support_user_when_a_plugin_widens_the_sql() {
+		if ( ! is_multisite() ) {
+			$this->markTestSkipped( 'Needs a second site.' );
+		}
+
+		switch_to_blog( self::factory()->blog->create() );
+		list( $support_user_id, $identifier ) = $this->create_support_user();
+		restore_current_blog();
+
+		add_action( 'pre_user_query', array( $this, 'match_every_user' ) );
+
+		$this->assertNull( $this->support_user->get( $identifier ) );
+		$this->assertFalse( $this->support_user->exists() );
+		$this->assertSame( array(), $this->support_user->get_ids() );
+		$this->assertSame( array(), $this->support_user->get_all() );
+		$this->assertSame( array( $support_user_id ), $this->support_user->get_ids( true ) );
+	}
+
+	public function test_a_support_user_kept_for_another_site_is_not_found_here_after_delete() {
+		if ( ! is_multisite() ) {
+			$this->markTestSkipped( 'Needs a second site.' );
+		}
+
+		list( $support_user_id, $identifier ) = $this->create_support_user();
+		$other_blog_id                        = self::factory()->blog->create();
+		add_user_to_blog( $other_blog_id, $support_user_id, 'editor' );
+		switch_to_blog( $other_blog_id );
+		update_user_option( $support_user_id, 'tl_' . self::NS . '_expires', time() + HOUR_IN_SECONDS );
+		restore_current_blog();
+		add_action( 'pre_user_query', array( $this, 'match_every_user' ) );
+
+		$deleted = $this->support_user->delete( $identifier );
+		$found   = $this->support_user->get( $identifier );
+
+		$this->assertTrue( $deleted );
+		$this->assertNull( $found );
+		$this->assertTrue( is_user_member_of_blog( $support_user_id, $other_blog_id ) );
+	}
+
+	public function test_delete_runs_the_same_number_of_queries_however_many_members_there_are() {
+		global $wpdb;
+
+		$counts = array();
+
+		self::factory()->user->create( array( 'role' => 'administrator' ) );
+		add_action( 'pre_user_query', array( $this, 'match_every_user' ) );
+
+		foreach ( array( 1, 10 ) as $members ) {
+			self::factory()->user->create_many( $members, array( 'role' => 'subscriber', 'user_registered' => gmdate( 'Y-m-d H:i:s', time() + WEEK_IN_SECONDS ) ) );
+			list( , $identifier ) = $this->create_support_user();
+			wp_cache_flush();
+
+			$start = $wpdb->num_queries;
+			$this->support_user->delete( $identifier );
+			$counts[] = $wpdb->num_queries - $start;
+		}
+
+		$this->assertSame( $counts[0], $counts[1] );
+	}
+
+	public function test_delete_removes_only_the_support_user_when_a_plugin_widens_the_sql() {
+		$member_ids                           = $this->create_member_and_admin();
+		list( $support_user_id, $identifier ) = $this->create_support_user();
+		add_action( 'pre_user_query', array( $this, 'match_every_user' ) );
+
+		$deleted = $this->support_user->delete( $identifier );
+
+		$this->assertTrue( $deleted );
+		$this->assertFalse( get_userdata( $support_user_id ), 'the support user is removed' );
+		$this->assert_members_of_this_site( $member_ids );
+	}
+
+	public function test_delete_removes_nobody_when_no_user_holds_the_identifier() {
+		$member_ids = $this->create_member_and_admin();
+		add_action( 'pre_user_query', array( $this, 'match_every_user' ) );
+
+		$deleted = $this->support_user->delete( md5( 'not-an-identifier' ) );
+
+		$this->assertFalse( $deleted );
+		$this->assert_members_of_this_site( $member_ids );
+	}
+
+	public function test_login_after_expiry_removes_only_the_support_user_when_a_plugin_widens_the_sql() {
+		$member_ids                           = $this->create_member_and_admin();
+		list( $support_user_id, $identifier ) = $this->create_support_user();
+		update_user_option( $support_user_id, 'tl_' . self::NS . '_expires', time() - HOUR_IN_SECONDS );
+		add_action( 'pre_user_query', array( $this, 'match_every_user' ) );
+
+		$result = $this->support_user->maybe_login( $identifier );
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'access_expired', $result->get_error_code() );
+		$this->assertFalse( get_userdata( $support_user_id ), 'the expired support user is removed' );
+		$this->assert_members_of_this_site( $member_ids );
+	}
+
+	public function test_login_signs_in_the_support_user_when_a_plugin_widens_the_sql() {
+		$member_ids                           = $this->create_member_and_admin();
+		list( $support_user_id, $identifier ) = $this->create_support_user();
+		update_user_option( $support_user_id, 'tl_' . self::NS . '_expires', time() + HOUR_IN_SECONDS );
+		add_action( 'pre_user_query', array( $this, 'match_every_user' ) );
+		add_filter( 'send_auth_cookies', '__return_false' );
+
+		$result = $this->support_user->maybe_login( $identifier );
+
+		$this->assertTrue( $result );
+		$this->assertSame( $support_user_id, get_current_user_id() );
+		$this->assert_members_of_this_site( $member_ids );
+	}
+
+	/**
+	 * Models a database that refuses to delete users and their meta.
+	 *
+	 * @param string $sql The SQL about to run.
+	 *
+	 * @return string
+	 */
+	public function skip_user_deletes( $sql ) {
+		global $wpdb;
+
+		$is_user_delete = preg_match( "/^\\s*DELETE FROM `?({$wpdb->users}|{$wpdb->usermeta})`?\\s/i", $sql );
+
+		return $is_user_delete ? 'SELECT 1' : $sql;
+	}
+
+	public function test_delete_stops_when_the_support_user_cannot_be_deleted() {
+		list( $support_user_id, $identifier ) = $this->create_support_user();
+		add_filter( 'query', array( $this, 'skip_user_deletes' ) );
+
+		$lookups = 0;
+		$count   = function () use ( &$lookups ) {
+			++$lookups;
+
+			if ( $lookups > 50 ) {
+				throw new \RuntimeException( 'delete() keeps looking up the same user' );
+			}
+		};
+		add_action( 'pre_user_query', $count );
+
+		$this->support_user->delete( $identifier );
+
+		remove_action( 'pre_user_query', $count );
+		remove_filter( 'query', array( $this, 'skip_user_deletes' ) );
+		clean_user_cache( $support_user_id );
+
+		$this->assertInstanceOf( 'WP_User', get_userdata( $support_user_id ), 'fixture: the deletion failed' );
+	}
+
+	/**
+	 * Asserts that a post is still published and has a new author.
+	 *
+	 * @param int $user_id The new author.
+	 * @param int $post_id The post.
+	 */
+	private function assert_post_given_to( $user_id, $post_id ) {
+		$post = get_post( $post_id );
+
+		$this->assertSame( 'publish', $post->post_status );
+		$this->assertSame( $user_id, (int) $post->post_author );
+	}
+
+	/**
+	 * Asserts that each user still exists and still belongs to the current site.
+	 *
+	 * @param int[] $user_ids User IDs.
+	 */
+	private function assert_members_of_this_site( $user_ids ) {
+		foreach ( $user_ids as $user_id ) {
+			$this->assertInstanceOf( 'WP_User', get_userdata( $user_id ), "user $user_id still exists" );
+			$this->assertTrue( is_user_member_of_blog( $user_id ), "user $user_id still belongs to the site" );
+		}
+	}
+
 	public function test_network_uninstall_deletes_no_member_when_the_lookup_returns_one() {
 		if ( ! is_multisite() ) {
 			$this->markTestSkipped( 'Deleting users who belong to no site runs only on multisite.' );
@@ -657,17 +1033,17 @@ class SupportUserQueryFiltersTest extends WP_UnitTestCase {
 	}
 
 	// ---------------------------------------------------------------------
-	// has_support_users_on_network().
+	// Lookups across the network.
 	// ---------------------------------------------------------------------
 
-	public function test_network_check_is_false_when_only_members_exist() {
+	public function test_network_lookup_is_empty_when_only_members_exist() {
 		$this->create_member();
 		add_action( 'pre_get_users', array( $this, 'sort_users_by_last_login' ) );
 
-		$this->assertFalse( $this->call_private( $this->support_user, 'has_support_users_on_network' ) );
+		$this->assertSame( array(), $this->support_user->get_ids( true ) );
 	}
 
-	public function test_network_check_finds_a_support_user_on_another_site() {
+	public function test_network_lookup_finds_a_support_user_on_another_site() {
 		if ( ! is_multisite() ) {
 			$this->markTestSkipped( 'Needs a second site.' );
 		}
@@ -681,7 +1057,7 @@ class SupportUserQueryFiltersTest extends WP_UnitTestCase {
 
 		$uninstaller = new Uninstaller( $this->config );
 
-		$this->assertTrue( $this->call_private( $this->support_user, 'has_support_users_on_network' ) );
+		$this->assertSame( array( $support_user_id ), $this->support_user->get_ids( true ) );
 		$this->assertSame( array( $support_user_id ), $this->call_private( $uninstaller, 'support_user_ids', array( true ) ) );
 
 		// Lookups for the current site still leave out a user who belongs only to another site.

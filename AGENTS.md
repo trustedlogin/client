@@ -98,20 +98,20 @@ Don't switch one read to `get_user_meta()`. For anything the SDK stored, the two
 
 ### Querying for support users
 
-Every user query that looks for support users goes through the private `SupportUser::query_users( $args )`: `exists()`, `get()`, `get_all()`, `get_ids()`, `has_support_users_on_network()` and `cloned_role_has_users()` (which looks for users who hold the cloned role) all call it. Don't call `get_users()` or `new WP_User_Query( $args )` for them.
+Every user query in `SupportUser` goes through the private `SupportUser::query_user_ids( $args )`, which returns IDs only: the lookups (`exists()`, `get()`, `get_all()`, `get_ids()`) and `get_user_id_with_role()`, which looks for users who hold the cloned role and picks the admin who gets a support user's content. Don't call `get_users()` or `new WP_User_Query( $args )` for them.
 
-Plugins change every user query on `pre_get_users`, for example setting `meta_key` to sort users by last login. That replaces the identifier key, and the query then returns ordinary members as support users. `query_users()` undoes those changes on its own query only:
+Plugins change every user query on `pre_get_users`, for example setting `meta_key` to sort users by last login. That replaces the identifier key, and the query then returns ordinary members as support users. `query_user_ids()` undoes those changes on its own query only:
 
-1. It creates an empty `WP_User_Query` and adds a `pre_get_users` callback at `PHP_INT_MAX`.
+1. It creates an empty `WP_User_Query` and adds a `pre_get_users` callback at `PHP_INT_MAX`. On WordPress 4.6 and older it adds it at every priority in use as well: there, a callback that runs a user query of its own ends the hook after its priority.
 2. `prepare_query( $args )` runs every plugin's callback, then ours. When the query is our own object, ours replaces `query_vars` with a new array from `WP_User_Query::fill_query_vars( $args )` (WordPress 4.3 and older don't have it, so there the filled arguments are saved at `- PHP_INT_MAX`, before other callbacks), so an array another plugin shares between queries keeps its values.
 3. It removes the callback, also when another plugin's callback throws, then runs `query()`.
 
 What follows from that:
 
 - Other plugins' callbacks still run, on our query and on theirs, including when a lookup runs inside another plugin's `pre_get_users` callback.
-- Each lookup passes the same arguments as the equivalent `get_users()` call, so the SQL, the query count and the user-query cache match it.
+- A query for IDs has the same SQL and user-query cache as the equivalent `get_users()` call.
 - Changes made on `pre_user_query` (the SQL clauses) or `users_pre_query` (a short circuit) still apply, as they do for `get_users()`.
-- A callback that another plugin adds at `PHP_INT_MAX` while `pre_get_users` is running runs after ours, so its changes still apply. `exists()` can then return a member, and `Client::grant_access()` returns an error without changing that member (`SupportUser::extend()` refuses a user with no site hash). Running ours again after it would run every other callback twice, and checking each result would add a query to every lookup.
+- A callback that another plugin adds at `PHP_INT_MAX` while `pre_get_users` is running runs after ours, so its changes still apply. Running ours again after it would run every other callback twice. The identifier check below covers what this leaves.
 - Use `'number' => 0` to get every user. WordPress 4.3 and older turn `'number' => -1` into an invalid SQL limit and find nobody.
 
 These do not work here:
@@ -120,7 +120,14 @@ These do not work here:
 - **`remove_all_filters( 'pre_get_users' )`, then adding the callbacks back.** A lookup can run while WordPress is running that hook (inside another plugin's callback), and emptying the hook then skips the rest of its callbacks for the outer query. It also turns off every other plugin's callbacks during our query, and covers only the hooks it names.
 - **Adding a `meta_query` next to the plugin's `meta_key`.** WordPress joins the two with AND, so a support user without the plugin's meta (one who has never logged in) drops out.
 
-Two checks catch what `query_users()` does not undo: `get_all()` drops any user it gets back without an identifier, and network uninstall (`Uninstaller::delete_unclaimed_support_users()`) deletes only users who hold one. `exists()` and `get()` return the first match without that check.
+Because the SQL and the result can still change, check every user a query returns before acting on that user:
+
+- `get_identifiers()` runs the query for support users, loads the users and their meta in two more queries, however many there are, and checks each identifier. `exists()`, `get()`, `get_all()`, `get_ids()` and `get_expired_identifiers()` use its result and don't check again. The identifier is stored for the whole network, so on multisite it also checks that the user is a member of the current site, unless the lookup is for the network.
+- `get_user_id_with_role()` checks the role. It reads `WP_User::$caps` because `WP_User::$roles` leaves out roles that aren't registered at that moment.
+- `get()` returns only the user who holds the identifier it was asked for, and `delete()` removes whoever `get()` returns. Keep `'number' => 0`: with a limit, another user can take the support user's place in the result.
+- `delete()` runs again only for a different user. When the same user comes back, the deletion failed, and running again would never end.
+
+`Uninstaller` can run with an older `SupportUser`: two plugins from one vendor can share a PHP prefix, and PHP loads each class once. `SupportUser` loads with the active plugin's `Client`, and `Uninstaller` loads later from the plugin being deleted. Check with `method_exists()` before `Uninstaller` calls a method or reads a constant that 1.11.0 doesn't have, and don't rely on a change to an existing method: with an older `SupportUser`, `Uninstaller` deletes users by ID, and it always reads the secret ID from the user's own site hash. Its `get_users()` calls for that case don't undo changes made on `pre_get_users`. `composer test:compat` runs this with the 1.11.0 class.
 
 A change to a lookup or to an identifier read needs a test that fails without it. Run the tests on multisite (the default) and on single site (see `tests/AGENTS.md`, Multisite test-environment quirks).
 
