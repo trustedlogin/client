@@ -153,6 +153,14 @@ final class Client {
 	 */
 	private $site_access;
 
+	/**
+	 * Why this instance can only remove access.
+	 *
+	 * @since 2.0.0
+	 * @var WP_Error|null
+	 */
+	private $unavailable;
+
 
 	/**
 	 * TrustedLogin constructor.
@@ -166,9 +174,7 @@ final class Client {
 	 * @param Config $config The configuration object.
 	 * @param bool   $init Whether to initialize everything on instantiation.
 	 *
-	 * @throws Exception If initializing is prevented via constants or the configuration isn't valid, throws exception.
-	 *
-	 * @returns void If no errors, returns void. Otherwise, throws exceptions.
+	 * @throws Exception If the configuration is invalid.
 	 */
 	public function __construct( Config $config, $init = true ) {
 
@@ -182,17 +188,18 @@ final class Client {
 			$this->cron->init();
 		}
 
-		$should_initialize = self::should_init( $config );
-
-		if ( is_wp_error( $should_initialize ) ) {
-			throw new Exception( esc_html( $should_initialize->get_error_message() ), 403 );
-		}
-
 		try {
 			self::$valid_config = $config->validate();
 		} catch ( Exception $exception ) {
 			self::$valid_config = false;
 			throw $exception;
+		}
+
+		$availability = self::should_init( $config );
+		$unavailable  = is_wp_error( $availability );
+		if ( $unavailable ) {
+			$this->unavailable = $availability;
+			return;
 		}
 
 		$this->support_user = new SupportUser( $this->config, $this->logging );
@@ -264,6 +271,11 @@ final class Client {
 	 * @since 1.0.0
 	 */
 	public function init() {
+		if ( $this->unavailable ) {
+			$this->cron->init();
+			return;
+		}
+
 		$this->admin->init();
 		$this->compatibility->init();
 		$this->endpoint->init();
@@ -315,6 +327,10 @@ final class Client {
 	 */
 	public function get_access_key() {
 
+		if ( $this->unavailable ) {
+			return $this->unavailable;
+		}
+
 		if ( ! self::$valid_config ) {
 			return new WP_Error( 'invalid_configuration', 'TrustedLogin has not been properly configured or instantiated.', array( 'error_code' => 424 ) );
 		}
@@ -364,6 +380,10 @@ final class Client {
 	 * @return array|WP_Error
 	 */
 	public function grant_access( $include_debug_data = false, $ticket_data = null ) {
+
+		if ( $this->unavailable ) {
+			return $this->unavailable;
+		}
 
 		if ( ! self::$valid_config ) {
 			return new WP_Error( 'invalid_configuration', 'TrustedLogin has not been properly configured or instantiated.', array( 'error_code' => 424 ) );

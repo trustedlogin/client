@@ -351,12 +351,8 @@ class TrustedLoginUninstallTest extends WP_UnitTestCase {
 		// Constants are process-global; the namespace is unique to this test.
 		define( 'TRUSTEDLOGIN_DISABLE_' . strtoupper( $ns ), true );
 
-		try {
-			new Client( $config, false );
-			$this->fail( 'Positive control: Client must refuse to construct for a disabled namespace.' );
-		} catch ( \Exception $e ) {
-			$this->assertSame( 403, $e->getCode() );
-		}
+		$client = new Client( $config, false );
+		$this->assertSame( 'disabled_for_namespace', $client->grant_access()->get_error_code() );
 
 		Client::uninstall( $config );
 

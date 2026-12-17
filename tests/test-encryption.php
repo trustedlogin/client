@@ -190,13 +190,9 @@ class TrustedLoginEncryptionTest extends WP_UnitTestCase {
 
 		try {
 			$is_available = Client::is_available( $this->config );
-			$thrown       = null;
-
-			try {
-				new Client( $this->config );
-			} catch ( \Exception $exception ) {
-				$thrown = $exception;
-			}
+			$client       = new Client( $this->config );
+			$this->assertSame( 'does_not_meet_requirements', $client->grant_access()->get_error_code() );
+			$this->assertSame( 'does_not_meet_requirements', $client->get_access_key()->get_error_code() );
 
 			do_action( 'trustedlogin/gravityview/access/revoke', $identifier );
 		} finally {
@@ -204,7 +200,6 @@ class TrustedLoginEncryptionTest extends WP_UnitTestCase {
 		}
 
 		$this->assertFalse( $is_available );
-		$this->assertNotNull( $thrown, 'the constructor still throws' );
 		$this->assertFalse( get_userdata( $user_id ), 'the scheduled event removes the support user' );
 	}
 }

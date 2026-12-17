@@ -1,5 +1,10 @@
 ## develop
 
+#### Upgrading to 2.0
+
+- Keep constructing the Client on every request so expired access can be removed. Catch exceptions for invalid configuration. When a constant disables TrustedLogin or encryption is unavailable, construction succeeds and only cleanup runs.
+- Use `Client::is_available( $config )` to decide whether to show your own Grant Access links. You can make this change in 1.13.0. Check for a `WP_Error` when calling `grant_access()` or `get_access_key()` directly.
+
 #### 🛠 Changed
 
 - A support agent's login ends when access expires; if access is extended while they are logged in, they log in again at the original end time.
