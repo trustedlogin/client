@@ -397,13 +397,14 @@ Returning `false` from `wp_redirect` skips the actual `header()` call and lets t
 
 ## Test layering — what goes where
 
-The suite is split across three layers, and each layer has a specific job. When picking where to put a new test, ask: **does this test require the production wire path, or is it really an integration test?**
+The suite is split across four layers, and each layer has a specific job. When picking where to put a new test, ask: **does this test require the production wire path, or is it really an integration test?**
 
 | Layer | Lives in | Tests | Use when |
 |---|---|---|---|
 | Unit | `tests/Unit/` (own bootstrap) | Isolated PHP logic, no WP | Pure functions, parsing, data shape |
 | Integration | `tests/test-*.php` (PHPUnit + WP_UnitTestCase) | SDK behavior in real WP | "Does this method do the right thing in PHP?" |
 | E2E | `tests/e2e/tests/*.spec.ts` (Playwright + Apache + wp-cron) | Production wire path | "Does this work for a real admin in a browser, or when wp-cron actually fires?" |
+| Compatibility | `tests/compat/` (Docker, PHP 5.6) | The SDK on the oldest WordPress versions | "Does a page still load, and is access still removed, on WordPress 4.1?" |
 
 ### When something belongs in PHPUnit, not e2e
 

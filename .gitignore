@@ -35,3 +35,4 @@ vendor/
 /plans-page-smoke.png
 /.unit-out
 /tests/e2e/output/
+/tests/compat/.cache/

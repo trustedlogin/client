@@ -1,0 +1,35 @@
+parameters:
+    level: 0
+    phpVersion: 70400
+    paths:
+        - ../../src
+        - ../../client.php
+        - phpstan-canary.php
+    scanDirectories:
+        - .cache/wordpress-4.1/wp-includes
+        - .cache/wordpress-4.1/wp-admin
+    scanFiles:
+        - .cache/wordpress-4.1/wp-login.php
+    bootstrapFiles:
+        - ../../bin/phpstan-bootstrap.php
+    excludePaths:
+        analyse:
+            - ../../src/assets
+    reportUnmatchedIgnoredErrors: false
+    ignoreErrors:
+        # Fails the run when this error is missing, which proves that functions newer than WordPress 4.1 are found.
+        -
+            message: '#^Function wp_doing_ajax not found\.$#'
+            path: phpstan-canary.php
+            count: 1
+            reportUnmatched: true
+        # WordPress 4.5. Form::generate_button() returns first when Client::is_wp_supported() is false.
+        -
+            message: '#^Function wp_add_inline_script not found\.$#'
+            path: ../../src/Form.php
+            count: 1
+        # WordPress 4.4. Called only after method_exists(), which PHPStan doesn't follow for static methods.
+        -
+            message: '#^Call to an undefined static method WP_User_Query::fill_query_vars\(\)\.$#'
+            path: ../../src/SupportUser.php
+            count: 1

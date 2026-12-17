@@ -4,7 +4,7 @@
 
 **Namespace:** `TrustedLogin\` (PSR-4 → `src/`)
 **PHP:** 5.3+ (with sodium_compat for older WordPress)
-**WordPress:** 5.2+ (4.5+ with sodium_compat)
+**WordPress:** 5.2+ (with sodium_compat: 4.5+ to grant access, 4.1+ to remove it)
 **Full project context:** `.claude/CLAUDE.md`
 
 ## Branching (Git Flow)
@@ -103,7 +103,7 @@ Every user query that looks for support users goes through the private `SupportU
 Plugins change every user query on `pre_get_users`, for example setting `meta_key` to sort users by last login. That replaces the identifier key, and the query then returns ordinary members as support users. `query_users()` undoes those changes on its own query only:
 
 1. It creates an empty `WP_User_Query` and adds a `pre_get_users` callback at `PHP_INT_MAX`.
-2. `prepare_query( $args )` runs every plugin's callback, then ours. When the query is our own object, ours replaces `query_vars` with a new array from `WP_User_Query::fill_query_vars( $args )`, so an array another plugin shares between queries keeps its values.
+2. `prepare_query( $args )` runs every plugin's callback, then ours. When the query is our own object, ours replaces `query_vars` with a new array from `WP_User_Query::fill_query_vars( $args )` (WordPress 4.3 and older don't have it, so there the filled arguments are saved at `- PHP_INT_MAX`, before other callbacks), so an array another plugin shares between queries keeps its values.
 3. It removes the callback, also when another plugin's callback throws, then runs `query()`.
 
 What follows from that:
@@ -112,7 +112,7 @@ What follows from that:
 - Each lookup passes the same arguments as the equivalent `get_users()` call, so the SQL, the query count and the user-query cache match it.
 - Changes made on `pre_user_query` (the SQL clauses) or `users_pre_query` (a short circuit) still apply, as they do for `get_users()`.
 - A callback that another plugin adds at `PHP_INT_MAX` while `pre_get_users` is running runs after ours, so its changes still apply. `exists()` can then return a member, and `Client::grant_access()` returns an error without changing that member (`SupportUser::extend()` refuses a user with no site hash). Running ours again after it would run every other callback twice, and checking each result would add a query to every lookup.
-- `WP_User_Query::fill_query_vars()` was added in WordPress 4.4. The SDK's minimum is 4.5, set by `wp_add_inline_script()` on the Grant Access screen.
+- Leave `number` out to get every user. WordPress 4.3 and older turn `'number' => -1` into an invalid SQL limit and find nobody.
 
 These do not work here:
 
@@ -157,4 +157,18 @@ Default to writing no comments. A well-named identifier and the code that follow
 
 The SDK runtime supports **PHP 5.3+** (per `composer.json` and `.phpcs.xml.dist`'s `testVersion`). New code must run on 5.3 — no `\Throwable`, no `finally`, no `static function () {}`, no `??` null coalesce, no return-type hints, no arrow functions. Build/test environments are PHP 7.4+ (PHPStan `phpVersion: 70400`, PHPUnit on 8.2), but anything the SDK actually ships has to clear the 5.3 bar.
 
-The SDK also supports **WordPress 4.5+**. Use `Utils::doing_ajax()`, `Utils::doing_cron()` and `Utils::get_url_part()` instead of `wp_doing_ajax()` (4.7), `wp_doing_cron()` (4.8) and the component argument of `wp_parse_url()` (4.7).
+### WordPress version target
+
+Two rules, so an old site is never broken and never keeps a support user it should have removed:
+
+- **Granting, extending and using access requires WordPress 4.5** (`Client::MINIMUM_WP_VERSION`). On older versions `Client::grant_access()` returns `unsupported_wordpress` and the Grant Access screen asks the admin to update.
+- **Removing access works on WordPress 4.1 and newer:** expiry, revoking and `Client::uninstall()`. This stays true for every 1.x release.
+
+**Every call to a WordPress function or method newer than 4.1 needs a guard**, also in code that only runs on 4.5+. Put the fallback in `Utils` when more than one place needs it. Use `Utils::doing_ajax()`, `Utils::doing_cron()`, `Utils::parse_url()` and `Utils::get_url_part()` instead of `wp_doing_ajax()` (4.7), `wp_doing_cron()` (4.8), `wp_parse_url()` (4.4) and its component argument (4.7). Read the version with `Utils::get_wp_version()`, because plugins that hide the version overwrite the global.
+
+Two checks run on every PR that changes the SDK (`.github/workflows/oldest-wordpress.yml`):
+
+- `composer test:compat:static` runs PHPStan against the WordPress 4.1 source and fails on any unguarded newer function or method.
+- `composer test:compat` runs the SDK on WordPress 4.1, 4.4 and 4.5 with PHP 5.6 in Docker: every page loads, and expiry, revoking and uninstalling remove the support user. Pass versions to run others: `composer test:compat -- 4.3`.
+
+**Raising the 4.5 minimum** can happen in a minor release, never in a patch. Change `MINIMUM_WP_VERSION`, `minimum_supported_wp_version` in `.phpcs.xml.dist`, the default versions in `tests/compat/run.sh`, the changelog, the README and the docs site together. Raising 4.1 or the PHP minimum needs a major release.
