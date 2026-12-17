@@ -139,8 +139,7 @@ class TrustedLoginGrantSecurityTest extends WP_UnitTestCase {
 
 		// In multisite, regular administrators don't have
 		// delete_users by default — that's a super-admin cap.
-		// The test framework runs as multisite (WP_TESTS_MULTISITE=1
-		// in phpunit.xml.dist), so promote so the cap-check
+		// The tests run on multisite by default, so promote so the cap-check
 		// branches in maybe_revoke_support behave like a real WP
 		// admin would on a single-site install.
 		if ( function_exists( 'grant_super_admin' ) ) {

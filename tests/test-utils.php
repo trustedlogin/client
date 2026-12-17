@@ -28,6 +28,11 @@ class TrustedLoginUtilsTest extends WP_UnitTestCase {
 	public function create_sites() {
 		$this->site_ids = array();
 		$this->site_ids[] = get_current_blog_id();
+
+		if ( ! is_multisite() ) {
+			return;
+		}
+
 		$this->site_ids[] = $this->factory->blog->create( array( 'domain' => 'example.com', 'path' => '/' ) );
 		$this->site_ids[] = $this->factory->blog->create( array( 'domain' => 'example.com', 'path' => '/example/' ) );
 	}
@@ -94,6 +99,10 @@ class TrustedLoginUtilsTest extends WP_UnitTestCase {
 	}
 
 	public function testSetTransientsWhenSwitchingSites() {
+		if ( ! is_multisite() ) {
+			$this->markTestSkipped( 'Needs more than one site.' );
+		}
+
 		$transient = 'transient';
 		$value     = 'value';
 

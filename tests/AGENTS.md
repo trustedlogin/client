@@ -348,11 +348,11 @@ For `test-grant-security.php` style integration tests, the real-Client pattern h
 
 ### Multisite test-environment quirks
 
-`WP_TESTS_MULTISITE=1` is set in `phpunit.xml.dist`. That means:
+`phpunit.xml.dist` sets `WP_MULTISITE=1`, so the integration tests run on multisite by default. That means:
 
 - A user created with `factory()->user->create(['role' => 'administrator'])` is a regular site admin without `delete_users`. In multisite, that cap requires super-admin. Tests that exercise revoke / delete must call `grant_super_admin($user_id)` after `wp_set_current_user`.
 - `email_exists()` checks the network-wide users table, so support-user creation with the same vendor email collides across sites.
-- Setting `WP_MULTISITE=0` in the environment does not switch to single site; the constant in `phpunit.xml.dist` wins. To run single site, copy `phpunit.xml.dist` with `WP_TESTS_MULTISITE` set to `0` and pass the copy with `-c`. Tests that need multisite skip themselves there.
+- `WP_MULTISITE=0 vendor/bin/phpunit` runs them on a single site, and CI runs both. A test that needs a second site skips itself there.
 
 ### `SupportUser::get()` identifier-length contract
 
