@@ -5,6 +5,10 @@
 - A support agent's login ends when access expires; if access is extended while they are logged in, they log in again at the original end time.
 - Expired support access is also removed on sites where TrustedLogin is turned off with a constant or the server doesn't meet the encryption requirements.
 
+#### 🐛 Fixed
+
+- The dashboard shows the already-signed-in message once when several integrations use the same Client library.
+
 #### 💻 Developer Updates
 
 - New `Client::is_available( $config )` method, which returns whether access can be granted on this site; use it to hide your own Grant Access links.

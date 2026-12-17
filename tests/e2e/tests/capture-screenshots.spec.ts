@@ -171,7 +171,7 @@ test( 'capture: success notice', async ( { browser } ) => {
     const p = await agentCtx.newPage();
     await submitFromVendor( p, endpoint, identifier );
     await p.waitForURL( /\/wp-admin\/.*tl_notice=logged_in/, { timeout: 15_000 } );
-    await p.locator( '.notice-success' ).waitFor( { state: 'visible', timeout: 10_000 } );
+    await p.locator( '.notice-success' ).filter( { hasText: 'You are logged in as' } ).waitFor( { state: 'visible', timeout: 10_000 } );
     await shot( p, '03-success-banner.png' );
     await agentCtx.close();
 } );
@@ -186,7 +186,7 @@ test( 'capture: already-logged-in info notice', async ( { browser } ) => {
     const p = await agentCtx.newPage();
     await submitFromVendor( p, endpoint, identifier );
     await p.waitForURL( /\/wp-admin\/.*tl_notice=already_logged_in/, { timeout: 15_000 } );
-    await p.locator( '.notice-info' ).waitFor( { state: 'visible', timeout: 10_000 } );
+    await p.locator( '.notice-info' ).filter( { hasText: 'You were already signed in as' } ).waitFor( { state: 'visible', timeout: 10_000 } );
     await shot( p, '04-already-logged-in.png' );
     await agentCtx.close();
 } );
