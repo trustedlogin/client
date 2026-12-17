@@ -98,7 +98,7 @@ Don't switch one read to `get_user_meta()`. For anything the SDK stored, the two
 
 ### Querying for support users
 
-Every user query in `SupportUser` goes through the private `SupportUser::query_user_ids( $args )`, which returns IDs only: the lookups (`exists()`, `get()`, `get_all()`, `get_ids()`, `has_support_users_on_network()`), `cloned_role_has_users()`, which looks for users who hold the cloned role, and `get_reassign_user_id()`, which picks the admin who gets a support user's content. Don't call `get_users()` or `new WP_User_Query( $args )` for them.
+Every user query in `SupportUser` goes through the private `SupportUser::query_user_ids( $args )`, which returns IDs only: the lookups (`exists()`, `get()`, `get_all()`, `get_ids()`) and `get_user_id_with_role()`, which looks for users who hold the cloned role and picks the admin who gets a support user's content. Don't call `get_users()` or `new WP_User_Query( $args )` for them.
 
 Plugins change every user query on `pre_get_users`, for example setting `meta_key` to sort users by last login. That replaces the identifier key, and the query then returns ordinary members as support users. `query_user_ids()` undoes those changes on its own query only:
 
@@ -120,14 +120,14 @@ These do not work here:
 - **`remove_all_filters( 'pre_get_users' )`, then adding the callbacks back.** A lookup can run while WordPress is running that hook (inside another plugin's callback), and emptying the hook then skips the rest of its callbacks for the outer query. It also turns off every other plugin's callbacks during our query, and covers only the hooks it names.
 - **Adding a `meta_query` next to the plugin's `meta_key`.** WordPress joins the two with AND, so a support user without the plugin's meta (one who has never logged in) drops out.
 
-Because the SQL and the result can still change, check the identifier of every user a query returns before acting on that user:
+Because the SQL and the result can still change, check every user a query returns before acting on that user:
 
-- `get_identifiers()` does the check. `get()`, `get_all()` and `get_ids()` return only users in its result.
+- `get_identifiers()` checks the identifier. `exists()`, `get()`, `get_all()` and `get_ids()` return only users in its result. The identifier is stored for the whole network, so on multisite it also checks that the user is a member of the current site, unless the lookup is for the network.
+- `get_user_id_with_role()` checks the role. It reads `WP_User::$caps` because `WP_User::$roles` leaves out roles that aren't registered at that moment.
 - `get()` returns only the user who holds the identifier it was asked for. `delete()` removes whoever `get()` returns, so keep both the check and `'number' => 0`: with a limit of 1, another user can take the support user's place in the result.
 - `delete()` runs again only for a different user. When the same user comes back, the deletion failed, and running again would never end.
-- `exists()` returns the first match without the check, because it only decides whether to create or extend a support user. `SupportUser::extend()` refuses a user with no site hash, so `Client::grant_access()` then returns an error and changes nobody.
 
-`Uninstaller` can run with an older `SupportUser`: two plugins from one vendor can share a PHP prefix, and PHP loads each class once. `SupportUser` loads with the active plugin's `Client`, and `Uninstaller` loads later from the plugin being deleted. Check with `method_exists()` before `Uninstaller` calls a method or reads a constant that 1.11.0 doesn't have, and don't rely on a change to an existing method: with an older `SupportUser`, `Uninstaller` deletes users by ID. `composer test:compat` runs this with the 1.11.0 class.
+`Uninstaller` can run with an older `SupportUser`: two plugins from one vendor can share a PHP prefix, and PHP loads each class once. `SupportUser` loads with the active plugin's `Client`, and `Uninstaller` loads later from the plugin being deleted. Check with `method_exists()` before `Uninstaller` calls a method or reads a constant that 1.11.0 doesn't have, and don't rely on a change to an existing method: with an older `SupportUser`, `Uninstaller` deletes users by ID, and it always reads the secret ID from the user's own site hash. Its `get_users()` calls for that case don't undo changes made on `pre_get_users`. `composer test:compat` runs this with the 1.11.0 class.
 
 A change to a lookup or to an identifier read needs a test that fails without it. Run the tests on multisite (the default) and on single site (see `tests/AGENTS.md`, Multisite test-environment quirks).
 

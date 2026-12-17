@@ -254,12 +254,17 @@ switch ( $check ) {
 			}
 		);
 
-		$is_older = ! method_exists( 'TrustedLogin\\SupportUser', 'get_ids' );
-		TrustedLogin\Client::uninstall( $config );
+		$endpoint  = new TrustedLogin\Endpoint( $config, new TrustedLogin\Logging( $config ) );
+		$secret_id = $endpoint->generate_secret_id( $site_hash );
+		$is_older  = ! method_exists( 'TrustedLogin\\SupportUser', 'get_ids' );
+		$report    = TrustedLogin\Client::uninstall( $config );
 
 		$is_removed   = ! get_user_by( 'id', $user_id );
 		$members_stay = get_user_by( 'id', 1 ) && get_user_by( 'id', $member_id );
-		compat_result( $is_older && $is_removed && $members_stay, $is_removed ? 'a site member was removed' : 'the support user still exists' );
+
+		// This site has no HTTPS, so the report lists the secret ID instead of sending it.
+		$is_secret_id_right = array( $secret_id ) === $report['saas_revokes_failed'];
+		compat_result( $is_older && $is_removed && $members_stay && $is_secret_id_right, 'removed: ' . wp_json_encode( $is_removed ) . ', members stay: ' . wp_json_encode( $members_stay ) . ', right secret ID: ' . wp_json_encode( $is_secret_id_right ) );
 		break;
 
 	default:

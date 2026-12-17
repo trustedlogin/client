@@ -400,6 +400,7 @@ final class Uninstaller {
 	private function delete_support_users() {
 
 		$support_user = new SupportUser( $this->config, $this->logging );
+		$endpoint     = new Endpoint( $this->config, $this->logging );
 
 		foreach ( $this->support_user_ids() as $user_id ) {
 			$identifier = get_user_option( $support_user->user_identifier_meta_key, $user_id ); // @phpstan-ignore-line
@@ -408,7 +409,9 @@ final class Uninstaller {
 				continue;
 			}
 
-			$secret_id = $support_user->get_secret_id( $identifier );
+			// Read from this user: an SDK older than 1.12.0 can return another user for the identifier.
+			$site_hash = $support_user->get_site_hash( $user_id );
+			$secret_id = is_string( $site_hash ) && '' !== $site_hash ? $endpoint->generate_secret_id( $site_hash ) : '';
 
 			if ( is_string( $secret_id ) && '' !== $secret_id ) {
 				$this->revoke_at_saas( $secret_id );

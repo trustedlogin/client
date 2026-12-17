@@ -359,7 +359,7 @@ class SupportUserQueryFiltersTest extends WP_UnitTestCase {
 	}
 
 	// ---------------------------------------------------------------------
-	// Query counts: the same as get_users() with the v1.11.0 arguments.
+	// Query counts: the same as a get_users() call that returns the users and their meta.
 	// ---------------------------------------------------------------------
 
 	public function test_lookups_run_as_many_queries_as_get_users() {
@@ -377,7 +377,7 @@ class SupportUserQueryFiltersTest extends WP_UnitTestCase {
 
 		$cases = array(
 			'exists()'                       => array(
-				array( 'number' => 1, 'meta_key' => $key, 'meta_value' => '', 'meta_compare' => 'EXISTS', 'fields' => 'ID' ),
+				array( 'number' => 0, 'meta_key' => $key, 'meta_value' => '', 'meta_compare' => 'EXISTS' ),
 				function () use ( $support_user ) {
 					$support_user->exists();
 				},
@@ -394,14 +394,8 @@ class SupportUserQueryFiltersTest extends WP_UnitTestCase {
 					$support_user->get_all();
 				},
 			),
-			'has_support_users_on_network()' => array(
-				array( 'number' => 1, 'fields' => 'ID', 'meta_key' => $key, 'meta_compare' => 'EXISTS' ) + $network,
-				function () use ( $support_user ) {
-					$this->call_private( $support_user, 'has_support_users_on_network' );
-				},
-			),
 			'cloned_role_has_users()'        => array(
-				array( 'role' => $role_name, 'number' => 1, 'fields' => 'ID' ),
+				array( 'role' => $role_name ),
 				function () use ( $support_user ) {
 					$this->call_private( $support_user, 'cloned_role_has_users' );
 				},
@@ -485,7 +479,7 @@ class SupportUserQueryFiltersTest extends WP_UnitTestCase {
 		$this->support_user->exists();
 		$this->support_user->get_all();
 		$this->support_user->get( $identifier );
-		$this->call_private( $this->support_user, 'has_support_users_on_network' );
+		$this->support_user->get_ids( true );
 		$this->call_private( $uninstaller, 'support_user_ids' );
 		$this->call_private( $uninstaller, 'support_user_ids', array( true ) );
 
@@ -765,6 +759,126 @@ class SupportUserQueryFiltersTest extends WP_UnitTestCase {
 		$this->assertSame( array( $support_user_id ), $this->support_user->get_ids( true ) );
 	}
 
+	public function test_exists_returns_only_a_support_user_when_a_plugin_widens_the_sql() {
+		$this->create_member();
+		add_action( 'pre_user_query', array( $this, 'match_every_user' ) );
+
+		$this->assertFalse( $this->support_user->exists(), 'no support user yet' );
+
+		list( $support_user_id ) = $this->create_support_user();
+
+		$this->assertSame( $support_user_id, $this->support_user->exists() );
+	}
+
+	public function test_a_support_user_can_be_created_when_a_plugin_widens_the_sql() {
+		$this->create_member();
+		add_action( 'pre_user_query', array( $this, 'match_every_user' ) );
+
+		$user_id = $this->support_user->create();
+
+		remove_action( 'pre_user_query', array( $this, 'match_every_user' ) );
+		remove_role( $this->support_user->role->get_name() );
+
+		$this->assertIsInt( $user_id );
+	}
+
+	public function test_delete_removes_the_role_and_endpoint_when_a_plugin_widens_the_sql() {
+		$this->create_member();
+		$role_name                            = $this->support_user->role->get()->name;
+		list( $support_user_id, $identifier ) = $this->create_support_user();
+		wp_update_user( array( 'ID' => $support_user_id, 'role' => $role_name ) );
+
+		$endpoint = new Endpoint( $this->config, new Logging( $this->config ) );
+		$endpoint->update( 'endpoint-value' );
+		$this->assertSame( 'endpoint-value', $endpoint->get(), 'fixture: the endpoint is stored' );
+
+		add_action( 'pre_user_query', array( $this, 'match_every_user' ) );
+
+		$this->support_user->delete( $identifier );
+
+		$role_kept     = null !== get_role( $role_name );
+		$endpoint_kept = '' !== (string) $endpoint->get();
+
+		remove_role( $role_name );
+		$endpoint->delete();
+
+		$this->assertFalse( $role_kept, 'no user holds the cloned role' );
+		$this->assertFalse( $endpoint_kept, 'no support user is left' );
+	}
+
+	public function test_delete_keeps_the_cloned_role_another_user_holds_when_a_plugin_widens_the_sql() {
+		$this->create_member();
+		$role_name            = $this->create_cloned_role_holder();
+		list( , $identifier ) = $this->create_support_user();
+		add_action( 'pre_user_query', array( $this, 'match_every_user' ) );
+
+		$this->support_user->delete( $identifier );
+
+		$role_kept = null !== get_role( $role_name );
+
+		remove_role( $role_name );
+
+		$this->assertTrue( $role_kept );
+	}
+
+	public function test_lookups_leave_out_another_sites_support_user_when_a_plugin_widens_the_sql() {
+		if ( ! is_multisite() ) {
+			$this->markTestSkipped( 'Needs a second site.' );
+		}
+
+		switch_to_blog( self::factory()->blog->create() );
+		list( $support_user_id, $identifier ) = $this->create_support_user();
+		restore_current_blog();
+
+		add_action( 'pre_user_query', array( $this, 'match_every_user' ) );
+
+		$this->assertNull( $this->support_user->get( $identifier ) );
+		$this->assertFalse( $this->support_user->exists() );
+		$this->assertSame( array(), $this->support_user->get_ids() );
+		$this->assertSame( array(), $this->support_user->get_all() );
+		$this->assertSame( array( $support_user_id ), $this->support_user->get_ids( true ) );
+	}
+
+	public function test_a_support_user_kept_for_another_site_is_not_found_here_after_delete() {
+		if ( ! is_multisite() ) {
+			$this->markTestSkipped( 'Needs a second site.' );
+		}
+
+		list( $support_user_id, $identifier ) = $this->create_support_user();
+		$other_blog_id                        = self::factory()->blog->create();
+		add_user_to_blog( $other_blog_id, $support_user_id, 'editor' );
+		switch_to_blog( $other_blog_id );
+		update_user_option( $support_user_id, 'tl_' . self::NS . '_expires', time() + HOUR_IN_SECONDS );
+		restore_current_blog();
+		add_action( 'pre_user_query', array( $this, 'match_every_user' ) );
+
+		$deleted = $this->support_user->delete( $identifier );
+		$found   = $this->support_user->get( $identifier );
+
+		$this->assertTrue( $deleted );
+		$this->assertNull( $found );
+		$this->assertTrue( is_user_member_of_blog( $support_user_id, $other_blog_id ) );
+	}
+
+	public function test_picking_an_admin_runs_the_same_number_of_queries_however_many_members_there_are() {
+		$counts = array();
+
+		self::factory()->user->create( array( 'role' => 'administrator' ) );
+		add_action( 'pre_user_query', array( $this, 'match_every_user' ) );
+
+		foreach ( array( 1, 10 ) as $members ) {
+			self::factory()->user->create_many( $members, array( 'role' => 'subscriber', 'user_registered' => gmdate( 'Y-m-d H:i:s', time() + WEEK_IN_SECONDS ) ) );
+
+			list( $counts[] ) = $this->cold_and_warm_queries(
+				function () {
+					$this->call_private( $this->support_user, 'get_reassign_user_id', array( 0 ) );
+				}
+			);
+		}
+
+		$this->assertSame( $counts[0], $counts[1] );
+	}
+
 	public function test_delete_removes_only_the_support_user_when_a_plugin_widens_the_sql() {
 		$member_ids                           = array( $this->create_member(), self::factory()->user->create( array( 'role' => 'administrator' ) ) );
 		list( $support_user_id, $identifier ) = $this->create_support_user();
@@ -901,17 +1015,17 @@ class SupportUserQueryFiltersTest extends WP_UnitTestCase {
 	}
 
 	// ---------------------------------------------------------------------
-	// has_support_users_on_network().
+	// Lookups across the network.
 	// ---------------------------------------------------------------------
 
-	public function test_network_check_is_false_when_only_members_exist() {
+	public function test_network_lookup_is_empty_when_only_members_exist() {
 		$this->create_member();
 		add_action( 'pre_get_users', array( $this, 'sort_users_by_last_login' ) );
 
-		$this->assertFalse( $this->call_private( $this->support_user, 'has_support_users_on_network' ) );
+		$this->assertSame( array(), $this->support_user->get_ids( true ) );
 	}
 
-	public function test_network_check_finds_a_support_user_on_another_site() {
+	public function test_network_lookup_finds_a_support_user_on_another_site() {
 		if ( ! is_multisite() ) {
 			$this->markTestSkipped( 'Needs a second site.' );
 		}
@@ -925,7 +1039,7 @@ class SupportUserQueryFiltersTest extends WP_UnitTestCase {
 
 		$uninstaller = new Uninstaller( $this->config );
 
-		$this->assertTrue( $this->call_private( $this->support_user, 'has_support_users_on_network' ) );
+		$this->assertSame( array( $support_user_id ), $this->support_user->get_ids( true ) );
 		$this->assertSame( array( $support_user_id ), $this->call_private( $uninstaller, 'support_user_ids', array( true ) ) );
 
 		// Lookups for the current site still leave out a user who belongs only to another site.

@@ -164,14 +164,7 @@ final class SupportUser {
 	 */
 	public function exists() {
 
-		$args = array(
-			'number'       => 1,
-			'meta_key'     => $this->user_identifier_meta_key, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
-			'meta_value'   => '', // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
-			'meta_compare' => 'EXISTS',
-		);
-
-		$user_ids = $this->query_user_ids( $args );
+		$user_ids = $this->get_ids();
 
 		return empty( $user_ids ) ? false : $user_ids[0];
 	}
@@ -593,29 +586,37 @@ final class SupportUser {
 			$args['blog_id'] = 0;
 		}
 
-		return array_keys( $this->get_identifiers( $this->query_user_ids( $args ) ) );
+		return array_keys( $this->get_identifiers( $this->query_user_ids( $args ), $network_wide ) );
 	}
 
 	/**
 	 * Returns the identifiers of the users who hold one for this namespace, keyed by user ID.
 	 *
 	 * Another plugin can change a query's SQL or answer the query itself, so a user ID from a query
-	 * is a support user only if it is in this list.
+	 * is a support user only if it is in this list. The identifier is stored for the whole network,
+	 * so on multisite the list also leaves out users who are not members of the current site.
 	 *
 	 * @since 1.12.0
 	 *
-	 * @param int[] $user_ids User IDs.
+	 * @param int[] $user_ids     User IDs.
+	 * @param bool  $network_wide On multisite, include users who are not members of the current site. Default: false.
 	 *
 	 * @return array<int, string>
 	 */
-	private function get_identifiers( $user_ids ) {
+	private function get_identifiers( $user_ids, $network_wide = false ) {
+		global $wpdb;
 
 		// Loads the users and their meta in two queries, however many there are.
 		cache_users( $user_ids );
 
-		$identifiers = array();
+		$identifiers      = array();
+		$check_membership = is_multisite() && ! $network_wide;
 
 		foreach ( $user_ids as $user_id ) {
+			if ( $check_membership && ! metadata_exists( 'user', $user_id, $wpdb->get_blog_prefix() . 'capabilities' ) ) {
+				continue;
+			}
+
 			$identifier = get_user_option( $this->user_identifier_meta_key, $user_id );
 
 			if ( is_string( $identifier ) && '' !== $identifier ) {
@@ -806,39 +807,42 @@ final class SupportUser {
 			return false;
 		}
 
-		$holders = $this->query_user_ids(
-			array(
-				'role'   => $this->role->get_name(),
-				'number' => 1,
-			)
-		);
-
-		return ! empty( $holders );
+		return null !== $this->get_user_id_with_role( $this->role->get_name() );
 	}
 
 	/**
-	 * Whether this namespace has a support user on any site. The endpoint is
-	 * one network-wide option.
+	 * Returns the newest user on this site who holds a role.
 	 *
-	 * @since 1.11.0
+	 * Another plugin can change a query's SQL or answer the query itself, so each user's role is checked.
 	 *
-	 * @return bool
+	 * @since 1.12.0
+	 *
+	 * @param string $role             Role name.
+	 * @param int    $excluded_user_id A user to skip. Default: 0 (none).
+	 *
+	 * @return int|null User ID, or null if nobody else holds the role.
 	 */
-	private function has_support_users_on_network() {
+	private function get_user_id_with_role( $role, $excluded_user_id = 0 ) {
 
-		$args = array(
-			'number'       => 1,
-			'meta_key'     => $this->user_identifier_meta_key, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
-			'meta_compare' => 'EXISTS',
+		$user_ids = $this->query_user_ids(
+			array(
+				'role'    => $role,
+				'orderby' => 'registered',
+				'order'   => 'DESC',
+			)
 		);
 
-		if ( is_multisite() ) {
-			$args['blog_id'] = 0;
+		cache_users( $user_ids );
+
+		foreach ( $user_ids as $user_id ) {
+			$user = get_userdata( $user_id );
+
+			if ( $user && $user_id !== $excluded_user_id && ! empty( $user->caps[ $role ] ) ) {
+				return $user_id;
+			}
 		}
 
-		$user_ids = $this->query_user_ids( $args );
-
-		return ! empty( $user_ids );
+		return null;
 	}
 
 	/**
@@ -941,7 +945,8 @@ final class SupportUser {
 			$this->role->delete();
 		}
 
-		$endpoint_in_use = $this->has_support_users_on_network();
+		// The endpoint is one network-wide option.
+		$endpoint_in_use = array() !== $this->get_ids( true );
 
 		if ( $delete_endpoint && $endpoint_in_use ) {
 			$this->logging->log( 'The login endpoint was kept: a support user still exists on the network.', __METHOD__, 'notice' );
@@ -1017,24 +1022,7 @@ final class SupportUser {
 		}
 
 		// TODO: Add a filter to modify who gets auto-reassigned.
-		$admin_ids = $this->query_user_ids(
-			array(
-				'role'    => 'administrator',
-				'orderby' => 'registered',
-				'order'   => 'DESC',
-			)
-		);
-
-		$reassign_id = null;
-
-		foreach ( $admin_ids as $admin_id ) {
-			$admin = get_userdata( $admin_id );
-
-			if ( $admin && $admin_id !== $user_id && in_array( 'administrator', $admin->roles, true ) ) {
-				$reassign_id = $admin_id;
-				break;
-			}
-		}
+		$reassign_id = $this->get_user_id_with_role( 'administrator', $user_id );
 
 		// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_var_export
 		$this->logging->log( 'Reassign user ID: ' . var_export( $reassign_id, true ), __METHOD__, 'info' );
