@@ -60,6 +60,14 @@ final class Cron {
 	const RECONCILE_MAX_BACKOFF = DAY_IN_SECONDS;
 
 	/**
+	 * Lock assigned to the cron loopback started by this page.
+	 *
+	 * @since 1.13.0
+	 * @var string
+	 */
+	private static $spawned_lock = '';
+
+	/**
 	 * Config instance.
 	 *
 	 * @since 1.0.0
@@ -87,6 +95,14 @@ final class Cron {
 	private $retry_hook_name;
 
 	/**
+	 * Pending notifications for the current site.
+	 *
+	 * @var RevokeQueue
+	 * @since 1.13.0
+	 */
+	private $queue;
+
+	/**
 	 * Logging instance.
 	 *
 	 * @since 1.0.0
@@ -106,6 +122,7 @@ final class Cron {
 	public function __construct( Config $config, Logging $logging ) {
 		$this->config  = $config;
 		$this->logging = $logging;
+		$this->queue   = new RevokeQueue( $config->ns() );
 
 		$this->hook_name       = 'trustedlogin/' . $this->config->ns() . '/access/revoke';
 		$this->retry_hook_name = 'trustedlogin/' . $this->config->ns() . '/site/retry_revoke';
@@ -119,7 +136,8 @@ final class Cron {
 	 * @since 1.0.0
 	 */
 	public function init() {
-		add_action( $this->hook_name, array( $this, 'revoke' ), 1 );
+		add_action( $this->hook_name, array( $this, 'revoke' ), 1, 2 );
+		add_filter( 'cron_request', array( $this, 'remember_cron_request' ) );
 		add_action( $this->retry_hook_name, array( $this, 'retry_saas_revoke' ), 1 );
 
 		// Core's only hourly event, re-created on every `init`.
@@ -185,9 +203,15 @@ final class Cron {
 			$this->revoke_expired( $admin_recovery );
 
 			// WordPress can consume a one-off event while the integration is inactive.
-			$recover = ! $admin_recovery && Utils::doing_cron() && ! wp_next_scheduled( $this->retry_hook_name, array( 'initial' ) );
+			$recover = ! $admin_recovery && Utils::doing_cron();
 			if ( $recover ) {
-				$this->retry_saas_revoke( 'initial' );
+				foreach ( array( 'initial', '' ) as $batch ) {
+					$args = $batch ? array( $batch ) : array();
+					$next = wp_next_scheduled( $this->retry_hook_name, $args );
+					if ( ! $next ) {
+						$this->retry_saas_revoke( $batch );
+					}
+				}
 			}
 		} catch ( \Exception $exception ) {
 			$this->logging->log( 'The expired-access sweep failed: ' . $exception->getMessage(), __METHOD__, 'error' );
@@ -230,8 +254,18 @@ final class Cron {
 			}
 		}
 
+		// The marker is autoloaded only while work remains. Older queues still have their retry timer.
+		if ( $is_on_track ) {
+			$pending_work = $this->queue->has_work()
+				|| wp_next_scheduled( $this->retry_hook_name )
+				|| wp_next_scheduled( $this->retry_hook_name, array( 'initial' ) );
+			if ( ! $pending_work ) {
+				return;
+			}
+		}
+
 		// An integration loaded only in admin can miss its event even when core cron runs.
-		$pending = $this->get_pending_saas_revoke_queue();
+		$pending = $this->queue->read();
 		if ( empty( $pending ) ) {
 			return;
 		}
@@ -254,6 +288,22 @@ final class Cron {
 	}
 
 	/**
+	 * WordPress sets the lock before trying its loopback. The request can fail to start.
+	 *
+	 * @since 1.13.0
+	 *
+	 * @param array $request Loopback request with its lock key.
+	 *
+	 * @return array
+	 */
+	public function remember_cron_request( $request ) {
+		if ( isset( $request['key'] ) ) {
+			self::$spawned_lock = (string) $request['key'];
+		}
+		return $request;
+	}
+
+	/**
 	 * Reserve one HTTP attempt across vendor-prefixed SDKs, including when the queue cannot be saved.
 	 *
 	 * @internal
@@ -267,10 +317,10 @@ final class Cron {
 		}
 
 		// WordPress removes the event just before running its callback.
-		$lock             = (float) get_transient( 'doing_cron' );
+		$lock             = (string) get_transient( 'doing_cron' );
 		$has_lock_timeout = defined( 'WP_CRON_LOCK_TIMEOUT' );
 		$timeout          = $has_lock_timeout ? (int) constant( 'WP_CRON_LOCK_TIMEOUT' ) : MINUTE_IN_SECONDS;
-		$busy             = $lock && $lock + $timeout > microtime( true );
+		$busy             = $lock && $lock !== self::$spawned_lock && (float) $lock + $timeout > microtime( true );
 		if ( $busy ) {
 			return false;
 		}
@@ -428,44 +478,6 @@ final class Cron {
 	}
 
 	/**
-	 * Option key holding the per-namespace queue of pending SaaS revokes.
-	 * Shape: { secret_id: attempt_count, ... }.
-	 *
-	 * @since 1.10.0
-	 */
-	private function pending_queue_option_key() {
-		return 'tl_' . $this->config->ns() . '_pending_saas_revoke';
-	}
-
-	/**
-	 * Returns the current pending-SaaS-revoke queue.
-	 *
-	 * @since 1.10.0
-	 *
-	 * @return array<string, int>
-	 */
-	private function get_pending_saas_revoke_queue() {
-		$queue = get_option( $this->pending_queue_option_key(), array() );
-		return is_array( $queue ) ? $queue : array();
-	}
-
-	/**
-	 * Persist the queue, deleting the option entirely when empty so we
-	 * don't leave a stub option behind.
-	 *
-	 * @since 1.10.0
-	 *
-	 * @param array<string, int> $queue Map of secret_id => attempt_count.
-	 */
-	private function save_pending_saas_revoke_queue( array $queue ) {
-		if ( empty( $queue ) ) {
-			delete_option( $this->pending_queue_option_key() );
-			return;
-		}
-		update_option( $this->pending_queue_option_key(), $queue, false );
-	}
-
-	/**
 	 * Compute the retry delay (in seconds) for a given attempt count.
 	 * Linear backoff capped at 1 hour: 5, 10, 15, 20, 25 minutes →
 	 * after MAX attempts the queue gives up.
@@ -507,14 +519,14 @@ final class Cron {
 			return false;
 		}
 
-		$queue = $this->get_pending_saas_revoke_queue();
+		$queue = $this->queue->read();
 		if ( ! empty( $queue[ $secret_id ] ) ) {
 			return true;
 		}
 
 		$queue[ $secret_id ] = 0;
-		$this->save_pending_saas_revoke_queue( $queue );
-		$stored = $this->get_pending_saas_revoke_queue();
+		$this->queue->save( $queue );
+		$stored = $this->queue->read();
 		if ( ! isset( $stored[ $secret_id ] ) ) {
 			return false;
 		}
@@ -523,7 +535,7 @@ final class Cron {
 		$needs_fallback = ! $must_queue && ! wp_next_scheduled( $this->retry_hook_name, array( 'initial' ) );
 		if ( $needs_fallback ) {
 			unset( $stored[ $secret_id ] );
-			$this->save_pending_saas_revoke_queue( $stored );
+			$this->queue->save( $stored );
 			return false;
 		}
 
@@ -562,11 +574,11 @@ final class Cron {
 		}
 
 		$attempt = max( 1, (int) $attempt );
-		$queue   = $this->get_pending_saas_revoke_queue();
+		$queue   = $this->queue->read();
 
 		$queue[ $secret_id ] = $attempt;
-		$this->save_pending_saas_revoke_queue( $queue );
-		$stored = $this->get_pending_saas_revoke_queue();
+		$this->queue->save( $queue );
+		$stored = $this->queue->read();
 		if ( ! isset( $stored[ $secret_id ] ) || $stored[ $secret_id ] !== $attempt ) {
 			$this->logging->log( 'Could not save the pending revoke retry.', __METHOD__, 'error' );
 			return false;
@@ -593,6 +605,11 @@ final class Cron {
 	 * @param string $batch 'initial' for new requests, empty for retries.
 	 */
 	public function retry_saas_revoke( $batch = '' ) {
+		$eligible = $this->config->meets_ssl_requirement();
+		if ( ! $eligible ) {
+			return;
+		}
+
 		// A vendor can start multiple Clients for one namespace. Each hook firing owns one batch.
 		$hook = $this->retry_hook_name;
 		if ( current_filter() === $hook ) {
@@ -615,14 +632,8 @@ final class Cron {
 	 * @param bool $admin_recovery Whether this is a fallback on an admin page.
 	 */
 	private function send_pending_revokes( $initial, $admin_recovery ) {
-		$queue = $this->get_pending_saas_revoke_queue();
+		$queue = $this->queue->read();
 		if ( empty( $queue ) ) {
-			return;
-		}
-
-		// CLI cron may lack HTTPS. Keep the queue for a later HTTPS request without spending a retry.
-		$blocked = ! $admin_recovery && ! $this->config->meets_ssl_requirement();
-		if ( $blocked ) {
 			return;
 		}
 
@@ -665,8 +676,7 @@ final class Cron {
 		}
 
 		// The request-local option cache predates any changes made by other PHP workers during HTTP.
-		wp_cache_delete( $this->pending_queue_option_key(), 'options' );
-		$remaining = $this->get_pending_saas_revoke_queue();
+		$remaining = $this->queue->read( true );
 		foreach ( $updates as $secret_id => $next_attempt ) {
 			// Another sender may already have completed this revoke or advanced its retry count.
 			if ( ! isset( $remaining[ $secret_id ] ) || $remaining[ $secret_id ] !== $queue[ $secret_id ] ) {
@@ -681,7 +691,7 @@ final class Cron {
 				$remaining[ $secret_id ] = $next_attempt;
 			}
 		}
-		$this->save_pending_saas_revoke_queue( $remaining );
+		$this->queue->save( $remaining );
 
 		$resume_initial = $admin_recovery && in_array( 0, $remaining, true );
 		if ( $resume_initial ) {
@@ -718,7 +728,7 @@ final class Cron {
 			return false;
 		}
 
-		$args = array( $hash );
+		$args = array( $hash, 'expiry' );
 
 		/**
 		 * Whether the event was scheduled.
@@ -735,7 +745,7 @@ final class Cron {
 
 		// Older WordPress versions return null even after adding the event.
 		$next      = wp_next_scheduled( $this->hook_name, $args );
-		$scheduled = $expiration_timestamp === $next;
+		$scheduled = false !== $next;
 		if ( ! $scheduled ) {
 			$this->logging->log( 'Could not schedule the support user expiration.', __METHOD__, 'warning' );
 		}
@@ -763,10 +773,12 @@ final class Cron {
 			return false;
 		}
 
-		$unschedule_expiration = wp_clear_scheduled_hook( $this->hook_name, array( $hash ) );
+		$legacy = wp_clear_scheduled_hook( $this->hook_name, array( $hash ) );
+		$marked = wp_clear_scheduled_hook( $this->hook_name, array( $hash, 'expiry' ) );
 
 		// Zero means there was no timer to clear. An extension can restore a missing timer.
-		if ( false === $unschedule_expiration ) {
+		$failed = false === $legacy || false === $marked;
+		if ( $failed ) {
 			$this->logging->log( sprintf( 'Could not clear scheduled hook for %s', $this->hook_name ), __METHOD__, 'error' );
 			return false;
 		}
@@ -780,21 +792,22 @@ final class Cron {
 	 * @since 1.0.0
 	 *
 	 * @param string $identifier_hash Identifier hash for the user associated with the cron job.
+	 * @param string $reason          SDK expiry timers pass 'expiry'. Explicit revokes omit it.
 	 *
 	 * @return void
 	 */
-	public function revoke( $identifier_hash ) {
+	public function revoke( $identifier_hash, $reason = '' ) {
 
 		$this->logging->log( 'Running cron job to disable user. ID: ' . $identifier_hash, __METHOD__, 'notice' );
 
 		// The same hook also handles explicit revocations from the dashboard.
-		$scheduled = Utils::doing_cron() && 'all' !== $identifier_hash;
+		$scheduled = 'expiry' === $reason && 'all' !== $identifier_hash;
 		if ( $scheduled ) {
 			$support_user = new SupportUser( $this->config, $this->logging );
 			$user         = $support_user->get( $identifier_hash );
 			$still_active = $user && (int) $support_user->get_expiration( $user ) > time();
 			if ( $still_active ) {
-				$this->logging->log( 'The grant is still active. Skipping scheduled cleanup. Use Client::revoke_access() for an explicit revoke.', __METHOD__, 'notice' );
+				$this->logging->log( 'The grant is still active. Skipping scheduled cleanup.', __METHOD__, 'notice' );
 				return;
 			}
 		}

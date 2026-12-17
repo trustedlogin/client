@@ -620,6 +620,11 @@ msgstr ""
 msgid "User not created; User with that email already exists"
 msgstr ""
 
+#: src/Client.php:613
+#: src/Client.php:627
+msgid "The pending revoke could not be cancelled. Please try again."
+msgstr ""
+
 #: src/SupportUser.php:878
 #: src/SupportUser.php:940
 msgid "The access expiration could not be saved."

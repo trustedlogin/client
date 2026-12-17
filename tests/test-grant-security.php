@@ -536,11 +536,11 @@ class TrustedLoginGrantSecurityTest extends WP_UnitTestCase {
 
 		$next_a = wp_next_scheduled(
 			$hook_name,
-			array( \TrustedLogin\Encryption::hash( self::IDENT_A ) )
+			array( \TrustedLogin\Encryption::hash( self::IDENT_A ), 'expiry' )
 		);
 		$next_b = wp_next_scheduled(
 			$hook_name,
-			array( \TrustedLogin\Encryption::hash( self::IDENT_REAL ) )
+			array( \TrustedLogin\Encryption::hash( self::IDENT_REAL ), 'expiry' )
 		);
 
 		$this->assertSame(
@@ -555,8 +555,8 @@ class TrustedLoginGrantSecurityTest extends WP_UnitTestCase {
 		);
 
 		// Cleanup so subsequent tests don't see leftover schedules.
-		wp_clear_scheduled_hook( $hook_name, array( \TrustedLogin\Encryption::hash( self::IDENT_A ) ) );
-		wp_clear_scheduled_hook( $hook_name, array( \TrustedLogin\Encryption::hash( self::IDENT_REAL ) ) );
+		wp_clear_scheduled_hook( $hook_name, array( \TrustedLogin\Encryption::hash( self::IDENT_A ), 'expiry' ) );
+		wp_clear_scheduled_hook( $hook_name, array( \TrustedLogin\Encryption::hash( self::IDENT_REAL ), 'expiry' ) );
 	}
 
 	public function test_cron_reschedule_targets_only_the_named_identifier(): void {
@@ -573,11 +573,11 @@ class TrustedLoginGrantSecurityTest extends WP_UnitTestCase {
 
 		$next_a = wp_next_scheduled(
 			$hook_name,
-			array( \TrustedLogin\Encryption::hash( self::IDENT_A ) )
+			array( \TrustedLogin\Encryption::hash( self::IDENT_A ), 'expiry' )
 		);
 		$next_b = wp_next_scheduled(
 			$hook_name,
-			array( \TrustedLogin\Encryption::hash( self::IDENT_REAL ) )
+			array( \TrustedLogin\Encryption::hash( self::IDENT_REAL ), 'expiry' )
 		);
 
 		$this->assertSame(
@@ -591,8 +591,8 @@ class TrustedLoginGrantSecurityTest extends WP_UnitTestCase {
 			'reschedule(A) must NOT touch B\'s pending revoke.'
 		);
 
-		wp_clear_scheduled_hook( $hook_name, array( \TrustedLogin\Encryption::hash( self::IDENT_A ) ) );
-		wp_clear_scheduled_hook( $hook_name, array( \TrustedLogin\Encryption::hash( self::IDENT_REAL ) ) );
+		wp_clear_scheduled_hook( $hook_name, array( \TrustedLogin\Encryption::hash( self::IDENT_A ), 'expiry' ) );
+		wp_clear_scheduled_hook( $hook_name, array( \TrustedLogin\Encryption::hash( self::IDENT_REAL ), 'expiry' ) );
 	}
 
 	public function test_two_consecutive_grant_setups_produce_distinct_identifier_hashes(): void {

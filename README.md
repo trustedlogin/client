@@ -47,20 +47,26 @@ With those libraries:
 - **WordPress 4.5 or newer:** customers can grant, extend and revoke support access.
 - **WordPress 4.1 to 4.4:** support access is removed when it expires, when it is revoked and when your plugin calls `Client::uninstall()`. New access can't be granted; the Grant Access screen asks the admin to update WordPress.
 
-After starting the Client, check availability before showing your own Grant Access link. When plugins share a PHP namespace, an older Client may load first. This example hides the link if the loaded version lacks the check.
+Start the Client inside a try block so a startup exception leaves your Grant Access link hidden. With initialization enabled and a nonempty namespace, the Client registers cleanup hooks before checking availability. When plugins share a PHP namespace, an older Client may load first. This example hides the link if the loaded version lacks the check.
 
 ```php
-$show_grant_link = is_callable( array( '\TrustedLogin\Client', 'is_available' ) )
-	&& \TrustedLogin\Client::is_available( $config );
+$show_grant_link = false;
+try {
+	$client = new \TrustedLogin\Client( $config );
+	$show_grant_link = is_callable( array( '\TrustedLogin\Client', 'is_available' ) )
+		&& \TrustedLogin\Client::is_available( $config );
+} catch ( \Exception $exception ) {
+	// Continue loading the plugin with the grant link hidden.
+}
 ```
 
 Use your plugin's PHP prefix if you bundle a prefixed Client. An invalid configuration, a disabled integration or a missing encryption requirement hides the link. Keep starting the Client so it can remove expired users.
 
 ### Revoking access
 
-Call `$client->revoke_access( $identifier )` to end a grant from a scheduled job. WordPress also uses the `access/revoke` action for expiry timers. During cron, the timer leaves an extended grant in place.
+Call `$client->revoke_access( $identifier )` to end a grant from a scheduled job. The `access/revoke` action also revokes an individual grant during cron. SDK timers pass a second argument, `'expiry'`, so they can skip a grant that has been extended.
 
-The Client tries to notify TrustedLogin during the revoke request with a three-second HTTP timeout. A failed request goes into the retry queue and local removal continues. Only an HTTP 404 with the service's `grant_expired` code confirms expiry. Other 404 responses still go into the queue, including when the service has already pruned a grant.
+The Client tries to notify TrustedLogin during the revoke request. Page requests use a three-second HTTP timeout. Background cron uses the standard 15-second timeout. A failed request goes into the retry queue and local removal continues. Only an HTTP 404 with the service's `grant_expired` code confirms expiry. Other 404 responses still go into the queue, including when the service has already pruned a grant.
 
 If your integration loads on cron requests and you want WP-Cron to handle the first attempt too, add this filter before starting the Client. Replace `my-vendor` with your namespace.
 
@@ -70,12 +76,12 @@ add_filter( 'trustedlogin/my-vendor/defer_revoke', '__return_true' );
 
 If cron stalls, an administrator visit can recover overdue or missing jobs. Recovery removes eligible expired users locally and attempts at most one DELETE to TrustedLogin per page across integrations, with a three-second HTTP timeout. The rest stay queued for cron or later administrator visits. A manual revoke makes its own request. Configured vendor webhooks run separately and can add time to the page load.
 
-If the integration requires HTTPS, a cron process that lacks HTTPS leaves the queue intact. A later HTTPS admin request can deliver the notices. Sites that cannot save the queue can lose notifications even after local removal succeeds.
+If the integration requires HTTPS, a cron process that lacks HTTPS leaves the queue intact. A later HTTPS admin request can deliver the notices. If the queue write fails, the Client tries a separate site option. If delivery and both writes fail, the Client fires `trustedlogin/{namespace}/revoke_notification_failed` with the local user ID. The revoke result still describes local removal.
 
 The Client allows five retries after the first failure. If all fail, it logs the failure and drops the notification. The dashboard can then show access until the grant expires. Deferred notices also need another request with the integration active.
 
 ### Extending access
 
-A successful extension cancels any pending revoke for that grant ID. It cannot recall a request already sent to TrustedLogin. Existing WordPress sessions keep their original end time. The agent signs in again through the Connector after that time. The extension itself consumes no login. The next sign-in counts against the team's limit and may incur an overage, including on plans that count the first login per grant.
+An extension checks that it can cancel any pending revoke for the same grant ID before changing the deadline. If cancellation fails, the Client returns `revoke_cancellation_failed`. It cannot recall a request already sent to TrustedLogin. Existing WordPress sessions keep their original end time. The agent signs in again through the Connector after that time. The extension itself consumes no login. The next sign-in counts against the team's limit and may incur an overage, including on plans that count the first login per grant.
 
 An older grant keeps the expiry saved on the site. On sites outside UTC, the remaining time displayed for that grant may change even though its stored cutoff stays the same. If the dashboard and WordPress disagree, revoke and grant access again or explicitly extend the grant. Both actions use UTC for the new expiry.

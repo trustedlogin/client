@@ -109,7 +109,7 @@ class TrustedLoginCronTest extends WP_UnitTestCase {
 		$hashed = Encryption::hash( $identifier );
 		$this->assertSame(
 			$ts,
-			wp_next_scheduled( $this->hook_name, array( $hashed ) ),
+			wp_next_scheduled( $this->hook_name, array( $hashed, 'expiry' ) ),
 			'event must be queued under the hashed-identifier args at the requested timestamp'
 		);
 	}
@@ -131,7 +131,7 @@ class TrustedLoginCronTest extends WP_UnitTestCase {
 		$hashed = Encryption::hash( $identifier );
 		$this->assertSame(
 			$second,
-			wp_next_scheduled( $this->hook_name, array( $hashed ) ),
+			wp_next_scheduled( $this->hook_name, array( $hashed, 'expiry' ) ),
 			'rescheduled event must reflect the new timestamp'
 		);
 	}
@@ -425,9 +425,37 @@ class TrustedLoginCronTest extends WP_UnitTestCase {
 	public function test_refused_retry_write_does_not_claim_success_or_schedule_empty_work() {
 		$key = 'tl_' . $this->ns . '_pending_saas_revoke';
 		add_filter( 'pre_update_option_' . $key, '__return_false' );
+		add_filter( 'pre_update_option_' . $key . '_fallback', '__return_false' );
 		$this->assertFalse( $this->cron->queue_saas_revoke_retry( 'failed' ) );
 		$this->assertFalse( get_option( $key ) );
 		$this->assertFalse( wp_next_scheduled( $this->retry_hook_name ) );
+	}
+
+	public function test_cancel_checks_a_refused_delete_and_suppresses_a_late_revoke() {
+		global $wpdb;
+		$key      = 'tl_' . $this->ns . '_pending_saas_revoke';
+		$queue    = new RevokeQueue( $this->ns );
+		$requests = $this->record_revoke_requests();
+		$this->assertTrue( $this->cron->queue_saas_revoke_retry( 'extended' ) );
+		$refuse = function ( $sql ) use ( $wpdb, $key ) {
+			$delete = 0 === strpos( $sql, 'DELETE FROM ' ) && false !== strpos( $sql, $wpdb->options );
+			return $delete && false !== strpos( $sql, "'" . $key . "'" ) ? 'SELECT 1' : $sql;
+		};
+		add_filter( 'query', $refuse );
+		try {
+			$this->assertFalse( $queue->cancel( 'extended' ) );
+			$this->assertTrue( $queue->cancel( 'extended', true ) );
+			$this->assertSame( array( 'extended' => 1 ), get_option( $key ) );
+			$this->assertSame( array(), $queue->read( true ) );
+			$this->cron->retry_saas_revoke();
+			$this->assertCount( 0, $requests );
+		} finally {
+			remove_filter( 'query', $refuse );
+		}
+		$this->assertTrue( $this->cron->queue_saas_revoke_retry( 'new' ) );
+		$this->assertFalse( get_option( $key . '_fallback' ) );
+		$this->cron->retry_saas_revoke();
+		$this->assertSame( array( array( 'new', 15 ) ), $requests->getArrayCopy() );
 	}
 
 	public function test_due_backlog_can_continue_on_the_next_page_after_a_success() {
@@ -470,6 +498,77 @@ class TrustedLoginCronTest extends WP_UnitTestCase {
 		$this->cron->maybe_reconcile_without_core_event();
 		$this->assertSame( array( array( 'failed', 3 ) ), $requests->getArrayCopy() );
 		$this->assertFalse( get_option( 'tl_' . $this->ns . '_pending_saas_revoke' ) );
+	}
+
+	public function test_recovery_accepts_its_own_failed_loopback_but_only_once() {
+		$requests = $this->record_admin_recovery_requests();
+		$this->assertTrue( $this->cron->queue_saas_revoke( 'first', true ) );
+		$this->assertTrue( $this->cron->queue_saas_revoke( 'second', true ) );
+		$lock = sprintf( '%.22F', microtime( true ) );
+		set_transient( 'doing_cron', $lock );
+		apply_filters( 'cron_request', array( 'url' => site_url( 'wp-cron.php' ), 'key' => $lock, 'args' => array() ), $lock );
+		$this->cron->maybe_reconcile_without_core_event();
+		$this->cron->maybe_reconcile_without_core_event();
+		$this->assertSame( array( array( 'first', 3 ) ), $requests->getArrayCopy() );
+		$this->assertSame( $lock, get_transient( 'doing_cron' ) );
+		delete_transient( 'doing_cron' );
+	}
+
+	public function test_healthy_admin_page_does_not_query_an_empty_queue() {
+		global $wpdb;
+		$this->record_admin_recovery_requests();
+		wp_schedule_event( time() + HOUR_IN_SECONDS, 'hourly', Cron::RECONCILE_HOOK );
+		wp_cache_delete( 'notoptions', 'options' );
+		wp_next_scheduled( Cron::RECONCILE_HOOK );
+		$before = $wpdb->num_queries;
+		$this->cron->maybe_reconcile_without_core_event();
+		$this->assertSame( $before, $wpdb->num_queries );
+	}
+
+	public function test_hourly_cleanup_recovers_a_lost_retry_without_advancing_backoff() {
+		$requests = $this->record_revoke_requests();
+		add_filter( 'wp_doing_cron', '__return_true' );
+		$this->assertTrue( $this->cron->queue_saas_revoke_retry( 'missed', 2 ) );
+		$this->cron->reconcile();
+		$this->assertCount( 0, $requests );
+		wp_clear_scheduled_hook( $this->retry_hook_name );
+		$this->cron->reconcile();
+		$this->assertSame( array( array( 'missed', 15 ) ), $requests->getArrayCopy() );
+		$this->assertFalse( get_option( 'tl_' . $this->ns . '_pending_saas_revoke' ) );
+	}
+
+	public function test_first_eligible_listener_handles_the_batch() {
+		$requests = $this->record_admin_recovery_requests();
+		$another  = new Cron( $this->config, $this->logging );
+		$another->init();
+		$this->cron->queue_saas_revoke_retry( 'shared' );
+		$checks = 0;
+		add_filter(
+			'trustedlogin/' . $this->ns . '/meets_ssl_requirement',
+			function () use ( &$checks ) {
+				return ++$checks > 1;
+			},
+			20
+		);
+		do_action( $this->retry_hook_name );
+		$this->assertCount( 1, $requests );
+	}
+
+	public function test_reschedule_replaces_a_legacy_timer_and_accepts_a_shifted_event() {
+		$identifier = str_repeat( 'x', 32 );
+		$hash       = Encryption::hash( $identifier );
+		$expires    = time() + DAY_IN_SECONDS;
+		wp_schedule_single_event( time() + 100, $this->hook_name, array( $hash ) );
+		add_filter(
+			'schedule_event',
+			function ( $event ) {
+				$event->timestamp += 30;
+				return $event;
+			}
+		);
+		$this->assertTrue( $this->cron->reschedule( $expires, $identifier ) );
+		$this->assertFalse( wp_next_scheduled( $this->hook_name, array( $hash ) ) );
+		$this->assertSame( $expires + 30, wp_next_scheduled( $this->hook_name, array( $hash, 'expiry' ) ) );
 	}
 
 	public function test_a_registered_cron_hook_alone_does_not_defer_delivery() {

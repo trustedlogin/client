@@ -726,7 +726,9 @@ final class SupportUser {
 		$this->logging->log( 'Processing user ID ' . $user->ID, __METHOD__, 'debug' );
 
 		// Remove auto-cleanup hook.
-		wp_clear_scheduled_hook( 'trustedlogin/' . $this->config->ns() . '/access/revoke', array( $user_identifier ) );
+		$hook = 'trustedlogin/' . $this->config->ns() . '/access/revoke';
+		wp_clear_scheduled_hook( $hook, array( $user_identifier ) );
+		wp_clear_scheduled_hook( $hook, array( $user_identifier, 'expiry' ) );
 
 		// On multisite this removes the user from the current site only,
 		// reassigning their posts here.

@@ -342,6 +342,118 @@ class TrustedLoginClientTest extends WP_UnitTestCase {
 		$this->assertFalse( get_option( $queue ) );
 	}
 
+	public function test_refused_cancellation_stops_extension_before_sync() {
+		$admin = self::factory()->user->create( array( 'role' => 'administrator' ) );
+		wp_set_current_user( $admin );
+		if ( is_multisite() ) {
+			grant_super_admin( $admin );
+		}
+		$cleanup = $this->_stub_saas_sites_post();
+		try {
+			$grant  = $this->TrustedLogin->grant_access();
+			$ns     = $this->config->ns();
+			$stored = get_user_option( 'tl_' . $ns . '_revoke_id', $grant['user_id'] );
+			$key    = 'tl_' . $ns . '_pending_saas_revoke';
+			$before = did_action( 'trustedlogin/' . $ns . '/access/extended' );
+			$queue  = array( $stored['id'] => 1, 'other' => 2 );
+			update_option( $key, $queue, false );
+			add_filter(
+				'pre_update_option_' . $key,
+				function ( $new, $old ) {
+					return $old;
+				},
+				10,
+				2
+			);
+			$expiry_key = 'tl_' . $ns . '_expires';
+			$expiry     = time() + DAY_IN_SECONDS;
+			update_user_option( $grant['user_id'], $expiry_key, $expiry );
+			$result = $this->TrustedLogin->grant_access();
+			$this->assertWPError( $result );
+			$this->assertSame( 'revoke_cancellation_failed', $result->get_error_code() );
+			$this->assertSame( $before, did_action( 'trustedlogin/' . $ns . '/access/extended' ) );
+			$this->assertSame( $expiry, (int) get_user_option( $expiry_key, $grant['user_id'] ) );
+			$this->assertSame( $queue, get_option( $key ) );
+		} finally {
+			$cleanup();
+			wp_set_current_user( 0 );
+		}
+	}
+
+	public function test_failed_delivery_and_storage_are_reported_separately_from_local_removal() {
+		list( $user_id, $identifier ) = $this->_seed_support_user();
+		$ns     = $this->config->ns();
+		$queue  = 'tl_' . $ns . '_pending_saas_revoke';
+		$hook   = 'trustedlogin/' . $ns . '/revoke_notification_failed';
+		$before = did_action( $hook );
+		add_filter( 'trustedlogin/' . $ns . '/meets_ssl_requirement', '__return_false', 20 );
+		add_filter( 'pre_update_option_' . $queue, '__return_false' );
+		add_filter( 'pre_update_option_' . $queue . '_fallback', '__return_false' );
+		add_filter(
+			'pre_http_request',
+			function () {
+				return new WP_Error( 'offline', 'offline' );
+			}
+		);
+		$this->assertTrue( $this->TrustedLogin->revoke_access( $identifier ) );
+		$this->assertFalse( get_userdata( $user_id ) );
+		$this->assertSame( $before + 1, did_action( $hook ) );
+		$this->assertFalse( get_option( $queue . '_active' ) );
+	}
+
+	public function test_cron_revoke_uses_the_background_http_timeout() {
+		list( $user_id, $identifier ) = $this->_seed_support_user();
+		$timeouts = array();
+		add_filter( 'wp_doing_cron', '__return_true' );
+		add_filter( 'trustedlogin/' . $this->config->ns() . '/meets_ssl_requirement', '__return_true' );
+		add_filter(
+			'pre_http_request',
+			function ( $pre, $args ) use ( &$timeouts ) {
+				if ( 'DELETE' === $args['method'] ) {
+					$timeouts[] = $args['timeout'];
+				}
+				return array( 'response' => array( 'code' => 204 ), 'body' => '', 'headers' => array() );
+			},
+			9,
+			2
+		);
+		$this->assertTrue( $this->TrustedLogin->revoke_access( $identifier ) );
+		$this->assertSame( array( 15 ), $timeouts );
+	}
+
+	public function test_revoke_survives_a_refused_queue_write_until_https_returns() {
+		list( $user_id, $identifier ) = $this->_seed_support_user();
+		$ns      = $this->config->ns();
+		$ssl     = 'trustedlogin/' . $ns . '/meets_ssl_requirement';
+		$queue   = 'tl_' . $ns . '_pending_saas_revoke';
+		$deletes = array();
+		add_filter( $ssl, '__return_false', 20 );
+		add_filter( 'pre_update_option_' . $queue, '__return_false' );
+		add_filter(
+			'pre_http_request',
+			function ( $pre, $args, $url ) use ( &$deletes ) {
+				if ( 'DELETE' === $args['method'] ) {
+					$deletes[] = basename( $url );
+				}
+				return array( 'response' => array( 'code' => 204 ), 'body' => '', 'headers' => array() );
+			},
+			9,
+			3
+		);
+		$revoker = new Revoker( $this->config, $this->logging );
+		$id      = $revoker->get_revoke_id( $user_id );
+		$this->assertTrue( $this->TrustedLogin->revoke_access( $identifier ) );
+		$this->assertFalse( get_userdata( $user_id ) );
+		$this->assertSame( array(), $deletes );
+		$this->assertFalse( get_option( $queue ) );
+		remove_filter( $ssl, '__return_false', 20 );
+		add_filter( $ssl, '__return_true' );
+		$cron = new Cron( $this->config, $this->logging );
+		$cron->retry_saas_revoke( 'initial' );
+		$cron->retry_saas_revoke( 'initial' );
+		$this->assertSame( array( $id ), $deletes );
+	}
+
 	public function test_delivery_successful_extension_supersedes_only_its_own_old_revoke() {
 		$admin = self::factory()->user->create( array( 'role' => 'administrator' ) );
 		wp_set_current_user( $admin );
@@ -441,7 +553,7 @@ class TrustedLoginClientTest extends WP_UnitTestCase {
 			remove_filter( 'pre_schedule_event', $block );
 			$this->assertIsArray( $grant );
 			$user = new SupportUser( $this->config, $this->logging );
-			$args = array( $user->get_user_identifier( $grant['user_id'] ) );
+			$args = array( $user->get_user_identifier( $grant['user_id'] ), 'expiry' );
 			$this->assertFalse( wp_next_scheduled( $hook, $args ) );
 			$this->assertSame( $grant['expiry'], (int) $user->get_expiration( get_userdata( $grant['user_id'] ) ) );
 			$extended = $this->TrustedLogin->grant_access();
@@ -478,7 +590,7 @@ class TrustedLoginClientTest extends WP_UnitTestCase {
 			$this->assertEqualsWithDelta( time() + WEEK_IN_SECONDS, $extended['expiry'], 5 );
 			$this->assertSame( $extended['expiry'], (int) $user->get_expiration( get_userdata( $user_id ) ) );
 			$hook = 'trustedlogin/' . $this->config->ns() . '/access/revoke';
-			$this->assertSame( $extended['expiry'], wp_next_scheduled( $hook, array( $user->get_user_identifier( $user_id ) ) ) );
+			$this->assertSame( $extended['expiry'], wp_next_scheduled( $hook, array( $user->get_user_identifier( $user_id ), 'expiry' ) ) );
 		} finally {
 			$cleanup();
 			wp_set_current_user( 0 );
@@ -544,7 +656,7 @@ class TrustedLoginClientTest extends WP_UnitTestCase {
 				$this->assertSame( $grant['expiry'], (int) $user->get_expiration( $account ) );
 				$this->assertSame( human_time_diff( time(), $grant['expiry'] ), $user->get_expiration( $account, true ) );
 				$hook = 'trustedlogin/' . $this->config->ns() . '/access/revoke';
-				$this->assertSame( $grant['expiry'], wp_next_scheduled( $hook, array( $user->get_user_identifier( $account ) ) ) );
+				$this->assertSame( $grant['expiry'], wp_next_scheduled( $hook, array( $user->get_user_identifier( $account ), 'expiry' ) ) );
 				if ( 'new' === $type ) {
 					sleep( 1 );
 				}

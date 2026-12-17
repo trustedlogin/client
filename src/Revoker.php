@@ -136,12 +136,17 @@ final class Revoker {
 			}
 		}
 
+		$notification_failed = false === $retry_id;
 		if ( $retry_id ) {
-			$cron = new Cron( $this->config, $this->logging );
-			$cron->queue_saas_revoke_retry( $retry_id );
+			$cron                = new Cron( $this->config, $this->logging );
+			$notification_failed = ! $cron->queue_saas_revoke_retry( $retry_id );
 		}
 
+		$user_id = $user->ID;
 		$deleted = $this->support_user->delete( $identifier, true, true );
+		if ( $notification_failed ) {
+			$this->report_notification_failure( $user_id );
+		}
 
 		if ( is_wp_error( $deleted ) ) {
 			return $deleted;
@@ -200,7 +205,7 @@ final class Revoker {
 	 * @param int  $user_id        Support user on this site.
 	 * @param bool $admin_recovery Queue the notification for the admin fallback.
 	 *
-	 * @return string|null The secret ID to retry if the request failed.
+	 * @return string|false|null ID to retry, false on delivery and storage failure, null when handled.
 	 */
 	private function revoke_at_saas( $user_id, $admin_recovery ) {
 
@@ -208,7 +213,7 @@ final class Revoker {
 		$hash_failed = is_wp_error( $secret_id );
 		if ( $hash_failed ) {
 			$this->logging->log( sprintf( 'Could not generate the secret ID for the TrustedLogin revoke (%s): %s', $secret_id->get_error_code(), $secret_id->get_error_message() ), __METHOD__, 'error' );
-			return null;
+			return false;
 		}
 
 		$cron        = new Cron( $this->config, $this->logging );
@@ -231,11 +236,12 @@ final class Revoker {
 		// If storage fails, use the page's one attempt only if another integration hasn't taken it.
 		$cannot_send = $needs_https || ( $admin_recovery && ! Cron::claim_admin_recovery_attempt() );
 		if ( $cannot_send ) {
-			$this->logging->log( 'Could not save or send the revoke notification.', __METHOD__, 'error' );
-			return null;
+			return false;
 		}
 
-		$revoked = $this->send_saas_revoke( $secret_id, self::FOREGROUND_TIMEOUT );
+		$background = Utils::doing_cron() && ! $admin_recovery;
+		$timeout    = $background ? null : self::FOREGROUND_TIMEOUT;
+		$revoked    = $this->send_saas_revoke( $secret_id, $timeout );
 
 		if ( ! is_wp_error( $revoked ) ) {
 			return null;
@@ -244,6 +250,22 @@ final class Revoker {
 		$this->logging->log( 'SaaS revoke sync failed (' . $revoked->get_error_code() . ').', __METHOD__, 'error' );
 
 		return $secret_id;
+	}
+
+	/**
+	 * Report delivery failure independently of the local removal result.
+	 *
+	 * @param int $user_id Local support user.
+	 */
+	private function report_notification_failure( $user_id ) {
+		$this->logging->log( 'Could not save or send the revoke notification.', __METHOD__, 'error' );
+		/**
+		 * Fires when TrustedLogin could not be notified and no retry could be saved.
+		 *
+		 * @since 1.13.0
+		 * @param int $user_id Local support user.
+		 */
+		do_action( 'trustedlogin/' . $this->config->ns() . '/revoke_notification_failed', $user_id );
 	}
 
 	/**

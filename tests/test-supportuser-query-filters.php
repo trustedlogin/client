@@ -1087,6 +1087,25 @@ class SupportUserQueryFiltersTest extends WP_UnitTestCase {
 		$this->assertSame( array( $member_id ), $this->support_user->get_ids( true ) );
 	}
 
+	public function test_legacy_grant_with_a_local_creator_can_be_revoked_without_a_timer() {
+		if ( ! is_multisite() ) {
+			$this->markTestSkipped( 'Needs a second site.' );
+		}
+		list( $id, $identifier ) = $this->create_support_user();
+		update_user_option( $id, 'tl_' . self::NS . '_created_by', self::factory()->user->create() );
+		$other = self::factory()->blog->create();
+		add_user_to_blog( $other, $id, 'editor' );
+		switch_to_blog( $other );
+		update_user_option( $id, 'tl_' . self::NS . '_expires', time() + DAY_IN_SECONDS );
+		restore_current_blog();
+		$this->assertSame( array( $id ), $this->support_user->get_ids() );
+		$this->assertSame( $id, $this->support_user->get( $identifier )->ID );
+		$client = new Client( $this->config, false );
+		$this->assertTrue( $client->revoke_access( 'all' ) );
+		$this->assertFalse( is_user_member_of_blog( $id, get_current_blog_id() ) );
+		$this->assertTrue( is_user_member_of_blog( $id, $other ) );
+	}
+
 	public function test_scheduled_removal_respects_an_extended_grant() {
 		list( $user_id, $identifier ) = $this->create_support_user();
 		update_user_option( $user_id, 'tl_' . self::NS . '_expires', time() + DAY_IN_SECONDS );
@@ -1094,11 +1113,12 @@ class SupportUserQueryFiltersTest extends WP_UnitTestCase {
 		add_filter( 'wp_doing_cron', '__return_true' );
 		try {
 			$this->start_log_capture( self::NS );
-			$cron->revoke( $identifier );
+			$cron->init();
+			$hook = 'trustedlogin/' . self::NS . '/access/revoke';
+			do_action( $hook, $identifier, 'expiry' );
 			$this->assertLogContains( 'The grant is still active', 'notice' );
 			$this->assertSame( array( $user_id ), $this->support_user->get_ids() );
-			$client = new Client( $this->config, false );
-			$this->assertTrue( $client->revoke_access( $identifier ) );
+			do_action( $hook, $identifier );
 			$this->assertFalse( get_userdata( $user_id ), 'a scheduled integration can explicitly revoke an active grant' );
 		} finally {
 			remove_filter( 'wp_doing_cron', '__return_true' );

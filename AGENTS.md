@@ -83,7 +83,7 @@ Each of these was asserted wrongly here first, then checked in WordPress core.
 
 ## Ending access when TrustedLogin is off
 
-`new Client()` throws when a constant turns TrustedLogin off, when the site doesn't meet the encryption requirements and when the config isn't valid. It adds the `Cron` hooks first, so access that expires is still removed. Code those hooks run must not need a `Client` or sodium:
+`new Client()` throws when a constant turns TrustedLogin off, when the site doesn't meet the encryption requirements and when the config isn't valid. With initialization enabled and a nonempty namespace, it adds the cleanup hooks before those checks. Code those hooks run must not need a `Client` or sodium:
 
 - `Revoker` revokes access, and `Client::revoke_access()` calls it. It deletes the support user also when the secret ID can't be hashed.
 - `Cron::log_out_expired_user()` runs on `determine_current_user`, on every request with a logged-in user. It reads user meta that WordPress has already loaded, so it adds no database query. Don't create a `SupportUser` there: `SupportRole` runs a filter that vendors hook, and a callback that asks for the current user starts the lookup again.
@@ -136,7 +136,7 @@ Because the SQL and the result can still change, check every user a query return
 - `get()` returns only the user who holds the identifier it was asked for, and `delete()` removes whoever `get()` returns. Keep `'number' => 0`: with a limit, another user can take the support user's place in the result.
 - `delete()` runs again only for a different user. When the same user comes back, the deletion failed and `delete()` returns a `support_user_not_deleted` error.
 
-`Uninstaller` can run with an older `SupportUser`: two plugins from one vendor can share a PHP prefix, and PHP loads each class once. `SupportUser` loads with the active plugin's `Client`, and `Uninstaller` loads later from the plugin being deleted. So `Uninstaller` finds support users with `SupportUserQuery`, deletes them by ID and reads the secret ID from the user's own site hash. Check with `method_exists()` before it calls a `SupportUser` method or reads a constant that 1.11.0 doesn't have, and don't rely on a change to an existing method. `SupportUserQuery` has the same limit from the release after 1.13.0. `composer test:compat` runs this with the 1.11.0 class.
+`Uninstaller` can run with an older `SupportUser`: two plugins from one vendor can share a PHP prefix, and PHP loads each class once. `SupportUser` loads with the active plugin's `Client`, and `Uninstaller` loads later from the plugin being deleted. So `Uninstaller` finds support users with `SupportUserQuery`, deletes them by ID and reads the secret ID from the user's own site hash. Use `method_exists()` for methods and `defined()` with the fully qualified name for class constants absent from 1.11.0, and don't rely on a change to an existing method. `SupportUserQuery` has the same limit from the release after 1.13.0. `composer test:compat` runs this with the 1.11.0 class.
 
 A change to a lookup or to an identifier read needs a test that fails without it. Run the tests on multisite (the default) and on single site (see `tests/AGENTS.md`, Multisite test-environment quirks).
 

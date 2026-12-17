@@ -101,7 +101,7 @@ test( 'expired event fires via wp-cron → support user is deleted, schedule is 
 			'$result = $su->setup($uid, $raw_identifier, time() - 60, $cron);',
 			'if (is_wp_error($result)) { echo "SETUP_ERR:" . $result->get_error_code(); exit; }',
 			'$hashed = \\TrustedLogin\\Encryption::hash($raw_identifier);',
-			`$scheduled = wp_next_scheduled(${ JSON.stringify( HOOK ) }, array($hashed));`,
+			`$scheduled = wp_next_scheduled(${ JSON.stringify( HOOK ) }, array($hashed, "expiry"));`,
 			'echo "uid=" . $uid . " | hashed=" . $hashed . " | scheduled=" . ($scheduled ? "yes" : "no");',
 		].join( ' ' ),
 		'mint + setup with expired schedule',
@@ -128,7 +128,7 @@ test( 'expired event fires via wp-cron → support user is deleted, schedule is 
 
 	const stillScheduled = wpCli(
 		'wp-cli-client',
-		`echo (wp_next_scheduled(${ JSON.stringify( HOOK ) }, array(${ JSON.stringify( hashed ) })) ? "yes" : "no");`,
+		`echo (wp_next_scheduled(${ JSON.stringify( HOOK ) }, array(${ JSON.stringify( hashed ) }, "expiry")) ? "yes" : "no");`,
 		'check schedule after fire',
 	);
 	expect( stillScheduled, 'wp_schedule_single_event must self-unschedule after firing' )

@@ -157,7 +157,7 @@ final class Client {
 	/**
 	 * TrustedLogin constructor.
 	 *
-	 * Access that expires is removed also when the constructor throws, so it adds the hooks for that first.
+	 * With initialization enabled and a nonempty namespace, cleanup hooks run even if startup throws.
 	 *
 	 * @since 1.0.0
 	 *
@@ -600,20 +600,68 @@ final class Client {
 			return $site_identifier_hash;
 		}
 
+		$secret_id = $this->endpoint->generate_secret_id( $site_identifier_hash );
+		if ( is_wp_error( $secret_id ) ) {
+			$secret_id->add_data( array( 'error_code' => 500 ) );
+			return $secret_id;
+		}
+
+		// An extension reuses the grant ID. Cancel pending delivery before changing either deadline.
+		$queue   = new RevokeQueue( $this->config->ns() );
+		$pending = $queue->read( true );
+		if ( isset( $pending[ $secret_id ] ) && ! $queue->cancel( $secret_id ) ) {
+			return new WP_Error( 'revoke_cancellation_failed', __( 'The pending revoke could not be cancelled. Please try again.', 'trustedlogin' ) );
+		}
+
+		$return_data = $this->sync_extension( $user_id, $site_identifier_hash, $secret_id, $expiration_timestamp );
+		if ( is_wp_error( $return_data ) ) {
+			if ( isset( $pending[ $secret_id ] ) ) {
+				$this->cron->queue_saas_revoke_retry( $secret_id, $pending[ $secret_id ] );
+			}
+			return $return_data;
+		}
+
+		$this->remember_revoke_id( $user_id, $secret_id );
+		$cancelled = $queue->cancel( $secret_id, true );
+		if ( ! $cancelled ) {
+			return new WP_Error( 'revoke_cancellation_failed', __( 'The pending revoke could not be cancelled. Please try again.', 'trustedlogin' ) );
+		}
+
+		/**
+		 * Action performed when access is extended.
+		 *
+		 * @since 1.0.0
+		 *
+		 * @used-by Remote::maybe_send_webhook()
+		 */
+		do_action(
+			'trustedlogin/' . $this->config->ns() . '/access/extended',
+			array(
+				'url'        => get_site_url(),
+				'ns'         => $this->config->ns(),
+				'action'     => 'extended',
+				'ref'        => self::get_reference_id(),
+				'access_key' => $this->site_access->get_access_key(),
+			)
+		);
+
+		return $return_data;
+	}
+
+	/**
+	 * Apply the extension to the site and TrustedLogin.
+	 *
+	 * @param int    $user_id              Support user.
+	 * @param string $site_identifier_hash Local site hash.
+	 * @param string $secret_id            Grant ID.
+	 * @param int    $expiration_timestamp New UTC deadline.
+	 * @return array|WP_Error
+	 */
+	private function sync_extension( $user_id, $site_identifier_hash, $secret_id, $expiration_timestamp ) {
 		$extended = $this->support_user->extend( $user_id, $site_identifier_hash, $expiration_timestamp, $this->cron );
 
 		if ( is_wp_error( $extended ) ) {
 			return $extended;
-		}
-
-		$secret_id = $this->endpoint->generate_secret_id( $site_identifier_hash );
-
-		if ( is_wp_error( $secret_id ) ) {
-			wp_delete_user( $user_id );
-
-			$secret_id->add_data( array( 'error_code' => 500 ) );
-
-			return $secret_id;
 		}
 
 		$timing_local = timer_stop( 0, 5 );
@@ -643,56 +691,30 @@ final class Client {
 
 			$sync    = new SiteAccess( $this->config, $this->logging, $expiration_timestamp );
 			$updated = $sync->sync_secret( $secret_id, $site_identifier_hash, 'extend' );
-
-			remove_filter(
-				'trustedlogin/' . $this->config->ns() . '/envelope/meta',
-				array(
-					$this,
-					'add_meta_to_envelope',
-				)
-			);
+			if ( is_wp_error( $updated ) ) {
+				$updated->add_data( array( 'status_code' => 503 ) );
+			}
 		} catch ( Exception $e ) {
-			$exception_error = new WP_Error( $e->getCode(), $e->getMessage(), array( 'status_code' => 500 ) );
+			$updated = new WP_Error( $e->getCode(), $e->getMessage(), array( 'status_code' => 500 ) );
 
 			$this->logging->log( 'There was an error updating TrustedLogin servers.', __METHOD__, 'error', $e );
-
-			wp_delete_user( $user_id );
-
-			return $exception_error;
 		}
 
+		remove_filter(
+			'trustedlogin/' . $this->config->ns() . '/envelope/meta',
+			array(
+				$this,
+				'add_meta_to_envelope',
+			)
+		);
 		if ( is_wp_error( $updated ) ) {
-			$this->logging->log( sprintf( 'There was an issue creating access (%s): %s', $updated->get_error_code(), $updated->get_error_message() ), __METHOD__, 'error' );
-
-			$updated->add_data( array( 'status_code' => 503 ) );
-
+			$this->logging->log( sprintf( 'There was an issue extending access (%s): %s', $updated->get_error_code(), $updated->get_error_message() ), __METHOD__, 'error' );
 			wp_delete_user( $user_id );
 
 			return $updated;
 		}
 
-		$this->remember_revoke_id( $user_id, $secret_id );
-		$this->cancel_pending_revoke( $secret_id );
 		$return_data['timing']['remote'] = timer_stop( 0, 5 );
-
-		/**
-		 * Action performed when access is extended.
-		 *
-		 * @since 1.0.0
-		 *
-		 * @used-by Remote::maybe_send_webhook()
-		 */
-		do_action(
-			'trustedlogin/' . $this->config->ns() . '/access/extended',
-			array(
-				'url'        => get_site_url(),
-				'ns'         => $this->config->ns(),
-				'action'     => 'extended',
-				'ref'        => self::get_reference_id(),
-				'access_key' => $this->site_access->get_access_key(),
-			)
-		);
-
 		return $return_data;
 	}
 
@@ -784,30 +806,6 @@ final class Client {
 
 		if ( $deleted && is_multisite() ) {
 			$this->support_user->maybe_delete_from_network( $support_user_id );
-		}
-	}
-
-	/**
-	 * An extension reuses the grant ID. A pending DELETE would revoke the renewed grant.
-	 * The queue format is shared with older Cron classes loaded by another plugin.
-	 *
-	 * @since 1.13.0
-	 *
-	 * @param string $secret_id ID confirmed by TrustedLogin.
-	 */
-	private function cancel_pending_revoke( $secret_id ) {
-		$key = 'tl_' . $this->config->ns() . '_pending_saas_revoke';
-		wp_cache_delete( $key, 'options' );
-		$queue = get_option( $key, array() );
-		if ( ! is_array( $queue ) || ! isset( $queue[ $secret_id ] ) ) {
-			return;
-		}
-
-		unset( $queue[ $secret_id ] );
-		if ( $queue ) {
-			update_option( $key, $queue, false );
-		} else {
-			delete_option( $key );
 		}
 	}
 

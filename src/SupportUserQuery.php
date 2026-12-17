@@ -51,6 +51,14 @@ final class SupportUserQuery {
 	private $expires_meta_key;
 
 	/**
+	 * Per-site grant creator, also present on legacy grants without an expiry.
+	 *
+	 * @since 1.13.0
+	 * @var string
+	 */
+	private $creator_meta_key;
+
+	/**
 	 * SupportUserQuery constructor.
 	 *
 	 * @since 1.13.0
@@ -62,6 +70,7 @@ final class SupportUserQuery {
 		$this->logging             = $logging;
 		$this->identifier_meta_key = 'tl_' . $config->ns() . '_id';
 		$this->expires_meta_key    = 'tl_' . $config->ns() . '_expires';
+		$this->creator_meta_key    = 'tl_' . $config->ns() . '_created_by';
 	}
 
 	/**
@@ -107,6 +116,7 @@ final class SupportUserQuery {
 	 * @return array<int, string>
 	 */
 	public function get_identifiers( $network_wide = false ) {
+		global $wpdb;
 
 		$args = array(
 			'number'       => 0, // Every user. WordPress 4.3 and older can't run a query with -1.
@@ -138,7 +148,9 @@ final class SupportUserQuery {
 				continue;
 			}
 
-			$belongs_elsewhere = $check_membership && ! get_user_option( $this->expires_meta_key, $user_id ) && $this->has_expiration_on_another_site( $user_id );
+			$belongs_elsewhere = $check_membership && ! get_user_option( $this->expires_meta_key, $user_id )
+				&& ! metadata_exists( 'user', $user_id, $wpdb->get_blog_prefix() . $this->creator_meta_key )
+				&& $this->has_expiration_on_another_site( $user_id );
 			if ( ! $belongs_elsewhere ) {
 				$identifiers[ $user_id ] = $identifier;
 			}

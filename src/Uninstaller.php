@@ -487,13 +487,8 @@ final class Uninstaller {
 	 */
 	private function revoke_pending_saas_revokes() {
 
-		$queue = get_option( 'tl_' . $this->ns . '_pending_saas_revoke', array() );
-
-		if ( ! is_array( $queue ) ) {
-			return;
-		}
-
-		foreach ( array_keys( $queue ) as $secret_id ) {
+		$queue = new RevokeQueue( $this->ns );
+		foreach ( array_keys( $queue->read() ) as $secret_id ) {
 			$this->revoke_at_saas( (string) $secret_id );
 		}
 	}
@@ -675,6 +670,8 @@ final class Uninstaller {
 			sprintf( Config::WEBHOOK_URL_OPTION_KEY_TEMPLATE, $this->ns ),
 			'tl_' . $this->ns . '_log_salt',
 			'tl_' . $this->ns . '_pending_saas_revoke',
+			'tl_' . $this->ns . '_pending_saas_revoke_active',
+			'tl_' . $this->ns . '_pending_saas_revoke_fallback',
 			(string) $vendor_public_key_option,
 			'tl-' . $this->ns . '-used_accesskeys',
 			'tl-' . $this->ns . '-in_lockdown',

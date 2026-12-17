@@ -13,6 +13,8 @@
 - Scheduled cleanup respects the latest access extension. WordPress keeps the expiry even if it cannot schedule cleanup.
 - New and extended grants keep the ID needed to notify TrustedLogin if the encryption library becomes unavailable. The Client stops retrying when the service confirms expiry with `grant_expired`.
 - When cron stalls, an administrator visit removes expired users and attempts at most one revoke request to TrustedLogin across integrations. Remaining requests stay queued.
+- Admin recovery can deliver a notification when WordPress cannot start its cron request. Hourly cleanup also recovers missing retry events.
+- A fallback option preserves notifications if the main queue cannot be written. Integrations can listen for `trustedlogin/{namespace}/revoke_notification_failed` when delivery and storage both fail.
 - A successful extension clears the old revoke for that grant. Queued revokes wait for HTTPS when required, and multiple Clients sharing a namespace process each retry event once.
 - `Client::is_available()` returns false for invalid configurations.
 - On multisite, cleanup and uninstall preserve ordinary memberships on sites where the user has no support grant.
@@ -20,7 +22,7 @@
 #### 💻 Developer Updates
 
 - Use `Client::is_available( $config )` to hide your own Grant Access links. When plugins share a PHP namespace, check that the method is callable first. See the example in the README.
-- Use `Client::revoke_access()` for an explicit revoke inside a cron job. Return true from `trustedlogin/{namespace}/defer_revoke` to defer the first notification to WP-Cron.
+- Both `Client::revoke_access()` and the one-argument `access/revoke` action work inside cron jobs. SDK timers pass a second argument to distinguish expiry from explicit revocation. Return true from `trustedlogin/{namespace}/defer_revoke` to defer the first notification to WP-Cron.
 - `SupportUser::delete()` and `Client::revoke_access( 'all' )` return a `support_user_not_deleted` error when a support user is still on the site.
 - The `support_users` count in the `Client::uninstall()` report includes only support users who were removed from the site.
 

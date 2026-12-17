@@ -348,7 +348,7 @@ class TrustedLoginUsersTest extends WP_UnitTestCase {
 		$crons = _get_cron_array();
 
 		/** @see wp_get_schedule The hash/serialize/array/hash nonsense is replicating that behavior */
-		$cron_id = md5( serialize( array( $generichash ) ) );
+		$cron_id = md5( serialize( array( $generichash, 'expiry' ) ) );
 
 		$cron_key = 'trustedlogin/' . $this->config->ns() . '/access/revoke';
 
