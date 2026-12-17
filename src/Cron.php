@@ -498,10 +498,11 @@ final class Cron {
 	 *
 	 * @param string $secret_id  Site secret identifier.
 	 * @param bool   $must_queue Keep the notice for an HTTPS admin visit even if cron cannot run.
+	 * @param bool   $added Whether this call created the notification.
 	 *
 	 * @return bool Whether the notification is queued for delivery.
 	 */
-	public function queue_saas_revoke( $secret_id, $must_queue = false ) {
+	public function queue_saas_revoke( $secret_id, $must_queue = false, &$added = false ) {
 		$valid = is_string( $secret_id ) && '' !== $secret_id && ( $must_queue || has_action( $this->retry_hook_name ) );
 		if ( ! $valid ) {
 			return false;
@@ -519,23 +520,15 @@ final class Cron {
 			return false;
 		}
 
-		$queue = $this->queue->read();
-		if ( ! empty( $queue[ $secret_id ] ) ) {
-			return true;
-		}
-
-		$queue[ $secret_id ] = 0;
-		$this->queue->save( $queue );
-		$stored = $this->queue->read();
-		if ( ! isset( $stored[ $secret_id ] ) ) {
-			return false;
+		$queued = $this->queue->enqueue( $secret_id, 0, $added );
+		if ( ! $queued || ! $added ) {
+			return $queued;
 		}
 
 		$this->schedule_initial_revoke();
 		$needs_fallback = ! $must_queue && ! wp_next_scheduled( $this->retry_hook_name, array( 'initial' ) );
 		if ( $needs_fallback ) {
-			unset( $stored[ $secret_id ] );
-			$this->queue->save( $stored );
+			$this->queue->finish( $secret_id, 0, null );
 			return false;
 		}
 
@@ -574,12 +567,9 @@ final class Cron {
 		}
 
 		$attempt = max( 1, (int) $attempt );
-		$queue   = $this->queue->read();
-
-		$queue[ $secret_id ] = $attempt;
-		$this->queue->save( $queue );
-		$stored = $this->queue->read();
-		if ( ! isset( $stored[ $secret_id ] ) || $stored[ $secret_id ] !== $attempt ) {
+		$added   = false;
+		$saved   = $this->queue->enqueue( $secret_id, $attempt, $added );
+		if ( ! $saved ) {
 			$this->logging->log( 'Could not save the pending revoke retry.', __METHOD__, 'error' );
 			return false;
 		}
@@ -637,12 +627,13 @@ final class Cron {
 			return;
 		}
 
-		$revoker = new Revoker( $this->config, $this->logging );
-		$timeout = $admin_recovery ? Revoker::FOREGROUND_TIMEOUT : null;
-		$updates = array();
+		$revoker      = new Revoker( $this->config, $this->logging );
+		$timeout      = $admin_recovery ? Revoker::FOREGROUND_TIMEOUT : null;
+		$remaining    = null;
+		$next_attempt = null;
 
 		foreach ( $queue as $secret_id => $attempt ) {
-			if ( $admin_recovery && $updates ) {
+			if ( $admin_recovery && null !== $remaining ) {
 				break;
 			}
 
@@ -653,45 +644,34 @@ final class Cron {
 				continue;
 			}
 
-			$updates[ $secret_id ] = null;
+			// An extension can cancel a later notice while an earlier DELETE is in flight.
+			$lock = RevokeLock::acquire( $this->config->ns(), $secret_id );
+			if ( ! $lock ) {
+				continue;
+			}
+			$current = $this->queue->read( true );
+			if ( ! isset( $current[ $secret_id ] ) || $current[ $secret_id ] !== $queue[ $secret_id ] ) {
+				unset( $lock );
+				continue;
+			}
 
-			$ok = ! is_wp_error( $revoker->send_saas_revoke( $secret_id, $timeout ) );
-
+			$ok           = ! is_wp_error( $revoker->send_saas_revoke( $secret_id, $timeout ) );
+			$next_attempt = null;
 			if ( $ok ) {
 				$this->logging->log( 'Pending SaaS revoke succeeded after ' . $attempt . ' retries.', __METHOD__, 'notice' );
-				continue;
-			}
-
-			$next_attempt = $attempt + 1;
-			if ( $next_attempt > self::MAX_SAAS_REVOKE_RETRIES ) {
+			} elseif ( $attempt >= self::MAX_SAAS_REVOKE_RETRIES ) {
 				$this->logging->log( 'Pending SaaS revoke gave up after ' . self::MAX_SAAS_REVOKE_RETRIES . ' retries. Dropping from retry queue.', __METHOD__, 'error' );
-				continue;
+			} else {
+				$next_attempt = $attempt + 1;
 			}
 
-			$updates[ $secret_id ] = $next_attempt;
+			$remaining = $this->queue->finish( $secret_id, $queue[ $secret_id ], $next_attempt, $admin_recovery );
+			unset( $lock );
 		}
 
-		if ( empty( $updates ) ) {
+		if ( null === $remaining ) {
 			return;
 		}
-
-		// The request-local option cache predates any changes made by other PHP workers during HTTP.
-		$remaining = $this->queue->read( true );
-		foreach ( $updates as $secret_id => $next_attempt ) {
-			// Another sender may already have completed this revoke or advanced its retry count.
-			if ( ! isset( $remaining[ $secret_id ] ) || $remaining[ $secret_id ] !== $queue[ $secret_id ] ) {
-				continue;
-			}
-
-			// Move a failed admin attempt behind the notifications still waiting their turn.
-			if ( $admin_recovery || null === $next_attempt ) {
-				unset( $remaining[ $secret_id ] );
-			}
-			if ( null !== $next_attempt ) {
-				$remaining[ $secret_id ] = $next_attempt;
-			}
-		}
-		$this->queue->save( $remaining );
 
 		$resume_initial = $admin_recovery && in_array( 0, $remaining, true );
 		if ( $resume_initial ) {
@@ -702,7 +682,7 @@ final class Cron {
 		$needs_retry     = $highest_attempt > 0 && ! wp_next_scheduled( $this->retry_hook_name );
 		if ( $needs_retry ) {
 			// When the one admin retry leaves the queue, the other due retries need no new delay.
-			$continue_batch = $admin_recovery && ! $initial && null === reset( $updates );
+			$continue_batch = $admin_recovery && ! $initial && null === $next_attempt;
 			$next_delay     = $continue_batch ? 0 : $this->retry_backoff_seconds( $highest_attempt );
 			wp_schedule_single_event( time() + $next_delay, $this->retry_hook_name );
 		}

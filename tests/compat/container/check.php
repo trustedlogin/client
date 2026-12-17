@@ -17,7 +17,7 @@ if ( 'uninstall-older-support-user' === $check ) {
 	define( 'COMPAT_OLDER_SUPPORT_USER', true );
 }
 
-if ( 'revoke-older-cron' === $check ) {
+if ( 'revoke-older-cron' === $check || 'extend-older-cron' === $check ) {
 	define( 'COMPAT_OLDER_CRON', true );
 }
 
@@ -263,6 +263,24 @@ switch ( $check ) {
 		$queries = $wpdb->num_queries - $before;
 		array_map( 'wp_delete_user', $user_ids );
 		compat_result( ! array_diff( $user_ids, $found ) && 3 >= $queries, count( $found ) . " users in $queries queries" );
+		break;
+
+	case 'extend-older-cron':
+		$user_id = compat_create_support_user( $site_hash, $tomorrow );
+		$user    = new TrustedLogin\SupportUser( $config, new TrustedLogin\Logging( $config ) );
+		$hook    = 'trustedlogin/pro-block-builder/access/revoke';
+		$args    = array( $identifier, 'expiry' );
+		$expires = $tomorrow + DAY_IN_SECONDS;
+		$older   = ! method_exists( 'TrustedLogin\\Cron', 'queue_saas_revoke' );
+		$first   = $user->extend( $user_id, $site_hash, $expires );
+		$created = true === $first && $expires === wp_next_scheduled( $hook, $args );
+		wp_schedule_single_event( $tomorrow, $hook, array( $identifier ) );
+		$second = $user->extend( $user_id, $site_hash, $expires + HOUR_IN_SECONDS );
+		$moved  = true === $second && $expires + HOUR_IN_SECONDS === wp_next_scheduled( $hook, $args );
+		$legacy = wp_next_scheduled( $hook, array( $identifier ) );
+		wp_clear_scheduled_hook( $hook, $args );
+		wp_delete_user( $user_id );
+		compat_result( $older && $created && $moved && ! $legacy, 'expiry timer was not restored or replaced' );
 		break;
 
 	case 'revoke-older-cron':

@@ -422,6 +422,82 @@ class TrustedLoginCronTest extends WP_UnitTestCase {
 		$this->assertFalse( wp_next_scheduled( $this->retry_hook_name ) );
 	}
 
+	public function test_locks_are_per_grant_and_a_stale_owner_cannot_release_a_new_lease() {
+		global $wpdb;
+		$first = RevokeLock::acquire( $this->ns, 'first' );
+		$this->assertNotNull( $first );
+		$this->assertNull( RevokeLock::acquire( $this->ns, 'first' ) );
+		$this->assertNotNull( RevokeLock::acquire( $this->ns, 'second' ) );
+		$this->assertNotNull( RevokeLock::acquire( 'another', 'first' ) );
+
+		$name = 'tl_lock_' . md5( $this->ns . ':first' );
+		$this->assertSame( 1, $wpdb->update( $wpdb->options, array( 'option_value' => '1:expired' ), array( 'option_name' => $name ) ), $wpdb->last_error );
+		$replacement = RevokeLock::acquire( $this->ns, 'first' );
+		$this->assertNotNull( $replacement );
+		unset( $first );
+		$this->assertNull( RevokeLock::acquire( $this->ns, 'first' ) );
+		unset( $replacement );
+		$this->assertNotNull( RevokeLock::acquire( $this->ns, 'first' ) );
+	}
+
+	public function test_batch_skips_a_later_notice_cancelled_during_the_first_delete() {
+		$requests = $this->record_revoke_requests();
+		$queue = new RevokeQueue( $this->ns );
+		$this->cron->queue_saas_revoke_retry( 'first' );
+		$this->cron->queue_saas_revoke_retry( 'extended' );
+		add_filter( 'pre_http_request', function ( $response ) use ( $queue ) {
+			$this->assertTrue( $queue->cancel( 'extended' ) );
+			return $response;
+		}, 10 );
+
+		$this->cron->retry_saas_revoke();
+		$this->assertSame( array( array( 'first', 15 ) ), $requests->getArrayCopy() );
+		$this->assertSame( array(), $queue->read( true ) );
+	}
+
+	public function test_busy_grant_stays_queued_while_other_grants_are_delivered() {
+		$requests = $this->record_revoke_requests();
+		$lock = RevokeLock::acquire( $this->ns, 'busy' );
+		$this->assertNotNull( $lock );
+		$this->cron->queue_saas_revoke_retry( 'busy' );
+		$this->cron->queue_saas_revoke_retry( 'other' );
+		$this->cron->retry_saas_revoke();
+		$this->assertSame( array( array( 'other', 15 ) ), $requests->getArrayCopy() );
+		$this->assertSame( array( 'busy' => 1 ), get_option( 'tl_' . $this->ns . '_pending_saas_revoke' ) );
+		unset( $lock );
+		$this->cron->retry_saas_revoke();
+		$this->assertSame( array( array( 'other', 15 ), array( 'busy', 15 ) ), $requests->getArrayCopy() );
+	}
+
+	public function test_enqueue_preserves_a_commit_after_a_cached_empty_read() {
+		global $wpdb;
+		$key = 'tl_' . $this->ns . '_pending_saas_revoke';
+		$queue = new RevokeQueue( $this->ns );
+		$this->assertSame( array(), $queue->read() );
+		$row = array( 'option_name' => $key, 'option_value' => maybe_serialize( array( 'first' => 2 ) ), 'autoload' => 'no' );
+		$this->assertSame( 1, $wpdb->insert( $wpdb->options, $row ), $wpdb->last_error );
+
+		$this->assertTrue( $this->cron->queue_saas_revoke_retry( 'second' ) );
+		$this->assertSame( array( 'first' => 2, 'second' => 1 ), $queue->read( true ) );
+	}
+
+	public function test_an_overlapping_write_is_never_acknowledged_and_lost() {
+		$key = 'tl_' . $this->ns . '_pending_saas_revoke';
+		$nested = null;
+		$write = function ( $value ) use ( &$nested, &$write, $key ) {
+			remove_filter( 'pre_update_option_' . $key, $write );
+			$nested = $this->cron->queue_saas_revoke_retry( 'second' );
+			return $value;
+		};
+		add_filter( 'pre_update_option_' . $key, $write );
+		$this->assertTrue( $this->cron->queue_saas_revoke_retry( 'first' ) );
+		$this->assertNotNull( $nested );
+		if ( ! $nested ) {
+			$this->assertTrue( $this->cron->queue_saas_revoke_retry( 'second' ) );
+		}
+		$this->assertEquals( array( 'first' => 1, 'second' => 1 ), get_option( $key ) );
+	}
+
 	public function test_refused_retry_write_does_not_claim_success_or_schedule_empty_work() {
 		$key = 'tl_' . $this->ns . '_pending_saas_revoke';
 		add_filter( 'pre_update_option_' . $key, '__return_false' );

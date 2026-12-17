@@ -15,6 +15,8 @@
 - When cron stalls, an administrator visit removes expired users and attempts at most one revoke request to TrustedLogin across integrations. Remaining requests stay queued.
 - Admin recovery can deliver a notification when WordPress cannot start its cron request. Hourly cleanup also recovers missing retry events.
 - A fallback option preserves notifications if the main queue cannot be written. Integrations can listen for `trustedlogin/{namespace}/revoke_notification_failed` when delivery and storage both fail.
+- Extensions and revokes for the same grant run one at a time. If they overlap, the customer can retry after the first request finishes.
+- Concurrent queue updates preserve other grants. Cron checks each notification again before sending it.
 - A successful extension clears the old revoke for that grant. Queued revokes wait for HTTPS when required, and multiple Clients sharing a namespace process each retry event once.
 - `Client::is_available()` returns false for invalid configurations.
 - On multisite, cleanup and uninstall preserve ordinary memberships on sites where the user has no support grant.

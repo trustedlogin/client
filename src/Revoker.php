@@ -125,13 +125,34 @@ final class Revoker {
 			return false;
 		}
 
-		$retry_id = $this->revoke_at_saas( $user->ID, $admin_recovery );
+		$secret_id = $this->get_revoke_id( $user->ID );
+		if ( ! is_wp_error( $secret_id ) ) {
+			$lock = RevokeLock::acquire( $this->config->ns(), $secret_id );
+			if ( ! $lock ) {
+				return new WP_Error( 'revoke_in_progress', __( 'Support access is being updated. Please try again.', 'trustedlogin' ) );
+			}
+		}
 
-		// A slow DELETE can overlap a grant extension in another PHP process.
+		if ( $expiry_only ) {
+			wp_cache_delete( $user->ID, 'user_meta' );
+			$renewed = (int) $this->support_user->get_expiration( $user ) > time();
+			if ( $renewed ) {
+				return false;
+			}
+		}
+
+		$added    = false;
+		$retry_id = $this->revoke_at_saas( $secret_id, $admin_recovery, $added );
+
+		// Integrations and older Clients may update expiry without acquiring the lock.
 		if ( $expiry_only ) {
 			wp_cache_delete( $user->ID, 'user_meta' );
 			$extended = (int) $this->support_user->get_expiration( $user ) > time();
 			if ( $extended ) {
+				if ( $added ) {
+					$queue = new RevokeQueue( $this->config->ns() );
+					$queue->finish( $secret_id, 0, null );
+				}
 				return false;
 			}
 		}
@@ -144,6 +165,7 @@ final class Revoker {
 
 		$user_id = $user->ID;
 		$deleted = $this->support_user->delete( $identifier, true, true );
+		unset( $lock );
 		if ( $notification_failed ) {
 			$this->report_notification_failure( $user_id );
 		}
@@ -202,14 +224,14 @@ final class Revoker {
 	 *
 	 * @since 1.13.0
 	 *
-	 * @param int  $user_id        Support user on this site.
-	 * @param bool $admin_recovery Queue the notification for the admin fallback.
+	 * @param string|WP_Error $secret_id Grant identifier or lookup error.
+	 * @param bool            $admin_recovery Queue the notification for the admin fallback.
+	 * @param bool            $added Whether this operation created a pending notice.
 	 *
 	 * @return string|false|null ID to retry, false on delivery and storage failure, null when handled.
 	 */
-	private function revoke_at_saas( $user_id, $admin_recovery ) {
+	private function revoke_at_saas( $secret_id, $admin_recovery, &$added ) {
 
-		$secret_id   = $this->get_revoke_id( $user_id );
 		$hash_failed = is_wp_error( $secret_id );
 		if ( $hash_failed ) {
 			$this->logging->log( sprintf( 'Could not generate the secret ID for the TrustedLogin revoke (%s): %s', $secret_id->get_error_code(), $secret_id->get_error_message() ), __METHOD__, 'error' );
@@ -228,7 +250,7 @@ final class Revoker {
 		$cron_disabled = defined( 'DISABLE_WP_CRON' ) && DISABLE_WP_CRON;
 		$must_queue    = $admin_recovery || $needs_https;
 		$can_defer     = $has_queue && ( $must_queue || ( ! $cron_disabled && ! Utils::doing_cron() ) );
-		$queued        = $can_defer && $cron->queue_saas_revoke( $secret_id, $must_queue );
+		$queued        = $can_defer && $cron->queue_saas_revoke( $secret_id, $must_queue, $added );
 		if ( $queued ) {
 			return null;
 		}

@@ -446,6 +446,26 @@ class SupportUserReconcileTest extends WP_UnitTestCase {
 		$this->assertFalse( get_userdata( $other ) );
 	}
 
+	public function test_deferred_cleanup_discards_its_own_notice_after_a_renewal() {
+		$user_id = $this->seed_revocable_user( self::NS );
+		$key = 'tl_' . self::NS . '_pending_saas_revoke';
+		$requests = $this->record_saas_requests( new \WP_Error( 'offline', 'offline' ) );
+		$this->client_for( self::NS )->init();
+		add_filter( 'trustedlogin/' . self::NS . '/defer_revoke', '__return_true' );
+		add_filter( 'pre_update_option_' . $key, function ( $value ) use ( $user_id ) {
+			update_user_option( $user_id, 'tl_' . self::NS . '_expires', time() + WEEK_IN_SECONDS );
+			return $value;
+		} );
+
+		$config = $this->config_for( self::NS );
+		$identifier = $this->support_user_for( self::NS )->get_user_identifier( $user_id );
+		$revoker = new Revoker( $config, new Logging( $config ) );
+		$revoker->revoke( $identifier, true, true );
+		$this->assertGreaterThan( time(), get_user_option( 'tl_' . self::NS . '_expires', $user_id ) );
+		$this->assertFalse( get_option( $key ) );
+		$this->assertCount( 0, $requests );
+	}
+
 	public function test_delivery_an_extension_during_the_expiry_request_survives_a_late_failure() {
 		$user_id = $this->seed_revocable_user( self::NS );
 		$expires = time() + WEEK_IN_SECONDS;

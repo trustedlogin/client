@@ -27,11 +27,19 @@ final class RevokeQueue {
 	private $key;
 
 	/**
+	 * Integration namespace.
+	 *
+	 * @var string
+	 */
+	private $ns;
+
+	/**
 	 * Select the integration queue.
 	 *
 	 * @param string $ns Integration namespace.
 	 */
 	public function __construct( $ns ) {
+		$this->ns  = $ns;
 		$this->key = 'tl_' . $ns . '_pending_saas_revoke';
 	}
 
@@ -76,7 +84,7 @@ final class RevokeQueue {
 	 *
 	 * @param array<string, int> $queue Desired notifications.
 	 */
-	public function save( array $queue ) {
+	private function save( array $queue ) {
 		$before = $this->read_option( $this->key );
 		$this->write_option( $this->key, $queue );
 		$stored   = $this->read_option( $this->key );
@@ -102,23 +110,88 @@ final class RevokeQueue {
 	}
 
 	/**
+	 * Add one notification without resetting an existing retry's backoff.
+	 *
+	 * @param string $id Grant ID.
+	 * @param int    $attempt Zero for initial delivery.
+	 * @param bool   $added Whether this call created the entry.
+	 * @return bool Whether the requested work is stored.
+	 */
+	public function enqueue( $id, $attempt, &$added ) {
+		$added = false;
+		$lock  = RevokeLock::acquire( $this->ns );
+		if ( ! $lock ) {
+			return false;
+		}
+
+		$queue = $this->read( true );
+		$known = isset( $queue[ $id ] );
+		if ( $known && 0 === $attempt ) {
+			return true;
+		}
+
+		$queue[ $id ] = $attempt;
+		$this->save( $queue );
+		$stored = $this->read( true );
+		$saved  = isset( $stored[ $id ] ) && $stored[ $id ] === $attempt;
+		$added  = $saved && ! $known;
+		return $saved;
+	}
+
+	/**
+	 * Commit an outcome while still holding the grant lock. Preserve changes
+	 * made by other writers during the request.
+	 *
+	 * @param string   $id Grant ID.
+	 * @param int      $observed Attempt count before sending.
+	 * @param int|null $next Next attempt count, or null to remove the notice.
+	 * @param bool     $rotate Move a failed admin attempt behind the remaining notices.
+	 * @return array Pending work.
+	 */
+	public function finish( $id, $observed, $next, $rotate = false ) {
+		$lock  = RevokeLock::acquire( $this->ns );
+		$queue = $this->read( true );
+		if ( ! $lock || ! isset( $queue[ $id ] ) || $queue[ $id ] !== $observed ) {
+			return $queue;
+		}
+
+		if ( $rotate || null === $next ) {
+			unset( $queue[ $id ] );
+		}
+		if ( null !== $next ) {
+			$queue[ $id ] = $next;
+		}
+
+		$this->save( $queue );
+		return $this->read( true );
+	}
+
+	/**
 	 * Before extending, require physical removal so even older queue readers
 	 * cannot deliver an obsolete notification. After sync, also cover entries
 	 * queued while the service was responding.
 	 *
-	 * @param string $id Grant ID.
-	 * @param bool   $synced Whether the service has accepted the extension.
+	 * @param string   $id Grant ID.
+	 * @param bool     $synced Whether the service has accepted the extension.
+	 * @param int|null $previous Attempt count to restore if the extension fails.
 	 * @return bool Whether cancellation was confirmed.
 	 */
-	public function cancel( $id, $synced = false ) {
-		$queue = $this->read( true );
-		if ( ! isset( $queue[ $id ] ) ) {
+	public function cancel( $id, $synced = false, &$previous = null ) {
+		$lock = RevokeLock::acquire( $this->ns );
+		if ( ! $lock ) {
+			return false;
+		}
+
+		$queue    = $this->read( true );
+		$primary  = $this->read_option( $this->key );
+		$previous = isset( $queue[ $id ] ) ? $queue[ $id ] : null;
+		$hidden   = ! $synced && isset( $primary[ $id ] );
+		if ( null === $previous && ! $hidden ) {
 			return true;
 		}
 
 		unset( $queue[ $id ] );
-		if ( ! $synced ) {
-			$primary = $this->read_option( $this->key );
+		if ( $hidden ) {
 			unset( $primary[ $id ] );
 			$this->write_option( $this->key, $primary );
 			$stored = $this->read_option( $this->key );

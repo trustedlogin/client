@@ -934,7 +934,10 @@ final class SupportUser {
 			$cron = new Cron( $this->config, $this->logging );
 		}
 
-		$rescheduled = $cron->reschedule( $expiration_timestamp, $site_identifier_hash );
+		$legacy_cron = ! method_exists( $cron, 'queue_saas_revoke' );
+		$rescheduled = $legacy_cron
+			? $this->replace_legacy_timer( $site_identifier_hash, $expiration_timestamp )
+			: $cron->reschedule( $expiration_timestamp, $site_identifier_hash );
 
 		if ( $rescheduled ) {
 			$stored = $this->store_expiration( $user_id, $expiration_timestamp );
@@ -946,6 +949,35 @@ final class SupportUser {
 		}
 
 		return new \WP_Error( 'extend_failed', __( 'The access expiration could not be rescheduled.', 'trustedlogin' ) );
+	}
+
+	/**
+	 * A shared PHP prefix can load a Cron that only knows one-argument timers.
+	 * Clear either format and verify the replacement even on WordPress versions
+	 * whose scheduling functions return null on success.
+	 *
+	 * @param string $site_hash Site identifier.
+	 * @param int    $expires   New expiry.
+	 * @return bool
+	 */
+	private function replace_legacy_timer( $site_hash, $expires ) {
+		$hash = Encryption::hash( $site_hash );
+		if ( is_wp_error( $hash ) ) {
+			return false;
+		}
+
+		$hook = 'trustedlogin/' . $this->config->ns() . '/access/revoke';
+		$args = array( $hash, 'expiry' );
+		foreach ( array( array( $hash ), $args ) as $timer ) {
+			$cleared = wp_clear_scheduled_hook( $hook, $timer );
+			$failed  = false === $cleared || wp_next_scheduled( $hook, $timer );
+			if ( $failed ) {
+				return false;
+			}
+		}
+
+		wp_schedule_single_event( $expires, $hook, $args );
+		return false !== wp_next_scheduled( $hook, $args );
 	}
 
 	/**

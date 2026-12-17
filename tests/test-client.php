@@ -454,6 +454,81 @@ class TrustedLoginClientTest extends WP_UnitTestCase {
 		$this->assertSame( array( $id ), $deletes );
 	}
 
+	public function test_legacy_cron_rechecks_cancelled_entries_and_direct_retry_still_sends() {
+		$ns = $this->config->ns();
+		$hook = 'trustedlogin/' . $ns . '/site/retry_revoke';
+		add_filter( 'trustedlogin/' . $ns . '/meets_ssl_requirement', '__return_true' );
+		$sent = array();
+		add_filter( 'pre_http_request', function ( $pre, $args, $url ) use ( &$sent ) {
+			$sent[] = basename( $url );
+			return array( 'response' => array( 'code' => 200 ), 'headers' => array(), 'body' => '{"deleted":false}' );
+		}, 10, 3 );
+		add_action( $hook, function () {
+			$this->assertTrue( $this->TrustedLogin->retry_saas_revoke( 'cancelled' ) );
+		} );
+		do_action( $hook );
+		$this->assertSame( array(), $sent );
+		$this->assertTrue( $this->TrustedLogin->retry_saas_revoke( 'direct' ) );
+		$this->assertSame( array( 'direct' ), $sent );
+	}
+
+	public function test_extension_removes_a_notice_hidden_by_the_fallback_option() {
+		$admin = self::factory()->user->create( array( 'role' => 'administrator' ) );
+		wp_set_current_user( $admin );
+		if ( is_multisite() ) {
+			grant_super_admin( $admin );
+		}
+		$cleanup = $this->_stub_saas_sites_post();
+		try {
+			$grant = $this->TrustedLogin->grant_access();
+			$ns = $this->config->ns();
+			$id = get_user_option( 'tl_' . $ns . '_revoke_id', $grant['user_id'] )['id'];
+			$key = 'tl_' . $ns . '_pending_saas_revoke';
+			update_option( $key, array( $id => 1, 'other' => 2 ), false );
+			update_option( $key . '_fallback', array( $id => -1 ), false );
+
+			$this->assertSame( 'extend', $this->TrustedLogin->grant_access()['type'] );
+			$this->assertSame( array( 'other' => 2 ), get_option( $key ) );
+			$this->assertFalse( get_option( $key . '_fallback' ) );
+		} finally {
+			$cleanup();
+			wp_set_current_user( 0 );
+		}
+	}
+
+	public function test_extension_cannot_commit_during_a_successful_expiry_delete() {
+		$admin = self::factory()->user->create( array( 'role' => 'administrator' ) );
+		wp_set_current_user( $admin );
+		if ( is_multisite() ) {
+			grant_super_admin( $admin );
+		}
+		$cleanup = $this->_stub_saas_sites_post();
+		try {
+			$grant = $this->TrustedLogin->grant_access();
+			$ns = $this->config->ns();
+			update_user_option( $grant['user_id'], 'tl_' . $ns . '_expires', time() - 1 );
+			$extension = null;
+			add_filter( 'pre_http_request', function ( $pre, $args ) use ( &$extension ) {
+				if ( 'DELETE' !== $args['method'] ) {
+					return $pre;
+				}
+				$extension = $this->TrustedLogin->grant_access();
+				return array( 'response' => array( 'code' => 201 ), 'body' => '{"deleted":true}', 'headers' => array() );
+			}, 10, 2 );
+
+			$revoker = new Revoker( $this->config, $this->logging );
+			$removed = $revoker->revoke( $grant['identifier'], false, true );
+			$this->assertWPError( $extension );
+			$this->assertSame( 'revoke_cancellation_failed', $extension->get_error_code() );
+			$this->assertTrue( $removed );
+			$this->assertFalse( get_userdata( $grant['user_id'] ) );
+			$this->assertSame( 'new', $this->TrustedLogin->grant_access()['type'] );
+		} finally {
+			$cleanup();
+			wp_set_current_user( 0 );
+		}
+	}
+
 	public function test_delivery_successful_extension_supersedes_only_its_own_old_revoke() {
 		$admin = self::factory()->user->create( array( 'role' => 'administrator' ) );
 		wp_set_current_user( $admin );

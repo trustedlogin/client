@@ -607,16 +607,20 @@ final class Client {
 		}
 
 		// An extension reuses the grant ID. Cancel pending delivery before changing either deadline.
-		$queue   = new RevokeQueue( $this->config->ns() );
-		$pending = $queue->read( true );
-		if ( isset( $pending[ $secret_id ] ) && ! $queue->cancel( $secret_id ) ) {
+		$queue = new RevokeQueue( $this->config->ns() );
+		$lock  = RevokeLock::acquire( $this->config->ns(), $secret_id );
+		// A revoke can finish between the initial lookup and acquisition.
+		wp_cache_delete( $user_id, 'user_meta' );
+		$still_current = $lock && $site_identifier_hash === $this->support_user->get_site_hash( $user_id );
+		$previous      = null;
+		if ( ! $still_current || ! $queue->cancel( $secret_id, false, $previous ) ) {
 			return new WP_Error( 'revoke_cancellation_failed', __( 'The pending revoke could not be cancelled. Please try again.', 'trustedlogin' ) );
 		}
 
 		$return_data = $this->sync_extension( $user_id, $site_identifier_hash, $secret_id, $expiration_timestamp );
 		if ( is_wp_error( $return_data ) ) {
-			if ( isset( $pending[ $secret_id ] ) ) {
-				$this->cron->queue_saas_revoke_retry( $secret_id, $pending[ $secret_id ] );
+			if ( null !== $previous ) {
+				$this->cron->queue_saas_revoke_retry( $secret_id, $previous );
 			}
 			return $return_data;
 		}
@@ -626,6 +630,8 @@ final class Client {
 		if ( ! $cancelled ) {
 			return new WP_Error( 'revoke_cancellation_failed', __( 'The pending revoke could not be cancelled. Please try again.', 'trustedlogin' ) );
 		}
+
+		unset( $lock );
 
 		/**
 		 * Action performed when access is extended.
@@ -755,8 +761,21 @@ final class Client {
 			return false;
 		}
 
-		$revoker = new Revoker( $this->config, $this->logging );
+		$lock = RevokeLock::acquire( $this->config->ns(), $secret_id );
+		if ( ! $lock ) {
+			return false;
+		}
 
+		$from_cron = current_filter() === 'trustedlogin/' . $this->config->ns() . '/site/retry_revoke';
+		if ( $from_cron ) {
+			$queue   = new RevokeQueue( $this->config->ns() );
+			$pending = $queue->read( true );
+			if ( ! isset( $pending[ $secret_id ] ) ) {
+				return true;
+			}
+		}
+
+		$revoker = new Revoker( $this->config, $this->logging );
 		return ! is_wp_error( $revoker->send_saas_revoke( $secret_id ) );
 	}
 
