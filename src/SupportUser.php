@@ -528,14 +528,18 @@ final class SupportUser {
 		}
 
 		$args = array(
-			'number'     => 1,
+			'number'     => 0, // Every match, because a plugin that changes the SQL can put other users first.
 			'meta_key'   => $this->user_identifier_meta_key, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
 			'meta_value' => $user_identifier_hash, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
 		);
 
-		$users = $this->query_users( $args );
+		foreach ( $this->query_users( $args ) as $user ) {
+			if ( get_user_option( $this->user_identifier_meta_key, $user->ID ) === $user_identifier_hash ) {
+				return $user;
+			}
+		}
 
-		return empty( $users ) ? null : $users[0];
+		return null;
 	}
 
 	/**
@@ -569,36 +573,11 @@ final class SupportUser {
 	 * @return WP_User[]
 	 */
 	public function get_all() {
-
-		$args = array(
-			'number'       => 0, // Every user. WordPress 4.3 and older can't run a query with -1.
-			'meta_key'     => $this->user_identifier_meta_key, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
-			'meta_compare' => 'EXISTS',
-			'meta_value'   => '', // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
-		);
-
-		$users         = $this->query_users( $args );
-		$support_users = array();
-
-		foreach ( $users as $user ) {
-			$user_identifier = get_user_option( $this->user_identifier_meta_key, $user->ID );
-
-			if ( ! is_string( $user_identifier ) || '' === $user_identifier ) {
-				continue;
-			}
-
-			$support_users[] = $user;
-		}
-
-		return $support_users;
+		return $this->get_identifier_holders();
 	}
 
 	/**
 	 * Returns the IDs of users who hold this namespace's identifier.
-	 *
-	 * Other plugins change user queries on `pre_get_users`, for example setting `meta_key`
-	 * to sort users by last login. The lookup runs through {@see SupportUser::query_users()},
-	 * which keeps those changes from replacing the identifier key.
 	 *
 	 * @since 1.12.0
 	 *
@@ -608,18 +587,46 @@ final class SupportUser {
 	 */
 	public function get_ids( $network_wide = false ) {
 
-		$args = array(
-			'number'       => 0, // Every user. WordPress 4.3 and older can't run a query with -1.
-			'meta_key'     => $this->user_identifier_meta_key, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
-			'meta_compare' => 'EXISTS',
-			'fields'       => 'ID',
-		);
+		$args = array();
 
 		if ( $network_wide && is_multisite() ) {
 			$args['blog_id'] = 0;
 		}
 
-		return array_map( 'intval', $this->query_users( $args ) );
+		return array_map( 'intval', wp_list_pluck( $this->get_identifier_holders( $args ), 'ID' ) );
+	}
+
+	/**
+	 * Returns the users who hold this namespace's identifier.
+	 *
+	 * Another plugin can change the query's SQL or answer the query itself, so each user's identifier is checked.
+	 *
+	 * @since 1.12.0
+	 *
+	 * @param array $args Additional WP_User_Query arguments.
+	 *
+	 * @return WP_User[]
+	 */
+	private function get_identifier_holders( $args = array() ) {
+
+		$args['number']       = 0; // Every user. WordPress 4.3 and older can't run a query with -1.
+		$args['meta_key']     = $this->user_identifier_meta_key; // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+		$args['meta_compare'] = 'EXISTS';
+		$args['meta_value']   = ''; // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
+
+		$holders = array();
+
+		foreach ( $this->query_users( $args ) as $user ) {
+			$user_identifier = get_user_option( $this->user_identifier_meta_key, $user->ID );
+
+			if ( ! is_string( $user_identifier ) || '' === $user_identifier ) {
+				continue;
+			}
+
+			$holders[] = $user;
+		}
+
+		return $holders;
 	}
 
 	/**
@@ -639,6 +646,7 @@ final class SupportUser {
 	 * @throws \Exception When a `pre_get_users` callback throws; our callbacks are removed first.
 	 */
 	private function query_users( $args ) {
+		global $wp_filter;
 
 		$args['count_total'] = false;
 
@@ -665,19 +673,34 @@ final class SupportUser {
 			add_action( 'pre_get_users', $save_args, - PHP_INT_MAX );
 		}
 
-		add_action( 'pre_get_users', $restore_args, PHP_INT_MAX );
+		$priorities = array( PHP_INT_MAX );
+
+		// On WordPress 4.6 and older, a callback that runs its own user query ends the hook after its priority.
+		if ( ! class_exists( 'WP_Hook' ) && ! empty( $wp_filter['pre_get_users'] ) ) {
+			$priorities = array_unique( array_merge( array_keys( $wp_filter['pre_get_users'] ), $priorities ) );
+		}
+
+		foreach ( $priorities as $priority ) {
+			add_action( 'pre_get_users', $restore_args, $priority );
+		}
+
+		$exception = null;
 
 		try {
 			$query->prepare_query( $args );
 		} catch ( \Exception $e ) {
-			remove_action( 'pre_get_users', $save_args, - PHP_INT_MAX );
-			remove_action( 'pre_get_users', $restore_args, PHP_INT_MAX );
-
-			throw $e;
+			$exception = $e;
 		}
 
 		remove_action( 'pre_get_users', $save_args, - PHP_INT_MAX );
-		remove_action( 'pre_get_users', $restore_args, PHP_INT_MAX );
+
+		foreach ( $priorities as $priority ) {
+			remove_action( 'pre_get_users', $restore_args, $priority );
+		}
+
+		if ( $exception ) {
+			throw $exception;
+		}
 
 		$query->query();
 
@@ -925,16 +948,12 @@ final class SupportUser {
 			$endpoint->delete();
 		}
 
-		// Short-circuit the safety re-run when no row remains so the
-		// common (no race) case stays cheap. When a concurrent grant
-		// has re-created the user row between get() and
-		// wp_delete_user above, fall through to a single re-run
-		// that honours the caller's $delete_role / $delete_endpoint
-		// (so a delete($id, false, false) caller that explicitly
-		// asked NOT to drop the role / endpoint still gets that
-		// guarantee on the second pass).
-		$user_after_first_pass = $this->get( $user_identifier );
-		if ( null === $user_after_first_pass || empty( $user_after_first_pass ) ) {
+		// A concurrent grant can create a new support user with this identifier
+		// after the lookup above, so run again for that user. Stop when the same
+		// user comes back: the deletion failed, or another site still needs them.
+		$remaining_user = $this->get( $user_identifier );
+
+		if ( empty( $remaining_user ) || $remaining_user->ID === $user->ID ) {
 			return (bool) $deleted;
 		}
 

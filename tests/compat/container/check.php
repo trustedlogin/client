@@ -163,6 +163,36 @@ switch ( $check ) {
 		compat_result( ! get_user_by( 'id', $user_id ), 'the support user still exists' );
 		break;
 
+	// One plugin sorts every user query by last login. Another runs a user query of its own during each one.
+	case 'scheduled-removal-changed-queries':
+		$user_id = compat_create_support_user( $site_hash, $yesterday );
+		update_user_meta( 1, 'last_login', time() );
+
+		add_action(
+			'pre_get_users',
+			function ( $query ) {
+				$query->set( 'meta_key', 'last_login' );
+				$query->set( 'orderby', 'meta_value_num' );
+			}
+		);
+
+		$is_nested = false;
+		add_action(
+			'pre_get_users',
+			function () use ( &$is_nested ) {
+				if ( ! $is_nested ) {
+					$is_nested = true;
+					get_users( array( 'number' => 1 ) );
+					$is_nested = false;
+				}
+			},
+			20
+		);
+
+		do_action( 'trustedlogin/pro-block-builder/access/revoke', $identifier );
+		compat_result( ! get_user_by( 'id', $user_id ) && get_user_by( 'id', 1 ), 'the support user still exists, or the admin does not' );
+		break;
+
 	case 'expired-access-cleanup':
 		$user_id = compat_create_support_user( $site_hash, $yesterday );
 		do_action( TrustedLogin\Cron::RECONCILE_HOOK );

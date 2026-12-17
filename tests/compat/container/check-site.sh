@@ -121,6 +121,7 @@ curl -sS -o /dev/null -H "Cookie: $admin_cookie" "$url/$revoke_path"
 check "revoke link" support-user-removed
 
 check "scheduled removal" scheduled-removal
+check "scheduled removal, with plugins that change user queries" scheduled-removal-changed-queries
 check "expired access cleanup" expired-access-cleanup
 check "uninstall" uninstall
 check "log folder that can't be written" log-folder-missing

@@ -102,7 +102,7 @@ Every user query that looks for support users goes through the private `SupportU
 
 Plugins change every user query on `pre_get_users`, for example setting `meta_key` to sort users by last login. That replaces the identifier key, and the query then returns ordinary members as support users. `query_users()` undoes those changes on its own query only:
 
-1. It creates an empty `WP_User_Query` and adds a `pre_get_users` callback at `PHP_INT_MAX`.
+1. It creates an empty `WP_User_Query` and adds a `pre_get_users` callback at `PHP_INT_MAX`. On WordPress 4.6 and older it adds it at every priority in use as well: there, a callback that runs a user query of its own ends the hook after its priority.
 2. `prepare_query( $args )` runs every plugin's callback, then ours. When the query is our own object, ours replaces `query_vars` with a new array from `WP_User_Query::fill_query_vars( $args )` (WordPress 4.3 and older don't have it, so there the filled arguments are saved at `- PHP_INT_MAX`, before other callbacks), so an array another plugin shares between queries keeps its values.
 3. It removes the callback, also when another plugin's callback throws, then runs `query()`.
 
@@ -111,7 +111,7 @@ What follows from that:
 - Other plugins' callbacks still run, on our query and on theirs, including when a lookup runs inside another plugin's `pre_get_users` callback.
 - Each lookup passes the same arguments as the equivalent `get_users()` call, so the SQL, the query count and the user-query cache match it.
 - Changes made on `pre_user_query` (the SQL clauses) or `users_pre_query` (a short circuit) still apply, as they do for `get_users()`.
-- A callback that another plugin adds at `PHP_INT_MAX` while `pre_get_users` is running runs after ours, so its changes still apply. `exists()` can then return a member, and `Client::grant_access()` returns an error without changing that member (`SupportUser::extend()` refuses a user with no site hash). Running ours again after it would run every other callback twice, and checking each result would add a query to every lookup.
+- A callback that another plugin adds at `PHP_INT_MAX` while `pre_get_users` is running runs after ours, so its changes still apply. Running ours again after it would run every other callback twice. The identifier check below covers what this leaves.
 - Use `'number' => 0` to get every user. WordPress 4.3 and older turn `'number' => -1` into an invalid SQL limit and find nobody.
 
 These do not work here:
@@ -120,7 +120,14 @@ These do not work here:
 - **`remove_all_filters( 'pre_get_users' )`, then adding the callbacks back.** A lookup can run while WordPress is running that hook (inside another plugin's callback), and emptying the hook then skips the rest of its callbacks for the outer query. It also turns off every other plugin's callbacks during our query, and covers only the hooks it names.
 - **Adding a `meta_query` next to the plugin's `meta_key`.** WordPress joins the two with AND, so a support user without the plugin's meta (one who has never logged in) drops out.
 
-Two checks catch what `query_users()` does not undo: `get_all()` drops any user it gets back without an identifier, and network uninstall (`Uninstaller::delete_unclaimed_support_users()`) deletes only users who hold one. `exists()` and `get()` return the first match without that check.
+Because the SQL and the result can still change, check the identifier of every user a query returns before acting on that user:
+
+- `get()` returns only the user who holds the identifier it was asked for. `delete()` removes whoever `get()` returns, so keep both the check and `'number' => 0`: with a limit of 1, another user can take the support user's place in the result.
+- `get_all()` and `get_ids()` return only users who hold an identifier.
+- `delete()` runs again only for a different user. When the same user comes back, the deletion failed, and running again would never end.
+- `exists()` returns the first match without the check, because it only decides whether to create or extend a support user. `SupportUser::extend()` refuses a user with no site hash, so `Client::grant_access()` then returns an error and changes nobody.
+
+`Uninstaller` can run with an older `SupportUser`: two plugins from one vendor can share a PHP prefix, and PHP loads each class once. `SupportUser` loads with the active plugin's `Client`, and `Uninstaller` loads later from the plugin being deleted. Check with `method_exists()` before `Uninstaller` calls a method or reads a constant that 1.11.0 doesn't have.
 
 A change to a lookup or to an identifier read needs a test that fails without it. Run the tests on multisite (the default) and on single site (see `tests/AGENTS.md`, Multisite test-environment quirks).
 
