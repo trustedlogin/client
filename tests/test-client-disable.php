@@ -3,7 +3,7 @@
  * Class TrustedLoginClientDisableTest
  *
  * Pins the TRUSTEDLOGIN_DISABLE + TRUSTEDLOGIN_DISABLE_{NS} kill-switch
- * contract.
+ * contract: the constructor throws, and access that expires is still removed.
  *
  * These tests live in their own file (and run in separate PHP processes)
  * because of two intertwined PHP-level constraints:
@@ -30,9 +30,14 @@
 
 namespace TrustedLogin;
 
+use TrustedLogin\Tests\Helpers\SupportUserFixtureTrait;
 use WP_UnitTestCase;
 
+require_once __DIR__ . '/Helpers/SupportUserFixtureTrait.php';
+
 class TrustedLoginClientDisableTest extends WP_UnitTestCase {
+
+	use SupportUserFixtureTrait;
 
 	private function _settings( string $ns ): array {
 		return array(
@@ -106,7 +111,124 @@ class TrustedLoginClientDisableTest extends WP_UnitTestCase {
 		// still constructs without throwing.
 		define( 'TRUSTEDLOGIN_DISABLE_DIFFERENT', true );
 
-		$client = new Client( new Config( $this->_settings( 'reallive' ) ) );
+		$config = new Config( $this->_settings( 'reallive' ) );
+		$client = new Client( $config );
 		$this->assertInstanceOf( Client::class, $client );
+		$this->assertTrue( Client::is_available( $config ) );
+	}
+
+	/**
+	 * Builds a Client for a namespace that a constant turns off.
+	 *
+	 * @param Config $config Config instance.
+	 * @param bool   $init   Whether the Client initializes.
+	 */
+	private function build_disabled_client( Config $config, $init = true ) {
+		try {
+			new Client( $config, $init );
+			$this->fail( 'the constructor must throw' );
+		} catch ( \Exception $exception ) {
+			$this->assertSame( 403, $exception->getCode() );
+		}
+	}
+
+	/**
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_expired_access_is_removed_while_the_namespace_is_disabled() {
+		$ns       = 'disabledcleanup';
+		$config   = new Config( array_merge( $this->_settings( $ns ), array( 'require_ssl' => false ) ) );
+		$requests = array();
+
+		add_filter(
+			'pre_http_request',
+			function ( $response, $args, $url ) use ( &$requests ) {
+				$requests[] = $args['method'] . ' ' . $url;
+
+				return array(
+					'headers'  => array(),
+					'body'     => '{"success":true}',
+					'response' => array( 'code' => 204 ),
+				);
+			},
+			10,
+			3
+		);
+
+		list( $scheduled_id, $identifier ) = $this->seed_support_user( $ns, time() - HOUR_IN_SECONDS );
+		list( $active_id )                 = $this->seed_support_user( $ns, time() + HOUR_IN_SECONDS );
+
+		define( 'TRUSTEDLOGIN_DISABLE_' . strtoupper( $ns ), true );
+		$this->assertFalse( Client::is_available( $config ) );
+		$this->build_disabled_client( $config );
+
+		do_action( 'trustedlogin/' . $ns . '/access/revoke', $identifier );
+
+		$this->assertFalse( get_userdata( $scheduled_id ), 'the scheduled event removes the support user' );
+		$this->assertCount( 1, $requests );
+		$this->assertStringStartsWith( 'DELETE https://app.trustedlogin.com/api/v1/sites/', $requests[0] );
+
+		list( $missed_id ) = $this->seed_support_user( $ns, time() - HOUR_IN_SECONDS );
+
+		do_action( Cron::RECONCILE_HOOK );
+
+		$this->assertFalse( get_userdata( $missed_id ), 'the hourly cleanup removes the support user' );
+		$this->assertInstanceOf( 'WP_User', get_userdata( $active_id ), 'access that has not expired stays' );
+	}
+
+	public function test_expired_access_is_removed_with_an_invalid_config() {
+		$ns       = 'invalidconfig';
+		$settings = $this->_settings( $ns );
+		unset( $settings['vendor']['title'] );
+
+		list( $user_id, $identifier ) = $this->seed_support_user( $ns, time() - HOUR_IN_SECONDS );
+
+		try {
+			new Client( new Config( $settings ) );
+			$this->fail( 'the constructor must throw' );
+		} catch ( \Exception $exception ) {
+			$this->assertStringContainsString( 'title', $exception->getMessage() );
+		}
+
+		do_action( 'trustedlogin/' . $ns . '/access/revoke', $identifier );
+
+		$this->assertFalse( get_userdata( $user_id ) );
+	}
+
+	/**
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_a_session_ends_at_expiry_while_every_namespace_is_disabled() {
+		$ns     = 'disabledsession';
+		$config = new Config( $this->_settings( $ns ) );
+
+		list( $expired_id ) = $this->seed_support_user( $ns, time() - HOUR_IN_SECONDS );
+		list( $active_id )  = $this->seed_support_user( $ns, time() + HOUR_IN_SECONDS );
+
+		define( 'TRUSTEDLOGIN_DISABLE', true );
+		$this->assertFalse( Client::is_available( $config ) );
+		$this->build_disabled_client( $config );
+
+		// WordPress's own callback reads the login cookie and ignores the user ID passed in.
+		remove_filter( 'determine_current_user', 'wp_validate_auth_cookie' );
+
+		$this->assertFalse( apply_filters( 'determine_current_user', $expired_id ) );
+		$this->assertSame( $active_id, apply_filters( 'determine_current_user', $active_id ) );
+	}
+
+	/**
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_a_disabled_client_adds_no_hooks_without_init_or_a_namespace() {
+		define( 'TRUSTEDLOGIN_DISABLE', true );
+
+		$this->build_disabled_client( new Config( $this->_settings( 'disablednoinit' ) ), false );
+		$this->build_disabled_client( new Config( array( 'role' => 'editor' ) ) );
+
+		$this->assertFalse( has_action( 'trustedlogin/disablednoinit/access/revoke' ) );
+		$this->assertFalse( has_action( 'trustedlogin//access/revoke' ) );
 	}
 }

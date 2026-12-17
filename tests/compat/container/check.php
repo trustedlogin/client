@@ -17,6 +17,10 @@ if ( 'uninstall-older-support-user' === $check ) {
 	define( 'COMPAT_OLDER_SUPPORT_USER', true );
 }
 
+if ( 'scheduled-removal-turned-off' === $check ) {
+	define( 'TRUSTEDLOGIN_DISABLE', true );
+}
+
 // Holds back the output, so a check that logs in can still send cookies.
 ob_start();
 
@@ -76,6 +80,21 @@ function compat_create_support_user( $site_hash, $expires ) {
 	return $user_id;
 }
 
+/**
+ * Prints the cookies of a logged-in user and ends the process.
+ *
+ * @param int $user_id User ID.
+ */
+function compat_print_login_cookies( $user_id ) {
+	$expires = time() + DAY_IN_SECONDS;
+	$token   = WP_Session_Tokens::get_instance( $user_id )->create( $expires );
+	$cookies = array(
+		AUTH_COOKIE . '=' . rawurlencode( wp_generate_auth_cookie( $user_id, $expires, 'auth', $token ) ),
+		LOGGED_IN_COOKIE . '=' . rawurlencode( wp_generate_auth_cookie( $user_id, $expires, 'logged_in', $token ) ),
+	);
+	compat_print( implode( '; ', $cookies ) );
+}
+
 if ( 'install' === $check ) {
 	require ABSPATH . 'wp-admin/includes/upgrade.php';
 	wp_install( 'Compat', 'admin', 'admin@example.com', false, '', 'password' );
@@ -84,13 +103,7 @@ if ( 'install' === $check ) {
 }
 
 if ( 'admin-cookie' === $check ) {
-	$expires = time() + DAY_IN_SECONDS;
-	$token   = WP_Session_Tokens::get_instance( 1 )->create( $expires );
-	$cookies = array(
-		AUTH_COOKIE . '=' . rawurlencode( wp_generate_auth_cookie( 1, $expires, 'auth', $token ) ),
-		LOGGED_IN_COOKIE . '=' . rawurlencode( wp_generate_auth_cookie( 1, $expires, 'logged_in', $token ) ),
-	);
-	compat_print( implode( '; ', $cookies ) );
+	compat_print_login_cookies( 1 );
 }
 
 if ( 'support-user-removed' === $check ) {
@@ -111,6 +124,15 @@ switch ( $check ) {
 
 	case 'create-support-user':
 		compat_result( 0 < compat_create_support_user( $site_hash, $tomorrow ) );
+		break;
+
+	case 'agent-cookie':
+		compat_print_login_cookies( compat_create_support_user( $site_hash, $tomorrow ) );
+		break;
+
+	case 'expire-access':
+		$user = get_user_by( 'login', 'support-agent' );
+		compat_result( update_user_option( $user->ID, 'tl_pro-block-builder_expires', $yesterday ) );
 		break;
 
 	// On a supported version, grant_access() passes the version check and stops at the next one: this site has no HTTPS.
@@ -162,6 +184,7 @@ switch ( $check ) {
 		break;
 
 	case 'scheduled-removal':
+	case 'scheduled-removal-turned-off':
 		$user_id = compat_create_support_user( $site_hash, $yesterday );
 		do_action( 'trustedlogin/pro-block-builder/access/revoke', $identifier );
 		compat_result( ! get_user_by( 'id', $user_id ), 'the support user still exists' );

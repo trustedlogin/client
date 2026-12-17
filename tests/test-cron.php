@@ -162,9 +162,7 @@ class TrustedLoginCronTest extends WP_UnitTestCase {
 	 * @covers \TrustedLogin\Cron::queue_saas_revoke_retry()
 	 *
 	 * Empty/non-string input is a no-op (returns false). Defensive
-	 * input handling — Client::revoke_access never feeds bad data, but
-	 * if a refactor wires this into a different caller, garbage in
-	 * shouldn't poison the queue.
+	 * input handling, so bad data from a caller can't poison the queue.
 	 */
 	public function test_queue_saas_revoke_retry_rejects_empty_or_non_string() {
 		$this->assertFalse( $this->cron->queue_saas_revoke_retry( '' ) );
@@ -178,7 +176,7 @@ class TrustedLoginCronTest extends WP_UnitTestCase {
 	}
 
 	// -----------------------------------------------------------------
-	//  retry_saas_revoke — handler dispatches to Client::retry_saas_revoke
+	//  retry_saas_revoke
 	// -----------------------------------------------------------------
 
 	/**

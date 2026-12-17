@@ -7,8 +7,11 @@
 
 namespace TrustedLogin;
 
+use TrustedLogin\Tests\Helpers\SupportUserFixtureTrait;
 use WP_UnitTestCase;
 use WP_Error;
+
+require_once __DIR__ . '/Helpers/SupportUserFixtureTrait.php';
 
 /**
  * Override default function_exists() behavior
@@ -29,6 +32,8 @@ function function_exists( $function ) {
 }
 
 class TrustedLoginEncryptionTest extends WP_UnitTestCase {
+
+	use SupportUserFixtureTrait;
 
 	/**
 	 * @var \TrustedLogin\Client
@@ -171,5 +176,35 @@ class TrustedLoginEncryptionTest extends WP_UnitTestCase {
 		$nonce = $this->encryption->get_nonce();
 
 		$this->assertEquals( SODIUM_CRYPTO_SECRETBOX_NONCEBYTES, strlen( $nonce ) );
+	}
+
+	/**
+	 * @covers \TrustedLogin\Client::__construct
+	 * @covers \TrustedLogin\Revoker::revoke
+	 */
+	public function test_expired_access_is_removed_without_sodium() {
+		list( $user_id, $identifier ) = $this->seed_support_user( 'gravityview', time() - HOUR_IN_SECONDS );
+
+		remove_all_actions( 'trustedlogin/gravityview/access/revoke' );
+		self::$functions_not_exist = array( 'sodium_crypto_generichash' );
+
+		try {
+			$is_available = Client::is_available( $this->config );
+			$thrown       = null;
+
+			try {
+				new Client( $this->config );
+			} catch ( \Exception $exception ) {
+				$thrown = $exception;
+			}
+
+			do_action( 'trustedlogin/gravityview/access/revoke', $identifier );
+		} finally {
+			self::$functions_not_exist = array();
+		}
+
+		$this->assertFalse( $is_available );
+		$this->assertNotNull( $thrown, 'the constructor still throws' );
+		$this->assertFalse( get_userdata( $user_id ), 'the scheduled event removes the support user' );
 	}
 }

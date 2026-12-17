@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Pro Block Builder
  *
- * Bundles the SDK the way a vendor does, without catching the exceptions its constructor throws.
+ * Bundles the SDK the way a vendor does. Catches the exception its constructor throws only when a check turns TrustedLogin off.
  *
  * @package TrustedLogin\Client
  */
@@ -55,4 +55,10 @@ add_filter(
 	}
 );
 
-new TrustedLogin\Client( pro_block_builder_config() );
+try {
+	new TrustedLogin\Client( pro_block_builder_config() );
+} catch ( Exception $exception ) {
+	if ( ! defined( 'TRUSTEDLOGIN_DISABLE' ) ) {
+		throw $exception;
+	}
+}

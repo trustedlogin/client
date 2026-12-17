@@ -77,6 +77,14 @@ page() { # <label> <visitor|admin> <path> [text it must have] [text it must not 
 	report "$1 ($2)" "${errors:-$problem}"
 }
 
+agent_dashboard() { # <label> <text the status code or the redirect must have>
+	local answer errors problem=""
+	answer="$(curl -sS -o /dev/null -w '%{http_code} %{redirect_url}' -H "Cookie: $agent_cookie" "$url/wp-admin/index.php")"
+	errors="$(logged_errors)"
+	[[ "$answer" == *"$2"* ]] || problem="$answer"
+	report "$1" "${errors:-$problem}"
+}
+
 php -r "\$db = new mysqli( 'db', 'root', 'root' ); \$db->query( 'CREATE DATABASE $database' ) || exit( 1 );"
 : > /tmp/php-errors.log
 chmod 666 /tmp/php-errors.log
@@ -120,7 +128,14 @@ revoke_path="$(curl -sS -H "Cookie: $admin_cookie" "$url/$grant_screen" | grep -
 curl -sS -o /dev/null -H "Cookie: $admin_cookie" "$url/$revoke_path"
 check "revoke link" support-user-removed
 
+agent_cookie="$(run agent-cookie)"
+agent_dashboard "dashboard (agent)" 200
+check "access expires for the next checks" expire-access
+agent_dashboard "dashboard after access expired (agent)" "$url/wp-login.php"
+check "the agent's account is removed" support-user-removed
+
 check "scheduled removal" scheduled-removal
+check "scheduled removal, with TrustedLogin turned off" scheduled-removal-turned-off
 check "scheduled removal, with plugins that change user queries" scheduled-removal-changed-queries
 check "expired access cleanup" expired-access-cleanup
 check "support user lookup in 3 queries" lookup-queries

@@ -1,3 +1,16 @@
+## develop
+
+#### 🛠 Changed
+
+- A support agent's login ends when access expires; if access is extended while they are logged in, they log in again at the original end time.
+- Expired support access is also removed on sites where TrustedLogin is turned off with a constant or the server doesn't meet the encryption requirements.
+
+#### 💻 Developer Updates
+
+- New `Client::is_available( $config )` method, which returns whether access can be granted on this site; use it to hide your own Grant Access links.
+- `SupportUser::delete()` and `Client::revoke_access( 'all' )` return a `support_user_not_deleted` error when a support user is still on the site.
+- The `support_users` count in the `Client::uninstall()` report includes only support users who were removed from the site.
+
 ## 1.12.0 (December 16, 2026)
 
 Support agents now see a customer's WordPress admin in their own language when the site has it. The Grant Access popup now works for logged-in admins on sites that hide the login page, and on sites that install WordPress in its own folder. A support agent whose login fails because access expired goes back to your site to see why. Plugins that change every user list, for example to sort users by last login, no longer make a site member look like a support user. Granting support access now requires WordPress 4.5 or newer on the customer's site.

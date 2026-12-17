@@ -157,6 +157,8 @@ final class Client {
 	/**
 	 * TrustedLogin constructor.
 	 *
+	 * Access that expires is removed also when the constructor throws, so it adds the hooks for that first.
+	 *
 	 * @since 1.0.0
 	 *
 	 * @see https://docs.trustedlogin.com/ for more information.
@@ -170,7 +172,17 @@ final class Client {
 	 */
 	public function __construct( Config $config, $init = true ) {
 
-		$should_initialize = $this->should_init( $config );
+		$this->config = $config;
+
+		$this->logging = new Logging( $config );
+
+		$this->cron = new Cron( $this->config, $this->logging );
+
+		if ( $init && '' !== $config->ns() ) {
+			$this->cron->init();
+		}
+
+		$should_initialize = self::should_init( $config );
 
 		if ( is_wp_error( $should_initialize ) ) {
 			throw new Exception( esc_html( $should_initialize->get_error_message() ), 403 );
@@ -182,12 +194,6 @@ final class Client {
 			self::$valid_config = false;
 			throw $exception;
 		}
-
-		$this->config = $config;
-
-		$this->logging = new Logging( $config );
-
-		$this->cron = new Cron( $this->config, $this->logging );
 
 		$this->support_user = new SupportUser( $this->config, $this->logging );
 
@@ -224,7 +230,7 @@ final class Client {
 	 *
 	 * @return true|WP_Error
 	 */
-	private function should_init( Config $config ) {
+	private static function should_init( Config $config ) {
 
 		// Disables all TL clients for the site.
 		if ( defined( 'TRUSTEDLOGIN_DISABLE' ) && TRUSTEDLOGIN_DISABLE ) {
@@ -317,10 +323,26 @@ final class Client {
 	}
 
 	/**
+	 * Returns whether support access can be granted, extended and used on this site.
+	 *
+	 * False when a constant turns TrustedLogin off, when the site doesn't meet the encryption requirements
+	 * or when it needs a newer WordPress. Use it to hide your own links to the Grant Access screen.
+	 *
+	 * @since 1.13.0
+	 *
+	 * @param Config $config The configuration object.
+	 *
+	 * @return bool
+	 */
+	public static function is_available( Config $config ) {
+		return true === self::should_init( $config ) && self::is_wp_supported();
+	}
+
+	/**
 	 * Returns whether support access can be granted, extended and used on this site's WordPress version.
 	 *
-	 * Use it to hide your own links to the Grant Access screen. On versions it returns false for, that
-	 * screen asks the customer to update WordPress.
+	 * On versions it returns false for, the Grant Access screen asks the customer to update WordPress.
+	 * {@see Client::is_available()} also checks whether TrustedLogin is turned off.
 	 *
 	 * @since 1.12.0
 	 *
@@ -667,120 +689,17 @@ final class Client {
 	 *
 	 * @param string $identifier Unique ID or "all".
 	 *
-	 * @return bool|WP_Error True: Synced to SaaS and user(s) deleted. False: empty identifier. WP_Error: failed to revoke site in SaaS or failed to delete user.
+	 * @return bool|WP_Error See {@see Revoker::revoke()}.
 	 */
 	public function revoke_access( $identifier = '' ) {
 
-		if ( empty( $identifier ) ) {
-			$this->logging->log( 'Missing the revoke access identifier.', __METHOD__, 'error' );
+		$revoker = new Revoker( $this->config, $this->logging );
 
-			return false;
-		}
-
-		if ( 'all' === $identifier ) {
-			$users = $this->support_user->get_all();
-
-			foreach ( $users as $user ) {
-				$user_identifier = $this->support_user->get_user_identifier( $user );
-
-				// Errors are already logged in the get_user_identifier() method.
-				if ( is_wp_error( $user_identifier ) ) {
-					continue;
-				}
-
-				$this->revoke_access( $user_identifier );
-			}
-
-			// Terminal return for the aggregate "all" branch so the
-			// function doesn't fall through to $this->support_user->get( 'all' )
-			// which would (correctly) return null and cause a misleading
-			// "User does not exist" log + missing revoked webhook summary.
-			return true;
-		}
-
-		$user = $this->support_user->get( $identifier );
-
-		if ( null === $user ) {
-			$this->logging->log( 'User does not exist; access may have already been revoked.', __METHOD__, 'error' );
-
-			return false;
-		}
-
-		$site_identifier_hash = $this->support_user->get_site_hash( $user );
-
-		if ( is_wp_error( $site_identifier_hash ) ) {
-			$this->logging->log( 'Could not get identifier hash for existing support user account.', __METHOD__, 'error' );
-
-			return $site_identifier_hash;
-		}
-
-		$endpoint_hash = $this->endpoint->get_hash( $site_identifier_hash );
-
-		if ( is_wp_error( $endpoint_hash ) ) {
-			$this->logging->log( 'Could not get endpoint hash for existing support user account.', __METHOD__, 'error' );
-
-			return $endpoint_hash;
-		}
-
-		$secret_id = $this->endpoint->generate_secret_id( $site_identifier_hash, $endpoint_hash );
-
-		if ( is_wp_error( $secret_id ) ) {
-			$this->logging->log( 'Could not generate a secure secret.', __METHOD__, 'error' );
-
-			return $secret_id;
-		}
-
-		// Revoke site in SaaS. The result is advisory — local cleanup
-		// continues regardless, and a failed sync gets queued for the
-		// SaaS-revoke retry cron so the site eventually drops from SaaS.
-		$site_revoked = $this->site_access->revoke( $secret_id, $this->remote );
-
-		if ( is_wp_error( $site_revoked ) ) {
-			$this->logging->log(
-				'SaaS revoke sync failed (' . $site_revoked->get_error_code() . '). Queueing retry; local revoke will continue.',
-				__METHOD__,
-				'error'
-			);
-			$this->cron->queue_saas_revoke_retry( $secret_id );
-		}
-
-		$deleted_user = $this->support_user->delete( $identifier, true, true );
-
-		if ( is_wp_error( $deleted_user ) ) {
-			$this->logging->log( 'Removing user failed: ' . $deleted_user->get_error_message(), __METHOD__, 'error' );
-
-			return $deleted_user;
-		}
-
-		$should_be_deleted = $this->support_user->get( $identifier );
-
-		if ( ! empty( $should_be_deleted ) ) {
-			$this->logging->log( 'User #' . $should_be_deleted->ID . ' was not removed', __METHOD__, 'error' );
-
-			return new WP_Error( 'support_user_not_deleted', esc_html__( 'The support user was not deleted.', 'trustedlogin' ) );
-		}
-
-		/**
-		 * Local cleanup succeeded. SaaS sync is either done already or
-		 * queued in the retry cron.
-		 *
-		 * @since 1.0.0
-		 */
-		do_action(
-			'trustedlogin/' . $this->config->ns() . '/access/revoked',
-			array(
-				'url'    => get_site_url(),
-				'ns'     => $this->config->ns(),
-				'action' => 'revoked',
-			)
-		);
-
-		return true;
+		return $revoker->revoke( $identifier );
 	}
 
 	/**
-	 * Retry an outstanding SaaS revoke for a single secret_id. Called from
-	 * {@see Cron::retry_saas_revoke()} when the initial sync failed.
+	 * Retry an outstanding SaaS revoke for a single secret_id.
 	 *
 	 * @since 1.10.0
 	 *
@@ -789,13 +708,14 @@ final class Client {
 	 * @return bool True on success, false if the SaaS sync still failed.
 	 */
 	public function retry_saas_revoke( $secret_id ) {
+
 		if ( ! is_string( $secret_id ) || '' === $secret_id ) {
 			return false;
 		}
 
-		$result = $this->site_access->revoke( $secret_id, $this->remote );
+		$revoker = new Revoker( $this->config, $this->logging );
 
-		return ! is_wp_error( $result );
+		return ! is_wp_error( $revoker->send_saas_revoke( $secret_id ) );
 	}
 
 	/**

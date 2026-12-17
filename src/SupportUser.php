@@ -16,7 +16,6 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 use WP_Error;
 use WP_User;
-use WP_User_Query;
 
 /**
  * The TrustedLogin all-in-one drop-in class.
@@ -74,6 +73,15 @@ final class SupportUser {
 	protected $role;
 
 	/**
+	 * Finds support users. Created on first use, because most requests don't look for any.
+	 *
+	 * @since 1.13.0
+	 *
+	 * @var SupportUserQuery|null $query
+	 */
+	private $query;
+
+	/**
 	 * The namespaced setting name for storing the unique identifier hash in user meta.
 	 *
 	 * @var string $user_identifier_meta_key
@@ -125,6 +133,22 @@ final class SupportUser {
 		$this->site_hash_meta_key       = 'tl_' . $config->ns() . '_site_hash';
 		$this->expires_meta_key         = 'tl_' . $config->ns() . '_expires';
 		$this->created_by_meta_key      = 'tl_' . $config->ns() . '_created_by';
+	}
+
+	/**
+	 * Returns the object that finds support users.
+	 *
+	 * @since 1.13.0
+	 *
+	 * @return SupportUserQuery
+	 */
+	private function get_query() {
+
+		if ( null === $this->query ) {
+			$this->query = new SupportUserQuery( $this->config, $this->logging );
+		}
+
+		return $this->query;
 	}
 
 	/**
@@ -474,8 +498,18 @@ final class SupportUser {
 		// All agents share one support user, so each login sets the language again. WordPress reads this meta key since 4.7.
 		update_user_meta( $support_user->ID, 'locale', $this->get_login_locale( $requested_locale ) );
 
+		$expires_in = (int) $this->get_expiration( $support_user ) - time();
+
+		// WordPress itself ends the session when access expires, also while the vendor's plugin is inactive.
+		$end_session_at_expiry = function ( $length ) use ( $expires_in ) {
+			return min( $length, $expires_in );
+		};
+
 		wp_set_current_user( $support_user->ID, $support_user->user_login );
+
+		add_filter( 'auth_cookie_expiration', $end_session_at_expiry, PHP_INT_MAX );
 		wp_set_auth_cookie( $support_user->ID );
+		remove_filter( 'auth_cookie_expiration', $end_session_at_expiry, PHP_INT_MAX );
 
 		/** Run the hook that fires after a user logs in to trigger any necessary actions. From {@see wp_signon()}. */
 		// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound
@@ -519,7 +553,7 @@ final class SupportUser {
 			$user_identifier_hash = Encryption::hash( $user_identifier_or_hash );
 		}
 
-		$user_id = array_search( $user_identifier_hash, $this->get_identifiers(), true );
+		$user_id = array_search( $user_identifier_hash, $this->get_query()->get_identifiers(), true );
 
 		return $user_id ? get_userdata( $user_id ) : null;
 	}
@@ -568,141 +602,7 @@ final class SupportUser {
 	 * @return int[]
 	 */
 	public function get_ids( $network_wide = false ) {
-		return array_keys( $this->get_identifiers( $network_wide ) );
-	}
-
-	/**
-	 * Returns the identifiers of the users who hold one for this namespace, keyed by user ID.
-	 *
-	 * Another plugin can change the query's SQL or answer the query itself, so each user it returns
-	 * is checked. The identifier is stored for the whole network, so on multisite the check includes
-	 * membership of the current site.
-	 *
-	 * @since 1.12.0
-	 *
-	 * @param bool $network_wide On multisite, include users who are not members of the current site. Default: false.
-	 *
-	 * @return array<int, string>
-	 */
-	private function get_identifiers( $network_wide = false ) {
-		global $wpdb;
-
-		$args = array(
-			'number'       => 0, // Every user. WordPress 4.3 and older can't run a query with -1.
-			'meta_key'     => $this->user_identifier_meta_key, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
-			'meta_compare' => 'EXISTS',
-			'meta_value'   => '', // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
-		);
-
-		if ( $network_wide && is_multisite() ) {
-			$args['blog_id'] = 0;
-		}
-
-		$user_ids         = $this->query_user_ids( $args );
-		$identifiers      = array();
-		$check_membership = is_multisite() && ! $network_wide;
-
-		// Loads the users and their meta in two queries, however many there are.
-		cache_users( $user_ids );
-
-		foreach ( $user_ids as $user_id ) {
-			if ( $check_membership && ! metadata_exists( 'user', $user_id, $wpdb->get_blog_prefix() . 'capabilities' ) ) {
-				continue;
-			}
-
-			$identifier = get_user_option( $this->user_identifier_meta_key, $user_id );
-
-			if ( is_string( $identifier ) && '' !== $identifier ) {
-				$identifiers[ $user_id ] = $identifier;
-			}
-		}
-
-		return $identifiers;
-	}
-
-	/**
-	 * Runs a user query whose arguments other plugins cannot rewrite.
-	 *
-	 * Plugins that hook `pre_get_users` can replace arguments such as `meta_key`, for example
-	 * to sort users by last login, and a support-user query would then match ordinary members.
-	 * A callback on the last priority puts our arguments back, on our own query object only.
-	 * Other plugins' callbacks still run first, and the query uses the same SQL and cache as get_users().
-	 *
-	 * @since 1.12.0
-	 *
-	 * @param array $args WP_User_Query arguments. `fields` is always `ID`.
-	 *
-	 * @return int[]
-	 *
-	 * @throws \Exception When a `pre_get_users` callback throws; our callbacks are removed first.
-	 */
-	private function query_user_ids( $args ) {
-		global $wp_filter;
-
-		$args['count_total'] = false;
-		$args['fields']      = 'ID';
-
-		// No arguments, so the constructor runs nothing yet.
-		$query = new WP_User_Query();
-
-		// WordPress 4.3 and older have no fill_query_vars(), so the arguments WordPress filled in are saved before other callbacks run.
-		$filled_args = array();
-		$save_args   = function ( $current_query ) use ( $query, &$filled_args ) {
-			if ( $current_query === $query ) {
-				$filled_args = $current_query->query_vars;
-			}
-		};
-
-		$restore_args = function ( $current_query ) use ( $query, $args, &$filled_args ) {
-			if ( $current_query === $query ) {
-				// Bind query_vars to a new array so a shared array another plugin set stays untouched.
-				$restored                  = method_exists( 'WP_User_Query', 'fill_query_vars' ) ? WP_User_Query::fill_query_vars( $args ) : $filled_args;
-				$current_query->query_vars =& $restored;
-			}
-		};
-
-		if ( ! method_exists( 'WP_User_Query', 'fill_query_vars' ) ) {
-			add_action( 'pre_get_users', $save_args, - PHP_INT_MAX );
-		}
-
-		$priorities = array( PHP_INT_MAX );
-
-		// On WordPress 4.6 and older, a callback that runs its own user query ends the hook after its priority.
-		if ( ! class_exists( 'WP_Hook' ) && ! empty( $wp_filter['pre_get_users'] ) ) {
-			$priorities = array_unique( array_merge( array_keys( $wp_filter['pre_get_users'] ), $priorities ) );
-		}
-
-		foreach ( $priorities as $priority ) {
-			add_action( 'pre_get_users', $restore_args, $priority );
-		}
-
-		$exception = null;
-
-		try {
-			$query->prepare_query( $args );
-		} catch ( \Exception $e ) {
-			$exception = $e;
-		}
-
-		remove_action( 'pre_get_users', $save_args, - PHP_INT_MAX );
-
-		foreach ( $priorities as $priority ) {
-			remove_action( 'pre_get_users', $restore_args, $priority );
-		}
-
-		if ( $exception ) {
-			throw $exception;
-		}
-
-		$query->query();
-
-		$user_ids = array();
-
-		foreach ( (array) $query->get_results() as $user ) {
-			$user_ids[] = (int) ( isset( $user->ID ) ? $user->ID : $user );
-		}
-
-		return array_values( array_filter( $user_ids ) );
+		return array_keys( $this->get_query()->get_identifiers( $network_wide ) );
 	}
 
 	/**
@@ -724,7 +624,7 @@ final class SupportUser {
 
 		$identifiers = array();
 
-		foreach ( $this->get_identifiers() as $user_id => $user_identifier ) {
+		foreach ( $this->get_query()->get_identifiers() as $user_id => $user_identifier ) {
 			$support_user = get_userdata( $user_id );
 
 			if ( $this->is_active( $support_user ) ) {
@@ -796,40 +696,7 @@ final class SupportUser {
 			return false;
 		}
 
-		return null !== $this->get_user_id_with_role( $this->role->get_name() );
-	}
-
-	/**
-	 * Returns the newest user on this site who holds a role.
-	 *
-	 * Another plugin can change a query's SQL or answer the query itself, so each user's role is checked.
-	 *
-	 * @since 1.12.0
-	 *
-	 * @param string $role             Role name.
-	 * @param int    $excluded_user_id A user to skip. Default: 0 (none).
-	 *
-	 * @return int|null User ID, or null if nobody else holds the role.
-	 */
-	private function get_user_id_with_role( $role, $excluded_user_id = 0 ) {
-
-		$user_ids = $this->query_user_ids(
-			array(
-				'role'    => $role,
-				'orderby' => 'registered',
-				'order'   => 'DESC',
-			)
-		);
-
-		foreach ( $user_ids as $user_id ) {
-			$user = get_userdata( $user_id );
-
-			if ( $user && $user_id !== $excluded_user_id && ! empty( $user->caps[ $role ] ) ) {
-				return $user_id;
-			}
-		}
-
-		return null;
+		return null !== $this->get_query()->get_user_id_with_role( $this->role->get_name() );
 	}
 
 	/**
@@ -853,9 +720,10 @@ final class SupportUser {
 	 * Deletes support user(s) with options to delete the TrustedLogin-created user role and endpoint as well
 	 *
 	 * @since 1.0.0
+	 * @since 1.13.0 Returns a `support_user_not_deleted` error when the support user is still on this site.
 	 *
 	 * @used-by SupportUser::maybe_login() Called when user access has expired, but the cron didn't run...
-	 * @used-by Client::revoke_access()
+	 * @used-by Revoker::revoke()
 	 *
 	 * On multisite the user is removed from the current site, and deleted from
 	 * the network only once they belong to no other site.
@@ -868,7 +736,7 @@ final class SupportUser {
 	 * @param bool   $delete_role Should the TrustedLogin-created user role be deleted also? Default: `true`.
 	 * @param bool   $delete_endpoint Should the TrustedLogin endpoint for the site be deleted also? Default: `true`.
 	 *
-	 * @return bool|WP_Error True: Successfully removed user and role; false: There are no support users matching $user_identifier; WP_Error: something went wrong.
+	 * @return bool|WP_Error True: the user is no longer on this site; false: there are no support users matching $user_identifier; WP_Error: the user is still on this site.
 	 */
 	public function delete( $user_identifier = '', $delete_role = true, $delete_endpoint = true ) {
 
@@ -942,15 +810,19 @@ final class SupportUser {
 			$endpoint->delete();
 		}
 
-		// A concurrent grant can create a new support user with this identifier
-		// after the lookup above, so run again for that user. Stop when the same
-		// user comes back: the deletion failed, or another site still needs them.
 		$remaining_user = $this->get( $user_identifier );
 
-		if ( empty( $remaining_user ) || $remaining_user->ID === $user->ID ) {
+		if ( empty( $remaining_user ) ) {
 			return (bool) $deleted;
 		}
 
+		if ( $remaining_user->ID === $user->ID ) {
+			$this->logging->log( 'User #' . $user->ID . ' was not removed', __METHOD__, 'error' );
+
+			return new WP_Error( 'support_user_not_deleted', esc_html__( 'The support user was not deleted.', 'trustedlogin' ) );
+		}
+
+		// A concurrent grant can create a new support user with this identifier after the first lookup.
 		return $this->delete( $user_identifier, $delete_role, $delete_endpoint );
 	}
 
@@ -1009,7 +881,7 @@ final class SupportUser {
 		}
 
 		// TODO: Add a filter to modify who gets auto-reassigned.
-		$reassign_id = $this->get_user_id_with_role( 'administrator', $user_id );
+		$reassign_id = $this->get_query()->get_user_id_with_role( 'administrator', $user_id );
 
 		// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_var_export
 		$this->logging->log( 'Reassign user ID: ' . var_export( $reassign_id, true ), __METHOD__, 'info' );

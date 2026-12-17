@@ -47,4 +47,4 @@ With those libraries:
 - **WordPress 4.5 or newer:** customers can grant, extend and revoke support access.
 - **WordPress 4.1 to 4.4:** support access is removed when it expires, when it is revoked and when your plugin calls `Client::uninstall()`. New access can't be granted; the Grant Access screen asks the admin to update WordPress.
 
-Call `Client::is_wp_supported()` to hide your own Grant Access links on versions where access can't be granted.
+Call `Client::is_available( $config )` to hide your own Grant Access links on sites where access can't be granted. It also returns `false` when a constant turns TrustedLogin off and when the site doesn't meet the encryption requirements. Access that expires on those sites is still removed.

@@ -112,7 +112,7 @@ final class Cron {
 	}
 
 	/**
-	 * Add hooks to revoke access using cron.
+	 * Add hooks that end support access when it expires.
 	 *
 	 * The cron job is scheduled by {@see schedule()} and revoked by {@see revoke()}.
 	 *
@@ -127,6 +127,45 @@ final class Cron {
 
 		// Covers sites where a plugin that turns off privacy tools has unscheduled that event.
 		add_action( 'admin_init', array( $this, 'maybe_reconcile_without_core_event' ) );
+
+		// Ends access on time when the events above run late, also for application passwords.
+		add_filter( 'determine_current_user', array( $this, 'log_out_expired_user' ), PHP_INT_MAX );
+
+		// The vendor's plugin, or another one, can load after WordPress has looked up the current user.
+		if ( did_action( 'set_current_user' ) && is_user_logged_in() && ! $this->log_out_expired_user( get_current_user_id() ) ) {
+			wp_set_current_user( 0 );
+		}
+	}
+
+	/**
+	 * Treats a support user whose access has expired as logged out, and revokes the access later in the same request.
+	 *
+	 * Reads only user meta that WordPress has already loaded to check the login cookie.
+	 *
+	 * @since 1.13.0
+	 *
+	 * @param int|false $user_id The user WordPress found for this request.
+	 *
+	 * @return int|false False for a support user whose access has expired. Otherwise, the value passed in.
+	 */
+	public function log_out_expired_user( $user_id ) {
+
+		if ( ! $user_id ) {
+			return $user_id;
+		}
+
+		$query = new SupportUserQuery( $this->config, $this->logging );
+
+		if ( ! $query->has_expired( $user_id ) ) {
+			return $user_id;
+		}
+
+		// Deleting a user needs post types, which are registered on `init`.
+		$hook_name = did_action( 'wp_loaded' ) ? 'shutdown' : 'wp_loaded';
+
+		add_action( $hook_name, array( $this, 'reconcile' ) );
+
+		return false;
 	}
 
 	/**
@@ -190,7 +229,7 @@ final class Cron {
 	}
 
 	/**
-	 * Revokes each expired support user through {@see Client::revoke_access()},
+	 * Revokes each expired support user through {@see Revoker::revoke()},
 	 * which notifies TrustedLogin and fires `access/revoked`. Each user is
 	 * checked again just before its revoke, so access extended while the
 	 * sweep runs is kept. A user whose revoke fails is retried after a
@@ -209,7 +248,7 @@ final class Cron {
 			return;
 		}
 
-		$client   = new Client( $this->config, false );
+		$revoker  = new Revoker( $this->config, $this->logging );
 		$failures = $this->get_reconcile_failures();
 		$changed  = false;
 
@@ -231,7 +270,7 @@ final class Cron {
 			$error = null;
 
 			try {
-				$revoked = $client->revoke_access( $identifier );
+				$revoked = $revoker->revoke( $identifier );
 
 				if ( is_wp_error( $revoked ) ) {
 					$error = $revoked->get_error_message();
@@ -373,7 +412,7 @@ final class Cron {
 
 	/**
 	 * Queue a deferred SaaS-revoke retry for a secret_id whose initial
-	 * sync failed. {@see Client::revoke_access()} calls this when
+	 * sync failed. {@see Revoker::revoke()} calls this when
 	 * SiteAccess::revoke returns WP_Error so the local delete can complete
 	 * without losing the SaaS-side cleanup.
 	 *
@@ -405,8 +444,8 @@ final class Cron {
 	/**
 	 * Hooked Action: process the pending SaaS-revoke queue.
 	 *
-	 * For each queued secret_id, ask the live Client to retry the
-	 * SiteAccess::revoke call. Successes drop from the queue.
+	 * For each queued secret_id, retry the SiteAccess::revoke call.
+	 * Successes drop from the queue.
 	 * Failures bump the attempt counter; once a secret hits
 	 * {@see self::MAX_SAAS_REVOKE_RETRIES} attempts we log and drop it.
 	 *
@@ -418,14 +457,14 @@ final class Cron {
 			return;
 		}
 
-		$client    = new Client( $this->config, false );
+		$revoker   = new Revoker( $this->config, $this->logging );
 		$remaining = array();
 
 		foreach ( $queue as $secret_id => $attempt ) {
 			$secret_id = (string) $secret_id;
 			$attempt   = max( 1, (int) $attempt );
 
-			$ok = $client->retry_saas_revoke( $secret_id );
+			$ok = ! is_wp_error( $revoker->send_saas_revoke( $secret_id ) );
 
 			if ( $ok ) {
 				$this->logging->log( 'Pending SaaS revoke succeeded after ' . $attempt . ' attempt(s).', __METHOD__, 'notice' );
@@ -536,8 +575,7 @@ final class Cron {
 
 		$this->logging->log( 'Running cron job to disable user. ID: ' . $identifier_hash, __METHOD__, 'notice' );
 
-		$client = new Client( $this->config, false );
-
-		$client->revoke_access( $identifier_hash );
+		$revoker = new Revoker( $this->config, $this->logging );
+		$revoker->revoke( $identifier_hash );
 	}
 }

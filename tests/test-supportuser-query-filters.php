@@ -12,9 +12,14 @@
 
 namespace TrustedLogin;
 
+use TrustedLogin\Tests\Helpers\LogCaptureTrait;
 use WP_UnitTestCase;
 
+require_once __DIR__ . '/Helpers/LogCaptureTrait.php';
+
 class SupportUserQueryFiltersTest extends WP_UnitTestCase {
+
+	use LogCaptureTrait;
 
 	const NS = 'query-filters-vendor';
 
@@ -57,6 +62,7 @@ class SupportUserQueryFiltersTest extends WP_UnitTestCase {
 		remove_action( 'pre_user_query', array( $this, 'match_every_user' ) );
 		remove_filter( 'pre_http_request', array( $this, 'fail_http_requests' ) );
 		remove_filter( 'query', array( $this, 'skip_user_deletes' ) );
+		$this->stop_log_capture();
 
 		parent::tearDown();
 	}
@@ -678,7 +684,7 @@ class SupportUserQueryFiltersTest extends WP_UnitTestCase {
 	public function test_lookups_work_when_a_plugin_changes_the_returned_fields_last() {
 		list( $support_user_id, $identifier ) = $this->create_support_user();
 
-		foreach ( array( 'ID', 'all', array( 'ID', 'user_login' ) ) as $fields ) {
+		foreach ( array( 'ID', 'all', 'user_login', array( 'ID', 'user_login' ) ) as $fields ) {
 			$change_fields = function ( $query ) use ( $fields ) {
 				$query->query_vars['fields'] = $fields;
 			};
@@ -756,11 +762,10 @@ class SupportUserQueryFiltersTest extends WP_UnitTestCase {
 		};
 		add_action( 'pre_get_users', $change_fields );
 
-		$deleted = $this->call_private( new Uninstaller( $this->config ), 'delete_user_by_id', array( $this->support_user, $support_user_id ) );
+		$this->call_private( new Uninstaller( $this->config ), 'delete_support_user', array( $this->support_user, $support_user_id ) );
 
 		remove_action( 'pre_get_users', $change_fields );
 
-		$this->assertTrue( $deleted );
 		$this->assertFalse( get_userdata( $support_user_id ) );
 		$this->assert_post_given_to( $admin_id, $post_id );
 	}
@@ -974,13 +979,119 @@ class SupportUserQueryFiltersTest extends WP_UnitTestCase {
 		};
 		add_action( 'pre_user_query', $count );
 
-		$this->support_user->delete( $identifier );
-
-		remove_action( 'pre_user_query', $count );
-		remove_filter( 'query', array( $this, 'skip_user_deletes' ) );
-		clean_user_cache( $support_user_id );
+		try {
+			$result = $this->support_user->delete( $identifier );
+			$report = Client::uninstall( $this->config, array( 'network' => false ) );
+		} finally {
+			remove_action( 'pre_user_query', $count );
+			remove_filter( 'query', array( $this, 'skip_user_deletes' ) );
+			clean_user_cache( $support_user_id );
+		}
 
 		$this->assertInstanceOf( 'WP_User', get_userdata( $support_user_id ), 'fixture: the deletion failed' );
+		$this->assertWPError( $result );
+		$this->assertSame( 'support_user_not_deleted', $result->get_error_code() );
+		$this->assertSame( 0, $report['support_users'] );
+	}
+
+	/**
+	 * @dataProvider data_user_deletions
+	 *
+	 * @param bool $is_deleted Whether WordPress deletes the support user.
+	 */
+	public function test_revoking_everyone_reports_whether_everyone_was_removed( $is_deleted ) {
+		list( $support_user_id ) = $this->create_support_user();
+		$admin_id                = self::factory()->user->create( array( 'role' => 'administrator' ) );
+		wp_set_current_user( $admin_id );
+
+		if ( is_multisite() ) {
+			grant_super_admin( $admin_id );
+		}
+
+		$logging  = new Logging( $this->config );
+		$cron     = new Cron( $this->config, $logging );
+		$endpoint = new Endpoint( $this->config, $logging );
+		$client   = new Client( $this->config, false );
+		$fired    = did_action( 'trustedlogin/' . self::NS . '/admin/access_revoked' );
+		$cron->init();
+		add_filter( 'pre_http_request', array( $this, 'fail_http_requests' ) );
+
+		$_GET[ Endpoint::REVOKE_SUPPORT_QUERY_PARAM ] = self::NS;
+		$_GET['_wpnonce']                             = wp_create_nonce( Endpoint::REVOKE_SUPPORT_QUERY_PARAM . '|all' );
+
+		if ( ! $is_deleted ) {
+			add_filter( 'query', array( $this, 'skip_user_deletes' ) );
+		}
+
+		try {
+			$endpoint->maybe_revoke_support();
+			$result = $client->revoke_access( 'all' );
+		} finally {
+			unset( $_GET[ Endpoint::REVOKE_SUPPORT_QUERY_PARAM ], $_GET['_wpnonce'] );
+			remove_filter( 'query', array( $this, 'skip_user_deletes' ) );
+			clean_user_cache( $support_user_id );
+		}
+
+		$this->assertSame( $is_deleted, false === get_userdata( $support_user_id ) );
+		$this->assertSame( $is_deleted, true === $result );
+		$this->assertSame( $fired + (int) $is_deleted, did_action( 'trustedlogin/' . self::NS . '/admin/access_revoked' ) );
+	}
+
+	public function data_user_deletions() {
+		return array(
+			'deleted'     => array( true ),
+			'not deleted' => array( false ),
+		);
+	}
+
+	public function test_uninstall_on_one_site_leaves_another_sites_support_user_when_a_plugin_widens_the_sql() {
+		if ( ! is_multisite() ) {
+			$this->markTestSkipped( 'Needs a second site.' );
+		}
+
+		$blog_id = self::factory()->blog->create();
+		switch_to_blog( $blog_id );
+		list( $support_user_id ) = $this->create_support_user();
+		update_user_option( $support_user_id, 'tl_' . self::NS . '_site_hash', str_repeat( 'b', 32 ), true );
+		restore_current_blog();
+		add_action( 'pre_user_query', array( $this, 'match_every_user' ) );
+
+		$report = Client::uninstall( $this->config, array( 'network' => false ) );
+
+		$this->assertSame( 0, $report['support_users'] );
+		$this->assertSame( array(), $report['saas_revokes_failed'], 'no revoke is attempted for the other site' );
+		$this->assertTrue( is_user_member_of_blog( $support_user_id, $blog_id ) );
+	}
+
+	public function test_a_failed_lookup_is_logged() {
+		global $wpdb;
+
+		$this->create_support_user();
+
+		$break = function ( $query ) {
+			$query->query_orderby = 'ORDER BY missing_column';
+		};
+
+		$this->start_log_capture( self::NS );
+		$this->support_user->get_ids();
+		$this->assertLogCount( 'The user query failed', 0 );
+
+		$suppress = $wpdb->suppress_errors( true );
+		add_action( 'pre_user_query', $break );
+
+		try {
+			$this->assertSame( array(), $this->support_user->get_ids() );
+		} finally {
+			remove_action( 'pre_user_query', $break );
+			$wpdb->suppress_errors( $suppress );
+		}
+
+		$this->assertLogCount( 'The user query failed', 1 );
+		$this->assertLogContains( 'missing_column', 'warning' );
+
+		// The first lookup's result is cached, and the failed query's error is still the last one.
+		$this->support_user->get_ids();
+		$this->assertLogCount( 'The user query failed', 1 );
 	}
 
 	/**
@@ -1070,13 +1181,25 @@ class SupportUserQueryFiltersTest extends WP_UnitTestCase {
 	// Cleanup, reference safety and identifier reads.
 	// ---------------------------------------------------------------------
 
-	public function test_an_exception_from_another_plugins_callback_leaves_no_callbacks_registered() {
+	public function data_callback_failures() {
+		return array(
+			'exception' => array( new \RuntimeException( 'Expected callback failure' ) ),
+			'error'     => array( new \Error( 'Expected callback failure' ) ),
+		);
+	}
+
+	/**
+	 * @dataProvider data_callback_failures
+	 *
+	 * @param \Throwable $failure What the other plugin's callback throws.
+	 */
+	public function test_a_failure_in_another_plugins_callback_leaves_no_callbacks_registered( $failure ) {
 		global $wp_filter;
 
 		$saved_hook  = isset( $wp_filter['pre_get_users'] ) ? clone $wp_filter['pre_get_users'] : null;
 		$saved_stack = $GLOBALS['wp_current_filter'];
-		$thrower     = function () {
-			throw new \RuntimeException( 'Expected callback failure' );
+		$thrower     = function () use ( $failure ) {
+			throw $failure;
 		};
 		add_action( 'pre_get_users', $thrower );
 		$before = $this->hook_snapshot( 'pre_get_users' );
@@ -1087,7 +1210,8 @@ class SupportUserQueryFiltersTest extends WP_UnitTestCase {
 			for ( $i = 0; $i < 3; ++$i ) {
 				try {
 					$this->support_user->get_all();
-				} catch ( \RuntimeException $expected ) {
+				} catch ( \Throwable $expected ) {
+					$this->assertSame( $failure, $expected );
 					++$thrown;
 				}
 			}
@@ -1102,7 +1226,7 @@ class SupportUserQueryFiltersTest extends WP_UnitTestCase {
 			$GLOBALS['wp_current_filter'] = $saved_stack;
 		}
 
-		$this->assertSame( 3, $thrown, 'the exception reaches the caller' );
+		$this->assertSame( 3, $thrown, 'the failure reaches the caller' );
 		$this->assertSame( $before, $after, 'no temporary callback stays registered' );
 	}
 
