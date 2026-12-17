@@ -219,19 +219,45 @@ final class Cron {
 		$next_run    = wp_next_scheduled( self::RECONCILE_HOOK );
 		$is_on_track = $next_run && $next_run > time() - HOUR_IN_SECONDS;
 
-		if ( $is_on_track ) {
+		if ( ! $is_on_track ) {
+			$transient = sprintf( self::RECONCILE_FALLBACK_TRANSIENT, $this->config->ns() );
+			$ran       = Utils::get_transient( $transient );
+			if ( ! $ran ) {
+				Utils::set_transient( $transient, time(), HOUR_IN_SECONDS );
+				$this->reconcile();
+			}
+		}
+
+		// An integration loaded only in admin can miss its event even when core cron runs.
+		$pending = $this->get_pending_saas_revoke_queue();
+		if ( empty( $pending ) ) {
 			return;
 		}
 
-		$transient = sprintf( self::RECONCILE_FALLBACK_TRANSIENT, $this->config->ns() );
-
-		if ( Utils::get_transient( $transient ) ) {
+		// WordPress removes the event just before running its callback.
+		$lock             = (float) get_transient( 'doing_cron' );
+		$has_lock_timeout = defined( 'WP_CRON_LOCK_TIMEOUT' );
+		$timeout          = $has_lock_timeout ? (int) constant( 'WP_CRON_LOCK_TIMEOUT' ) : MINUTE_IN_SECONDS;
+		$busy             = $lock && $lock + $timeout > microtime( true );
+		if ( $busy ) {
 			return;
 		}
 
-		Utils::set_transient( $transient, time(), HOUR_IN_SECONDS );
+		$cutoff   = $is_on_track ? time() - HOUR_IN_SECONDS : time();
+		$retry_at = wp_next_scheduled( $this->retry_hook_name );
+		$due      = array_filter( $pending ) && ( ! $retry_at || $retry_at <= $cutoff );
+		if ( $due ) {
+			wp_clear_scheduled_hook( $this->retry_hook_name );
+			$this->retry_saas_revoke();
+		}
 
-		$this->reconcile();
+		$args     = array( 'initial' );
+		$first_at = wp_next_scheduled( $this->retry_hook_name, $args );
+		$send     = in_array( 0, $pending, true ) && ( ! $first_at || $first_at <= $cutoff );
+		if ( $send ) {
+			wp_clear_scheduled_hook( $this->retry_hook_name, $args );
+			$this->retry_saas_revoke( 'initial' );
+		}
 	}
 
 	/**
@@ -429,6 +455,18 @@ final class Cron {
 	public function queue_saas_revoke( $secret_id ) {
 		$valid = is_string( $secret_id ) && '' !== $secret_id && has_action( $this->retry_hook_name );
 		if ( ! $valid ) {
+			return false;
+		}
+
+		/**
+		 * Whether WP-Cron should notify TrustedLogin in the background.
+		 *
+		 * @since 1.13.0
+		 *
+		 * @param bool $defer Return false to send during the revoke request.
+		 */
+		$defer = apply_filters( 'trustedlogin/' . $this->config->ns() . '/defer_revoke', true );
+		if ( ! $defer ) {
 			return false;
 		}
 
@@ -656,6 +694,7 @@ final class Cron {
 			$user         = $support_user->get( $identifier_hash );
 			$still_active = $user && (int) $support_user->get_expiration( $user ) > time();
 			if ( $still_active ) {
+				$this->logging->log( 'The grant is still active. Skipping scheduled cleanup. Use Client::revoke_access() for an explicit revoke.', __METHOD__, 'notice' );
 				return;
 			}
 		}

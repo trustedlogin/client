@@ -47,4 +47,23 @@ With those libraries:
 - **WordPress 4.5 or newer:** customers can grant, extend and revoke support access.
 - **WordPress 4.1 to 4.4:** support access is removed when it expires, when it is revoked and when your plugin calls `Client::uninstall()`. New access can't be granted; the Grant Access screen asks the admin to update WordPress.
 
-Call `Client::is_available( $config )` to hide your own Grant Access links on sites where access can't be granted. It also returns `false` when a constant turns TrustedLogin off and when the site doesn't meet the encryption requirements. Access that expires on those sites is still removed.
+After starting the Client, check availability before showing your own Grant Access link. When plugins share a PHP namespace, an older Client may load first. This example hides the link if the loaded version lacks the check.
+
+```php
+$show_grant_link = is_callable( array( '\TrustedLogin\Client', 'is_available' ) )
+	&& \TrustedLogin\Client::is_available( $config );
+```
+
+Use your plugin's PHP prefix if you bundle a prefixed Client. A disabled integration or a missing encryption requirement hides the link. Keep starting the Client so it can remove expired users.
+
+### Revoking access
+
+Call `$client->revoke_access( $identifier )` to end a grant from a scheduled job. WordPress also uses the `access/revoke` action for expiry timers. During cron, the timer leaves an extended grant in place.
+
+The local account is removed during the request. WP-Cron normally sends the notification to TrustedLogin on a later visit. If cron stalls, a site administrator's visit can deliver pending notifications once the hourly cleanup is overdue. Sites that need immediate notification can use the following filter before starting the Client. Replace `my-vendor` with the integration namespace.
+
+```php
+add_filter( 'trustedlogin/my-vendor/defer_revoke', '__return_false' );
+```
+
+With this filter the request waits for TrustedLogin to respond. A failed notification still enters the retry queue.

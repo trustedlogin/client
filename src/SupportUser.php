@@ -565,11 +565,11 @@ final class SupportUser {
 	 *
 	 * @param WP_User $user The user we're checking.
 	 * @param bool    $human_readable Whether to show expiration as a human_time_diff()-formatted string. Default: false.
-	 * @param bool    $gmt Whether to use GMT timestamp in the human-readable result. Not used if $human_readable is false. Default: false.
+	 * @param bool    $gmt Retained for compatibility. Durations use Unix timestamps in every timezone.
 	 *
 	 * @return int|string|false False if no expiration is set. Expiration timestamp if $human_readable is false. Time diff if $human_readable is true.
 	 */
-	public function get_expiration( WP_User $user, $human_readable = false, $gmt = false ) {
+	public function get_expiration( WP_User $user, $human_readable = false, $gmt = false ) { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.FoundAfterLastUsed -- Keep the public signature for named arguments.
 
 		$expiration = get_user_option( $this->expires_meta_key, $user->ID );
 
@@ -577,8 +577,7 @@ final class SupportUser {
 			return false;
 		}
 
-		// phpcs:ignore WordPress.DateTime.CurrentTimeTimestamp.Requested
-		return $human_readable ? human_time_diff( current_time( 'timestamp', $gmt ), $expiration ) : $expiration;
+		return $human_readable ? human_time_diff( time(), $expiration ) : $expiration;
 	}
 
 	/**

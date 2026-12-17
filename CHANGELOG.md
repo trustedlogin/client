@@ -9,12 +9,14 @@
 #### 🐛 Fixed
 
 - The dashboard shows the already-signed-in message once when several integrations use the same Client library.
+- New and extended grants use the same UTC expiry in WordPress and TrustedLogin, including on sites with a timezone offset.
 - Scheduled cleanup respects the latest access extension.
 - On multisite, cleanup and uninstall preserve ordinary memberships on sites where the user has no support grant.
 
 #### 💻 Developer Updates
 
-- New `Client::is_available( $config )` method, which returns whether access can be granted on this site; use it to hide your own Grant Access links.
+- Use `Client::is_available( $config )` to hide your own Grant Access links. When plugins share a PHP namespace, check that the method is callable first. See the example in the README.
+- Use `Client::revoke_access()` for an explicit revoke inside a cron job. Return false from `trustedlogin/{namespace}/defer_revoke` to send notifications during the request.
 - `SupportUser::delete()` and `Client::revoke_access( 'all' )` return a `support_user_not_deleted` error when a support user is still on the site.
 - The `support_users` count in the `Client::uninstall()` report includes only support users who were removed from the site.
 

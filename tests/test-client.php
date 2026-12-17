@@ -311,6 +311,51 @@ class TrustedLoginClientTest extends WP_UnitTestCase {
 		};
 	}
 
+	public function test_grant_and_extension_use_one_utc_expiry_across_timezones() {
+		$admin_id = self::factory()->user->create( array( 'role' => 'administrator' ) );
+		wp_set_current_user( $admin_id );
+		if ( is_multisite() ) {
+			grant_super_admin( $admin_id );
+		}
+
+		$cleanup = $this->_stub_saas_sites_post();
+		$sent    = array();
+		$record  = function ( $pre, $args, $url ) use ( &$sent ) {
+			if ( 'POST' === $args['method'] && false !== strpos( $url, '/api/v1/sites' ) ) {
+				$body   = json_decode( $args['body'], true );
+				$sent[] = $body['expiresAt'];
+			}
+			return $pre;
+		};
+		add_filter( 'pre_http_request', $record, 8, 3 );
+		$user = new SupportUser( $this->config, $this->logging );
+
+		try {
+			update_option( 'timezone_string', '' );
+			foreach ( array( 'new' => -8, 'extend' => 9.5 ) as $type => $offset ) {
+				update_option( 'gmt_offset', $offset );
+				$grant = $this->TrustedLogin->grant_access();
+				$this->assertIsArray( $grant );
+				$this->assertSame( $type, $grant['type'] );
+				$this->assertSame( end( $sent ), $grant['expiry'] );
+				$this->assertEqualsWithDelta( time() + WEEK_IN_SECONDS, $grant['expiry'], 5 );
+				$account = get_userdata( $grant['user_id'] );
+				$this->assertSame( $grant['expiry'], (int) $user->get_expiration( $account ) );
+				$this->assertSame( human_time_diff( time(), $grant['expiry'] ), $user->get_expiration( $account, true ) );
+				$hook = 'trustedlogin/' . $this->config->ns() . '/access/revoke';
+				$this->assertSame( $grant['expiry'], wp_next_scheduled( $hook, array( $user->get_user_identifier( $account ) ) ) );
+				if ( 'new' === $type ) {
+					sleep( 1 );
+				}
+			}
+			$this->assertCount( 2, $sent );
+		} finally {
+			remove_filter( 'pre_http_request', $record, 8 );
+			$cleanup();
+			wp_set_current_user( 0 );
+		}
+	}
+
 	/**
 	 * @covers \TrustedLogin\Client::grant_access()
 	 *

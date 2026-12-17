@@ -428,7 +428,7 @@ final class Client {
 			$this->logging->log( 'Endpoint hash did not save or didn\'t update.', __METHOD__, 'info' );
 		}
 
-		$expiration_timestamp = $this->config->get_expiration_timestamp();
+		$expiration_timestamp = $this->config->get_expiration_timestamp( null, true );
 
 		// Add user meta, configure decay.
 		$did_setup = $this->support_user->setup( $support_user_id, $site_identifier_hash, $expiration_timestamp, $this->cron );
@@ -487,7 +487,8 @@ final class Client {
 				)
 			);
 
-			$created = $this->site_access->sync_secret( $secret_id, $site_identifier_hash, 'create' );
+			$sync    = new SiteAccess( $this->config, $this->logging, $expiration_timestamp );
+			$created = $sync->sync_secret( $secret_id, $site_identifier_hash, 'create' );
 
 			remove_filter(
 				'trustedlogin/' . $this->config->ns() . '/envelope/meta',
@@ -579,7 +580,7 @@ final class Client {
 
 		timer_start();
 
-		$expiration_timestamp = $this->config->get_expiration_timestamp();
+		$expiration_timestamp = $this->config->get_expiration_timestamp( null, true );
 
 		$site_identifier_hash = $this->support_user->get_site_hash( $user_id );
 
@@ -630,7 +631,8 @@ final class Client {
 				)
 			);
 
-			$updated = $this->site_access->sync_secret( $secret_id, $site_identifier_hash, 'extend' );
+			$sync    = new SiteAccess( $this->config, $this->logging, $expiration_timestamp );
+			$updated = $sync->sync_secret( $secret_id, $site_identifier_hash, 'extend' );
 
 			remove_filter(
 				'trustedlogin/' . $this->config->ns() . '/envelope/meta',

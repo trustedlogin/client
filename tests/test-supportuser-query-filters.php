@@ -1093,13 +1093,19 @@ class SupportUserQueryFiltersTest extends WP_UnitTestCase {
 		$cron = new Cron( $this->config, new Logging( $this->config ) );
 		add_filter( 'wp_doing_cron', '__return_true' );
 		try {
+			$this->start_log_capture( self::NS );
 			$cron->revoke( $identifier );
+			$this->assertLogContains( 'The grant is still active', 'notice' );
+			$this->assertSame( array( $user_id ), $this->support_user->get_ids() );
+			$client = new Client( $this->config, false );
+			$this->assertTrue( $client->revoke_access( $identifier ) );
+			$this->assertFalse( get_userdata( $user_id ), 'a scheduled integration can explicitly revoke an active grant' );
 		} finally {
 			remove_filter( 'wp_doing_cron', '__return_true' );
 		}
 
-		$this->assertSame( array( $user_id ), $this->support_user->get_ids() );
-
+		list( $user_id, $identifier ) = $this->create_support_user();
+		update_user_option( $user_id, 'tl_' . self::NS . '_expires', time() + DAY_IN_SECONDS );
 		$cron->revoke( $identifier );
 		$this->assertFalse( get_userdata( $user_id ), 'explicit revocation takes effect immediately' );
 	}
@@ -1129,6 +1135,22 @@ class SupportUserQueryFiltersTest extends WP_UnitTestCase {
 		$this->assertWPError( $result );
 		$this->assertSame( $expires, (int) get_user_option( 'tl_' . self::NS . '_expires', $user_id ) );
 		$this->assertSame( array( $user_id ), $this->support_user->get_ids() );
+	}
+
+	public function test_a_removed_grant_needs_no_remote_verification() {
+		$requests = 0;
+		add_filter(
+			'pre_http_request',
+			function () use ( &$requests ) {
+				++$requests;
+				return new \WP_Error( 'offline', 'offline' );
+			}
+		);
+		$checks = new SecurityChecks( $this->config, new Logging( $this->config ) );
+		$result = $checks->verify( md5( 'removed-grant' ) );
+		$this->assertWPError( $result );
+		$this->assertSame( 0, $requests );
+		$this->assertSame( 'user_not_found', $result->get_error_code() );
 	}
 
 	public function test_a_failed_lookup_is_logged() {

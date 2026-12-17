@@ -49,16 +49,27 @@ class SiteAccess {
 	);
 
 	/**
+	 * Expiry chosen when WordPress scheduled this grant.
+	 *
+	 * @since 1.13.0
+	 *
+	 * @var int|false|null
+	 */
+	private $expiration;
+
+	/**
 	 * SiteAccess constructor.
 	 *
 	 * @since 1.0.0
 	 *
-	 * @param Config  $config Config instance.
-	 * @param Logging $logging Logging instance.
+	 * @param Config         $config Config instance.
+	 * @param Logging        $logging Logging instance.
+	 * @param int|false|null $expiration Unix timestamp, false for no expiry, or null to calculate it.
 	 */
-	public function __construct( Config $config, Logging $logging ) {
-		$this->config  = $config;
-		$this->logging = $logging;
+	public function __construct( Config $config, Logging $logging, $expiration = null ) {
+		$this->expiration = $expiration;
+		$this->config     = $config;
+		$this->logging    = $logging;
 	}
 
 	/**
@@ -91,7 +102,7 @@ class SiteAccess {
 		// Ping SaaS and get back tokens.
 		$envelope = new Envelope( $this->config, $encryption );
 
-		$sealed_envelope = $envelope->get( $secret_id, $site_identifier_hash, $access_key );
+		$sealed_envelope = $envelope->get( $secret_id, $site_identifier_hash, $access_key, $this->expiration );
 
 		if ( is_wp_error( $sealed_envelope ) ) {
 			return $sealed_envelope;

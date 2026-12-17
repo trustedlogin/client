@@ -208,6 +208,80 @@ class TrustedLoginCronTest extends WP_UnitTestCase {
 		$this->assertNotFalse( wp_next_scheduled( $this->retry_hook_name, $args ) );
 	}
 
+	public function test_admin_fallback_delivers_a_notification_when_cron_is_overdue() {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$this->cron->init();
+		$this->assertTrue( $this->cron->queue_saas_revoke( 'pending' ) );
+		wp_unschedule_hook( Cron::RECONCILE_HOOK );
+		$sent = 0;
+		add_filter( 'trustedlogin/' . $this->ns . '/meets_ssl_requirement', '__return_true' );
+		add_filter(
+			'pre_http_request',
+			function ( $pre, $args ) use ( &$sent ) {
+				if ( 'DELETE' === $args['method'] ) {
+					++$sent;
+				}
+				return array( 'response' => array( 'code' => 204 ), 'headers' => array(), 'body' => '' );
+			},
+			9,
+			2
+		);
+		$this->cron->maybe_reconcile_without_core_event();
+		$this->assertSame( 1, $sent );
+		$this->assertFalse( get_option( 'tl_' . $this->ns . '_pending_saas_revoke' ) );
+		$this->assertFalse( wp_next_scheduled( $this->retry_hook_name, array( 'initial' ) ) );
+	}
+
+	public function test_admin_recovers_a_consumed_event_while_core_cron_is_running() {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$this->cron->init();
+		wp_unschedule_hook( Cron::RECONCILE_HOOK );
+		wp_schedule_event( time() + HOUR_IN_SECONDS, 'hourly', Cron::RECONCILE_HOOK );
+		$this->assertTrue( $this->cron->queue_saas_revoke( 'pending' ) );
+		$this->cron->maybe_reconcile_without_core_event();
+		$this->assertSame( array( 'pending' => 0 ), get_option( 'tl_' . $this->ns . '_pending_saas_revoke' ) );
+
+		wp_clear_scheduled_hook( $this->retry_hook_name, array( 'initial' ) );
+		add_filter( 'trustedlogin/' . $this->ns . '/meets_ssl_requirement', '__return_true' );
+		add_filter(
+			'pre_http_request',
+			function () {
+				return array( 'response' => array( 'code' => 204 ), 'headers' => array(), 'body' => '' );
+			}
+		);
+		$this->cron->maybe_reconcile_without_core_event();
+		$this->assertFalse( get_option( 'tl_' . $this->ns . '_pending_saas_revoke' ) );
+	}
+
+	public function test_admin_fallback_retries_overdue_notifications_only() {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$this->cron->init();
+		wp_unschedule_hook( Cron::RECONCILE_HOOK );
+		add_filter( 'trustedlogin/' . $this->ns . '/meets_ssl_requirement', '__return_true' );
+		add_filter(
+			'pre_http_request',
+			function () {
+				return array( 'response' => array( 'code' => 204 ), 'headers' => array(), 'body' => '' );
+			}
+		);
+		$this->cron->queue_saas_revoke_retry( 'failed' );
+		$this->cron->maybe_reconcile_without_core_event();
+		$this->assertSame( array( 'failed' => 1 ), get_option( 'tl_' . $this->ns . '_pending_saas_revoke' ) );
+
+		Utils::delete_transient( sprintf( Cron::RECONCILE_FALLBACK_TRANSIENT, $this->ns ) );
+		wp_clear_scheduled_hook( $this->retry_hook_name );
+		wp_schedule_single_event( time() - 30, $this->retry_hook_name );
+		$this->cron->maybe_reconcile_without_core_event();
+		$this->assertFalse( get_option( 'tl_' . $this->ns . '_pending_saas_revoke' ) );
+	}
+
+	public function test_vendors_can_choose_immediate_delivery() {
+		$this->cron->init();
+		add_filter( 'trustedlogin/' . $this->ns . '/defer_revoke', '__return_false' );
+		$this->assertFalse( $this->cron->queue_saas_revoke( 'immediate' ) );
+		$this->assertFalse( get_option( 'tl_' . $this->ns . '_pending_saas_revoke' ) );
+	}
+
 	public function test_hourly_cleanup_recovers_a_missed_initial_revoke() {
 		$this->cron->init();
 		$this->assertTrue( $this->cron->queue_saas_revoke( 'missed' ) );
