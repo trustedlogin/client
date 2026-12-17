@@ -27,6 +27,13 @@ use WP_Error;
 final class Revoker {
 
 	/**
+	 * HTTP timeout in seconds for a revoke that blocks a page load.
+	 *
+	 * @since 1.13.0
+	 */
+	const FOREGROUND_TIMEOUT = 3;
+
+	/**
 	 * Config instance.
 	 *
 	 * @since 1.13.0
@@ -189,22 +196,21 @@ final class Revoker {
 			return;
 		}
 
-		$cron = new Cron( $this->config, $this->logging );
+		$cron          = new Cron( $this->config, $this->logging );
+		$cron_disabled = defined( 'DISABLE_WP_CRON' ) && DISABLE_WP_CRON;
+		$can_defer     = $admin_recovery || ( ! $cron_disabled && ! Utils::doing_cron() );
+		$queued        = $can_defer && $cron->queue_saas_revoke( $secret_id, $admin_recovery );
+		if ( $queued ) {
+			return;
+		}
+
+		// A direct send here would bypass the shared limit for the admin page.
 		if ( $admin_recovery ) {
-			$queued = $cron->queue_saas_revoke( $secret_id, true );
-			if ( ! $queued ) {
-				$this->logging->log( 'Could not save the admin recovery notification.', __METHOD__, 'error' );
-			}
+			$this->logging->log( 'Could not save the admin recovery notification.', __METHOD__, 'error' );
 			return;
 		}
 
-		$can_defer = ! ( defined( 'DISABLE_WP_CRON' ) && DISABLE_WP_CRON ) && ! Utils::doing_cron();
-		if ( $can_defer && $cron->queue_saas_revoke( $secret_id ) ) {
-			return;
-		}
-
-		// Bound the wait before local removal. Background retries use the normal HTTP timeout.
-		$revoked = $this->send_saas_revoke( $secret_id, 3 );
+		$revoked = $this->send_saas_revoke( $secret_id, self::FOREGROUND_TIMEOUT );
 
 		if ( ! is_wp_error( $revoked ) ) {
 			return;

@@ -251,22 +251,32 @@ final class Cron {
 			return;
 		}
 
-		$cutoff   = $is_on_track ? time() - HOUR_IN_SECONDS : time();
-		$retry_at = wp_next_scheduled( $this->retry_hook_name );
-		$due      = array_filter( $pending ) && ( ! $retry_at || $retry_at <= $cutoff );
-
-		$args     = array( 'initial' );
-		$first_at = wp_next_scheduled( $this->retry_hook_name, $args );
-		$send     = in_array( 0, $pending, true ) && ( ! $first_at || $first_at <= $cutoff );
-		if ( ! $send && ! $due ) {
+		// Prefer a first notification and leave the other batch's timer alone.
+		$cutoff      = $is_on_track ? time() - HOUR_IN_SECONDS : time();
+		$initial_due = in_array( 0, $pending, true ) && $this->is_revoke_due( array( 'initial' ), $cutoff );
+		$retry_due   = ! $initial_due && max( $pending ) > 0 && $this->is_revoke_due( array(), $cutoff );
+		if ( ! $initial_due && ! $retry_due ) {
 			return;
 		}
 
-		// Prefer a grant whose first notification never ran. Leave the other batch's timer alone.
 		$GLOBALS['trustedlogin_admin_recovery_attempted'] = true;
-		$batch = $send ? 'initial' : '';
-		wp_clear_scheduled_hook( $this->retry_hook_name, $send ? $args : array() );
-		$this->send_pending_revokes( $batch, true );
+		wp_clear_scheduled_hook( $this->retry_hook_name, $initial_due ? array( 'initial' ) : array() );
+		$this->send_pending_revokes( $initial_due, true );
+	}
+
+	/**
+	 * A missing event can mean WordPress ran it while the plugin was inactive.
+	 *
+	 * @since 1.13.0
+	 *
+	 * @param array $args   Cron arguments for the batch.
+	 * @param int   $cutoff Latest timestamp eligible for recovery.
+	 *
+	 * @return bool
+	 */
+	private function is_revoke_due( array $args, $cutoff ) {
+		$next = wp_next_scheduled( $this->retry_hook_name, $args );
+		return ! $next || $next <= $cutoff;
 	}
 
 	/**
@@ -494,20 +504,28 @@ final class Cron {
 			return false;
 		}
 
-		$args = array( 'initial' );
-		$next = wp_next_scheduled( $this->retry_hook_name, $args );
-		if ( ! $next ) {
-			wp_schedule_single_event( time(), $this->retry_hook_name, $args );
-			$next = wp_next_scheduled( $this->retry_hook_name, $args );
-		}
-
-		if ( ! $next && ! $admin_recovery ) {
+		$this->schedule_initial_revoke();
+		$needs_fallback = ! $admin_recovery && ! wp_next_scheduled( $this->retry_hook_name, array( 'initial' ) );
+		if ( $needs_fallback ) {
 			unset( $stored[ $secret_id ] );
 			$this->save_pending_saas_revoke_queue( $stored );
 			return false;
 		}
 
 		return true;
+	}
+
+	/**
+	 * First attempts run independently of the retry backoff.
+	 *
+	 * @since 1.13.0
+	 */
+	private function schedule_initial_revoke() {
+		$args = array( 'initial' );
+		$next = wp_next_scheduled( $this->retry_hook_name, $args );
+		if ( ! $next ) {
+			wp_schedule_single_event( time(), $this->retry_hook_name, $args );
+		}
 	}
 
 	/**
@@ -555,7 +573,7 @@ final class Cron {
 	 * @param string $batch 'initial' for new requests, empty for retries.
 	 */
 	public function retry_saas_revoke( $batch = '' ) {
-		$this->send_pending_revokes( $batch, false );
+		$this->send_pending_revokes( 'initial' === $batch, false );
 	}
 
 	/**
@@ -563,18 +581,17 @@ final class Cron {
 	 *
 	 * @since 1.13.0
 	 *
-	 * @param string $batch          'initial' for first attempts, empty for retries.
-	 * @param bool   $admin_recovery Whether this is a fallback on an admin page.
+	 * @param bool $initial        Whether to send first attempts instead of retries.
+	 * @param bool $admin_recovery Whether this is a fallback on an admin page.
 	 */
-	private function send_pending_revokes( $batch, $admin_recovery ) {
+	private function send_pending_revokes( $initial, $admin_recovery ) {
 		$queue = $this->get_pending_saas_revoke_queue();
 		if ( empty( $queue ) ) {
 			return;
 		}
 
 		$revoker = new Revoker( $this->config, $this->logging );
-		$timeout = $admin_recovery ? 3 : null;
-		$initial = 'initial' === $batch;
+		$timeout = $admin_recovery ? Revoker::FOREGROUND_TIMEOUT : null;
 		$updates = array();
 
 		foreach ( $queue as $secret_id => $attempt ) {
@@ -624,15 +641,15 @@ final class Cron {
 		}
 		$this->save_pending_saas_revoke_queue( $remaining );
 
-		$args           = array( 'initial' );
-		$resume_initial = $admin_recovery && in_array( 0, $remaining, true ) && ! wp_next_scheduled( $this->retry_hook_name, $args );
+		$resume_initial = $admin_recovery && in_array( 0, $remaining, true );
 		if ( $resume_initial ) {
-			wp_schedule_single_event( time(), $this->retry_hook_name, $args );
+			$this->schedule_initial_revoke();
 		}
 
-		$retries = array_filter( $remaining );
-		if ( $retries && ! wp_next_scheduled( $this->retry_hook_name ) ) {
-			$next_delay = $this->retry_backoff_seconds( max( $retries ) );
+		$highest_attempt = $remaining ? max( $remaining ) : 0;
+		$needs_retry     = $highest_attempt > 0 && ! wp_next_scheduled( $this->retry_hook_name );
+		if ( $needs_retry ) {
+			$next_delay = $this->retry_backoff_seconds( $highest_attempt );
 			wp_schedule_single_event( time() + $next_delay, $this->retry_hook_name );
 		}
 	}
