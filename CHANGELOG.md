@@ -17,6 +17,7 @@ Support agents now see a customer's WordPress admin in their own language when t
 - On sites with a plugin that changes every user list (for example, to sort users by last login), the Grant Access screen showed an ordinary site member as having support access, with a Revoke Access button that did nothing.
 - On those multisite networks, uninstalling could delete users who belonged to no site even though they were not support users.
 - On sites with such a plugin, when expired support access was removed while access was being granted again, the new support user could lose its role.
+- When logging was on and the log folder couldn't be written to, pages ran out of memory and didn't load.
 
 #### 💻 Developer Updates
 

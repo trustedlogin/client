@@ -63,6 +63,15 @@ class Logging {
 	private $klogger = null;
 
 	/**
+	 * Whether the log file is being set up right now.
+	 *
+	 * @since 1.12.0
+	 *
+	 * @var bool
+	 */
+	private $is_setting_up_klogger = false;
+
+	/**
 	 * Logger constructor.
 	 *
 	 * @since 1.0.0
@@ -438,7 +447,12 @@ class Logging {
 		}
 
 		// Set up klogger, creating the logging file/directory if it doesn't already exist.
-		$this->klogger = $this->setup_klogger( $this->config );
+		// Setup logs its own errors, such as a folder it can't write to. Those calls don't start it again.
+		if ( ! $this->is_setting_up_klogger ) {
+			$this->is_setting_up_klogger = true;
+			$this->klogger               = $this->setup_klogger( $this->config );
+			$this->is_setting_up_klogger = false;
+		}
 
 		// The logger class didn't load. Rely on WordPress logging, if enabled.
 		if ( ! $this->klogger ) {
