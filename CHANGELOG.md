@@ -8,6 +8,8 @@
 #### 🐛 Fixed
 
 - The dashboard shows the already-signed-in message once when several integrations use the same Client library.
+- Scheduled cleanup respects the latest access extension.
+- On multisite, cleanup and uninstall preserve ordinary memberships on sites where the user has no support grant.
 
 #### 💻 Developer Updates
 

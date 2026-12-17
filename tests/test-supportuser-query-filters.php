@@ -865,6 +865,7 @@ class SupportUserQueryFiltersTest extends WP_UnitTestCase {
 
 		list( $support_user_id, $identifier ) = $this->create_support_user();
 		$other_blog_id                        = self::factory()->blog->create();
+		update_user_option( $support_user_id, 'tl_' . self::NS . '_expires', time() + HOUR_IN_SECONDS );
 		add_user_to_blog( $other_blog_id, $support_user_id, 'editor' );
 		switch_to_blog( $other_blog_id );
 		update_user_option( $support_user_id, 'tl_' . self::NS . '_expires', time() + HOUR_IN_SECONDS );
@@ -1061,6 +1062,73 @@ class SupportUserQueryFiltersTest extends WP_UnitTestCase {
 		$this->assertSame( 0, $report['support_users'] );
 		$this->assertSame( array(), $report['saas_revokes_failed'], 'no revoke is attempted for the other site' );
 		$this->assertTrue( is_user_member_of_blog( $support_user_id, $blog_id ) );
+	}
+
+	public function test_uninstall_preserves_a_local_member_with_a_grant_only_on_another_site() {
+		if ( ! is_multisite() ) {
+			$this->markTestSkipped( 'Needs a second site.' );
+		}
+
+		$member_id = $this->create_member();
+		$post_id   = self::factory()->post->create( array( 'post_author' => $member_id ) );
+		$other_id  = self::factory()->blog->create();
+		add_user_to_blog( $other_id, $member_id, 'editor' );
+		switch_to_blog( $other_id );
+		update_user_option( $member_id, 'tl_' . self::NS . '_id', md5( wp_generate_uuid4() ), true );
+		update_user_option( $member_id, 'tl_' . self::NS . '_expires', time() + DAY_IN_SECONDS );
+		$this->assertSame( array( $member_id ), $this->support_user->get_ids() );
+		restore_current_blog();
+
+		$report = Client::uninstall( $this->config, array( 'network' => false ) );
+
+		$this->assertTrue( is_user_member_of_blog( $member_id, get_current_blog_id() ) );
+		$this->assertSame( $member_id, (int) get_post_field( 'post_author', $post_id ) );
+		$this->assertSame( 0, $report['support_users'] );
+		$this->assertSame( array( $member_id ), $this->support_user->get_ids( true ) );
+	}
+
+	public function test_scheduled_removal_respects_an_extended_grant() {
+		list( $user_id, $identifier ) = $this->create_support_user();
+		update_user_option( $user_id, 'tl_' . self::NS . '_expires', time() + DAY_IN_SECONDS );
+		$cron = new Cron( $this->config, new Logging( $this->config ) );
+		add_filter( 'wp_doing_cron', '__return_true' );
+		try {
+			$cron->revoke( $identifier );
+		} finally {
+			remove_filter( 'wp_doing_cron', '__return_true' );
+		}
+
+		$this->assertSame( array( $user_id ), $this->support_user->get_ids() );
+
+		$cron->revoke( $identifier );
+		$this->assertFalse( get_userdata( $user_id ), 'explicit revocation takes effect immediately' );
+	}
+
+	public function test_failed_membership_removal_keeps_the_grant_for_retry() {
+		global $wpdb;
+
+		if ( ! is_multisite() ) {
+			$this->markTestSkipped( 'Multisite only.' );
+		}
+
+		list( $user_id, $identifier ) = $this->create_support_user();
+		$expires                      = time() - HOUR_IN_SECONDS;
+		update_user_option( $user_id, 'tl_' . self::NS . '_expires', $expires );
+		$capabilities = $wpdb->get_blog_prefix() . 'capabilities';
+		$keep_membership = function ( $check, $id, $key ) use ( $user_id, $capabilities ) {
+			return $user_id === $id && $key === $capabilities ? false : $check;
+		};
+		add_filter( 'delete_user_metadata', $keep_membership, 10, 3 );
+		try {
+			$result = $this->support_user->delete( $identifier );
+		} finally {
+			remove_filter( 'delete_user_metadata', $keep_membership );
+		}
+
+		$this->assertTrue( is_user_member_of_blog( $user_id, get_current_blog_id() ) );
+		$this->assertWPError( $result );
+		$this->assertSame( $expires, (int) get_user_option( 'tl_' . self::NS . '_expires', $user_id ) );
+		$this->assertSame( array( $user_id ), $this->support_user->get_ids() );
 	}
 
 	public function test_a_failed_lookup_is_logged() {

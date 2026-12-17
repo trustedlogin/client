@@ -637,48 +637,10 @@ final class SupportUser {
 				continue;
 			}
 
-			$has_expiration_here = (bool) $this->get_expiration( $support_user );
-
-			if ( ! $has_expiration_here && $this->has_expiration_on_another_site( $user_id ) ) {
-				continue;
-			}
-
 			$identifiers[] = $user_identifier;
 		}
 
 		return $identifiers;
-	}
-
-	/**
-	 * Whether a user carries this namespace's expiration on a site other
-	 * than the current one.
-	 *
-	 * @since 1.11.0
-	 *
-	 * @param int $user_id User ID.
-	 *
-	 * @return bool
-	 */
-	private function has_expiration_on_another_site( $user_id ) {
-		global $wpdb;
-
-		if ( ! is_multisite() ) {
-			return false;
-		}
-
-		foreach ( array_keys( get_blogs_of_user( $user_id ) ) as $blog_id ) {
-			if ( get_current_blog_id() === (int) $blog_id ) {
-				continue;
-			}
-
-			$expiration = get_user_meta( $user_id, $wpdb->get_blog_prefix( $blog_id ) . $this->expires_meta_key, true );
-
-			if ( $expiration ) {
-				return true;
-			}
-		}
-
-		return false;
 	}
 
 	/**
@@ -771,6 +733,11 @@ final class SupportUser {
 		// reassigning their posts here.
 		$deleted = wp_delete_user( $user->ID, $reassign_id_or_null );
 
+		$still_present = SupportUserQuery::is_on_site( $user->ID );
+		if ( $still_present ) {
+			return new WP_Error( 'support_user_not_deleted', esc_html__( 'The support user was not deleted.', 'trustedlogin' ) );
+		}
+
 		$wpmu_deleted = false;
 
 		if ( $deleted && is_multisite() ) {
@@ -849,7 +816,8 @@ final class SupportUser {
 
 			// The identifier is network-wide; left in place, the other sites'
 			// sweeps would treat this member as an expired support user.
-			if ( ! $this->has_expiration_on_another_site( $user_id ) ) {
+			$has_other_grant = $this->get_query()->has_expiration_on_another_site( $user_id );
+			if ( ! $has_other_grant ) {
 				delete_user_option( $user_id, $this->user_identifier_meta_key, true );
 				delete_user_option( $user_id, $this->site_hash_meta_key, true );
 			}

@@ -397,10 +397,11 @@ final class Uninstaller {
 				}
 			}
 
-			$this->delete_support_user( $support_user, $user_id );
+			$removed = $this->delete_support_user( $support_user, $user_id );
+			if ( $removed ) {
+				++$this->report['support_users'];
+			}
 		}
-
-		$this->report['support_users'] += count( array_diff( $user_ids, $this->support_user_ids() ) );
 	}
 
 	/**
@@ -413,6 +414,8 @@ final class Uninstaller {
 	 *
 	 * @param SupportUser $support_user The loaded class, which can be from an older SDK.
 	 * @param int         $user_id      A user whose identifier has been checked.
+	 *
+	 * @return bool Whether the user was removed from this site.
 	 */
 	private function delete_support_user( $support_user, $user_id ) {
 
@@ -427,11 +430,15 @@ final class Uninstaller {
 
 		$deleted = wp_delete_user( $user_id, $reassign_id );
 
-		if ( $deleted && is_multisite() ) {
+		$removed       = $deleted && ! SupportUserQuery::is_on_site( $user_id );
+		$check_network = $removed && is_multisite();
+		if ( $check_network ) {
 			require_once ABSPATH . 'wp-admin/includes/ms.php';
 
 			$support_user->maybe_delete_from_network( $user_id );
 		}
+
+		return $removed;
 	}
 
 	/**

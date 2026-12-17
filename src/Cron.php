@@ -575,6 +575,17 @@ final class Cron {
 
 		$this->logging->log( 'Running cron job to disable user. ID: ' . $identifier_hash, __METHOD__, 'notice' );
 
+		// The same hook also handles explicit revocations from the dashboard.
+		$scheduled = Utils::doing_cron() && 'all' !== $identifier_hash;
+		if ( $scheduled ) {
+			$support_user = new SupportUser( $this->config, $this->logging );
+			$user         = $support_user->get( $identifier_hash );
+			$still_active = $user && (int) $support_user->get_expiration( $user ) > time();
+			if ( $still_active ) {
+				return;
+			}
+		}
+
 		$revoker = new Revoker( $this->config, $this->logging );
 		$revoker->revoke( $identifier_hash );
 	}

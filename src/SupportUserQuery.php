@@ -107,7 +107,6 @@ final class SupportUserQuery {
 	 * @return array<int, string>
 	 */
 	public function get_identifiers( $network_wide = false ) {
-		global $wpdb;
 
 		$args = array(
 			'number'       => 0, // Every user. WordPress 4.3 and older can't run a query with -1.
@@ -128,18 +127,75 @@ final class SupportUserQuery {
 		cache_users( $user_ids );
 
 		foreach ( $user_ids as $user_id ) {
-			if ( $check_membership && ! metadata_exists( 'user', $user_id, $wpdb->get_blog_prefix() . 'capabilities' ) ) {
+			if ( $check_membership && ! self::is_on_site( $user_id ) ) {
 				continue;
 			}
 
 			$identifier = get_user_option( $this->identifier_meta_key, $user_id );
 
-			if ( is_string( $identifier ) && '' !== $identifier ) {
+			$valid_identifier = is_string( $identifier ) && '' !== $identifier;
+			if ( ! $valid_identifier ) {
+				continue;
+			}
+
+			$belongs_elsewhere = $check_membership && ! get_user_option( $this->expires_meta_key, $user_id ) && $this->has_expiration_on_another_site( $user_id );
+			if ( ! $belongs_elsewhere ) {
 				$identifiers[ $user_id ] = $identifier;
 			}
 		}
 
 		return $identifiers;
+	}
+
+	/**
+	 * Checks the account or site membership independently of the support identifier.
+	 *
+	 * @since 1.13.0
+	 *
+	 * @param int $user_id User ID.
+	 *
+	 * @return bool
+	 */
+	public static function is_on_site( $user_id ) {
+		global $wpdb;
+
+		$multisite = is_multisite();
+		if ( $multisite ) {
+			return metadata_exists( 'user', $user_id, $wpdb->get_blog_prefix() . 'capabilities' );
+		}
+
+		return (bool) get_userdata( $user_id );
+	}
+
+	/**
+	 * Checks the cached membership and expiry keys, including archived sites.
+	 *
+	 * @since 1.13.0
+	 *
+	 * @param int $user_id User ID.
+	 *
+	 * @return bool
+	 */
+	public function has_expiration_on_another_site( $user_id ) {
+		global $wpdb;
+
+		$meta    = get_user_meta( $user_id );
+		$current = $wpdb->get_blog_prefix() . $this->expires_meta_key;
+		$pattern = '/^(' . preg_quote( $wpdb->base_prefix, '/' ) . '(?:[0-9]+_)?)' . preg_quote( $this->expires_meta_key, '/' ) . '$/D';
+
+		foreach ( $meta as $key => $values ) {
+			$skip = $key === $current || empty( $values[0] );
+			if ( $skip ) {
+				continue;
+			}
+
+			$other_site = preg_match( $pattern, $key, $matches );
+			if ( $other_site && isset( $meta[ $matches[1] . 'capabilities' ] ) ) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/**
