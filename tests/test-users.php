@@ -107,7 +107,7 @@ class TrustedLoginUsersTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @covers TrustedLogin::support_user_create_role
+	 * @see TrustedLogin::support_user_create_role
 	 */
 	public function test_support_user_create_role() {
 
@@ -188,8 +188,8 @@ class TrustedLoginUsersTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @covers TrustedLogin::create_support_user
-	 * @covers TrustedLogin::support_user_create_role
+	 * @see TrustedLogin::create_support_user
+	 * @see TrustedLogin::support_user_create_role
 	 * @throws Exception
 	 */
 	public function test_create_support_user() {
@@ -318,7 +318,7 @@ class TrustedLoginUsersTest extends WP_UnitTestCase {
 	/**
 	 * Make sure the user meta and cron are added correctly
 	 *
-	 * @covers SupportUser::setup
+	 * @see SupportUser::setup
 	 */
 	function test_support_user_setup() {
 

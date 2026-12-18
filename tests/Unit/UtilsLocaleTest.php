@@ -14,7 +14,7 @@ use TrustedLogin\Utils;
 class UtilsLocaleTest extends TestCase {
 
 	/**
-	 * @covers \TrustedLogin\Utils::sanitize_locale
+	 * @see \TrustedLogin\Utils::sanitize_locale
 	 * @dataProvider wordpress_locales
 	 */
 	public function test_sanitize_locale_returns_wordpress_locales( $locale ) {
@@ -33,7 +33,7 @@ class UtilsLocaleTest extends TestCase {
 	}
 
 	/**
-	 * @covers \TrustedLogin\Utils::sanitize_locale
+	 * @see \TrustedLogin\Utils::sanitize_locale
 	 * @dataProvider values_that_are_not_locales
 	 */
 	public function test_sanitize_locale_returns_empty_string_for_other_values( $value ) {

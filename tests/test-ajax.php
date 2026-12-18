@@ -170,7 +170,7 @@ class TrustedLoginAJAXTest extends WP_Ajax_UnitTestCase {
 
 
 	/**
-	 * @covers TrustedLogin::ajax_generate_support
+	 * @see TrustedLogin::ajax_generate_support
 	 */
 	function test_ajax_generate_support() {
 

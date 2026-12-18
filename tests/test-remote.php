@@ -88,7 +88,7 @@ class TrustedLoginRemoteTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @covers \TrustedLogin\Remote::send()
+	 * @see \TrustedLogin\Remote::send()
 	 */
 	public function test_api_send() {
 
@@ -143,7 +143,7 @@ class TrustedLoginRemoteTest extends WP_UnitTestCase {
 
 	/**
 	 * @throws \ReflectionException
-	 * @covers \TrustedLogin\Remote::build_api_url
+	 * @see \TrustedLogin\Remote::build_api_url
 	 */
 	public function test_build_api_url() {
 
@@ -184,7 +184,7 @@ class TrustedLoginRemoteTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @covers \TrustedLogin\Remote::handle_response()
+	 * @see \TrustedLogin\Remote::handle_response()
 	 */
 	public function test_handle_response() {
 
@@ -255,7 +255,7 @@ class TrustedLoginRemoteTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @covers \TrustedLogin\Remote::body_looks_like_html
+	 * @see \TrustedLogin\Remote::body_looks_like_html
 	 *
 	 * Data-driven: covers the shapes a hosting firewall / CDN returns in
 	 * the real world (Cloudflare 415 HTML, Wordfence block page, nginx
@@ -308,7 +308,7 @@ class TrustedLoginRemoteTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @covers \TrustedLogin\Remote::handle_response
+	 * @see \TrustedLogin\Remote::handle_response
 	 *
 	 * When the vendor site responds with HTML (regardless of HTTP
 	 * status), handle_response should return a `vendor_response_not_json`
@@ -348,7 +348,7 @@ class TrustedLoginRemoteTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @covers \TrustedLogin\Remote::handle_response
+	 * @see \TrustedLogin\Remote::handle_response
 	 *
 	 * JSON 200 without the required `publicKey` key should produce the
 	 * `missing_public_key` code (not the pre-fix generic
@@ -374,7 +374,7 @@ class TrustedLoginRemoteTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @covers \TrustedLogin\Remote::handle_response
+	 * @see \TrustedLogin\Remote::handle_response
 	 *
 	 * JSON 200 with empty-string `publicKey` is treated the same as
 	 * missing — an empty key can't be used to encrypt anything.
@@ -395,7 +395,7 @@ class TrustedLoginRemoteTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @covers \TrustedLogin\Remote::check_response_code
+	 * @see \TrustedLogin\Remote::check_response_code
 	 *
 	 * Unmapped status codes used to fall through to a silent `return (int)`
 	 * which threw away the HTTP status. That's how the Cloudflare 415
@@ -421,7 +421,7 @@ class TrustedLoginRemoteTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @covers \TrustedLogin\Remote::check_response_code
+	 * @see \TrustedLogin\Remote::check_response_code
 	 *
 	 * 2xx codes without an explicit case should still return the int
 	 * status (legacy contract — callers treat that as success).
@@ -486,7 +486,7 @@ class TrustedLoginRemoteTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @covers \TrustedLogin\Remote::maybe_send_webhook
+	 * @see \TrustedLogin\Remote::maybe_send_webhook
 	 *
 	 * Default payload shape: JSON-encoded body with
 	 * Content-Type: application/json. Pinned to defend the
@@ -523,7 +523,7 @@ class TrustedLoginRemoteTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @covers \TrustedLogin\Remote::maybe_send_webhook
+	 * @see \TrustedLogin\Remote::maybe_send_webhook
 	 *
 	 * The webhook/request_args filter lets integrators reshape the body
 	 * (e.g. revert to form-encoded for legacy receivers). Verifies the
@@ -565,7 +565,7 @@ class TrustedLoginRemoteTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @covers \TrustedLogin\Remote::maybe_send_webhook
+	 * @see \TrustedLogin\Remote::maybe_send_webhook
 	 *
 	 * No webhook URL configured → return false BEFORE any HTTP call.
 	 * If the SDK started attempting POSTs to empty URLs it would burn
