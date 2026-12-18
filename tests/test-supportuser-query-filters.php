@@ -858,6 +858,32 @@ class SupportUserQueryFiltersTest extends WP_UnitTestCase {
 		$this->assertSame( array( $support_user_id ), $this->support_user->get_ids( true ) );
 	}
 
+	public function test_this_sites_support_user_is_found_when_another_sites_is_listed_before_it() {
+		if ( ! is_multisite() ) {
+			$this->markTestSkipped( 'Needs a second site.' );
+		}
+
+		switch_to_blog( self::factory()->blog->create() );
+		list( $other_site_user_id ) = $this->create_support_user();
+		restore_current_blog();
+		list( $user_id, $identifier ) = $this->create_support_user();
+
+		// A plugin that answers every user query itself, in its own order.
+		$answer = function () use ( $other_site_user_id, $user_id ) {
+			return array( $other_site_user_id, $user_id );
+		};
+		add_filter( 'users_pre_query', $answer );
+
+		$ids   = $this->support_user->get_ids();
+		$found = $this->support_user->get( $identifier );
+
+		remove_filter( 'users_pre_query', $answer );
+
+		$this->assertSame( array( $user_id ), $ids );
+		$this->assertInstanceOf( \WP_User::class, $found );
+		$this->assertSame( $user_id, $found->ID );
+	}
+
 	public function test_a_support_user_kept_for_another_site_is_not_found_here_after_delete() {
 		if ( ! is_multisite() ) {
 			$this->markTestSkipped( 'Needs a second site.' );
@@ -878,6 +904,35 @@ class SupportUserQueryFiltersTest extends WP_UnitTestCase {
 		$this->assertTrue( $deleted );
 		$this->assertNull( $found );
 		$this->assertTrue( is_user_member_of_blog( $support_user_id, $other_blog_id ) );
+	}
+
+	public function test_a_member_of_another_site_keeps_no_grant_data_of_this_site_after_delete() {
+		global $wpdb;
+
+		if ( ! is_multisite() ) {
+			$this->markTestSkipped( 'Needs a second site.' );
+		}
+
+		list( $support_user_id, $identifier ) = $this->create_support_user();
+		$other_blog_id                        = self::factory()->blog->create();
+		add_user_to_blog( $other_blog_id, $support_user_id, 'editor' );
+		$grant = array(
+			'site' => get_site_url(),
+			'id'   => md5( 'the grant on this site' ),
+		);
+		update_user_option( $support_user_id, 'tl_' . self::NS . '_site_hash', str_repeat( 'b', 32 ), true );
+		update_user_option( $support_user_id, 'tl_' . self::NS . '_expires', time() + HOUR_IN_SECONDS );
+		update_user_option( $support_user_id, 'tl_' . self::NS . '_revoke_id', $grant );
+		update_user_option( $support_user_id, 'tl_' . self::NS . '_created_by', 1 );
+		$meta_rows = "SELECT COUNT(*) FROM {$wpdb->usermeta} WHERE user_id = %d AND meta_key LIKE %s";
+		$of_grant  = '%' . $wpdb->esc_like( 'tl_' . self::NS . '_' ) . '%';
+		$this->assertSame( '5', (string) $wpdb->get_var( $wpdb->prepare( $meta_rows, $support_user_id, $of_grant ) ), 'fixture: the grant has five meta rows' );
+
+		$deleted = $this->support_user->delete( $identifier );
+
+		$this->assertTrue( $deleted );
+		$this->assertTrue( is_user_member_of_blog( $support_user_id, $other_blog_id ), 'fixture: the user stays on the network' );
+		$this->assertSame( '0', (string) $wpdb->get_var( $wpdb->prepare( $meta_rows, $support_user_id, $of_grant ) ) );
 	}
 
 	public function test_delete_runs_the_same_number_of_queries_however_many_members_there_are() {

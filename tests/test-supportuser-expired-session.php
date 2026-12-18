@@ -118,6 +118,29 @@ class SupportUserExpiredSessionTest extends WP_UnitTestCase {
 		$this->assertSame( $former_id, $this->user_found_for_cookie( $former_id ), 'a user who is not a support user' );
 	}
 
+	/**
+	 * A stored identifier that no grant can match does not make someone a support user.
+	 *
+	 * @dataProvider data_identifiers_no_grant_can_match
+	 *
+	 * @param mixed $identifier Stored identifier.
+	 */
+	public function test_a_user_whose_identifier_no_grant_can_match_stays_logged_in( $identifier ) {
+		$user_id = $this->create_support_user( -1 );
+		update_user_option( $user_id, 'tl_' . self::NS . '_id', $identifier, true );
+		$this->cron->init();
+
+		$this->assertSame( $user_id, $this->user_found_for_cookie( $user_id ) );
+		$this->assertFalse( has_action( 'shutdown', array( $this->cron, 'reconcile' ) ) );
+	}
+
+	public function data_identifiers_no_grant_can_match() {
+		return array(
+			'empty'        => array( '' ),
+			'not a string' => array( array( 'identifier' ) ),
+		);
+	}
+
 	public function test_the_check_runs_no_query_for_a_logged_in_user() {
 		global $wpdb;
 
