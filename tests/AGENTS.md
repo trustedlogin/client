@@ -48,14 +48,14 @@ composer test:quality    # both, with one run of the tests
 
 Each compares the working tree with `origin/develop`. Name another base after `--`: `composer test:quality -- origin/main`. Run `git fetch` first so the base is current.
 
+- **Coverage** runs the integration suite on multisite and on a single site, then the unit suite, and lists the changed lines none of them ran. A line that only one of the three ran is listed too.
+- **Mutation testing** uses [Infection](https://infection.github.io/). It makes one small change at a time to a changed line (`true` becomes `false`, `>` becomes `>=`, a call is removed) and runs the multisite tests that reach the line. A change no test notices is listed as "not caught". Write a test that fails on it, or decide that no user or integrator could see the difference (log text, a cast).
+
 Both reports read `git diff`:
 
 - `git add` a new file before the run, or neither report sees it.
 - A renamed file counts as a new file, so all of its lines are reported.
 - A branch that only removes lines has nothing to measure.
-
-- **Coverage** runs the integration suite on multisite and on a single site, then the unit suite, and lists the changed lines none of them ran. A line that only one of the three ran is listed too.
-- **Mutation testing** uses [Infection](https://infection.github.io/). It makes one small change at a time to a changed line (`true` becomes `false`, `>` becomes `>=`, a call is removed) and runs the multisite tests that reach the line. A change no test notices is listed as "not caught". Write a test that fails on it, or decide that no user or integrator could see the difference (log text, a cast).
 
 They need the integration suite's setup, git, PHP with Xdebug or PCOV, and PHP 8.3 or newer for Infection. Run them on the host: the wp-env test container has no git. The first mutation run downloads the pinned Infection release to `tests/quality/.cache/` and checks its checksum.
 
@@ -69,7 +69,7 @@ They need the integration suite's setup, git, PHP with Xdebug or PCOV, and PHP 8
 
 The `Test quality` workflow runs both reports on pull requests that change `src/` and writes the numbers to the run's summary. The run is public, so it sets `TL_TOTALS_ONLY`; run the commands locally to see the lines. A low number never fails the check.
 
-A test run that sets `TEST_TOKEN` gets its own database tables through `tests/quality/wp-tests-config.php`. `tests/quality/run.sh` sets it for each suite, and Infection for each of its test runs. The names are the same in every checkout, so two checkouts that run the reports at the same time need separate databases. Each run leaves its `wptests_<token>_` tables in the database, and the next run reuses them.
+A test run that sets `TEST_TOKEN` gets its own database tables through `tests/quality/wp-tests-config.php`. `tests/quality/run.sh` sets it for each integration suite, and Infection for each of its test runs. The names are the same in every checkout, so two checkouts that run the reports at the same time need separate databases. Each run leaves its `wptests_<token>_` tables in the database, and the next run reuses them.
 
 `tests/quality/selftest.sh` checks the two report scripts against a sample repository and a sample Infection log. Run it after changing `tests/quality/changed-lines.php` or `tests/quality/mutants.php`.
 
