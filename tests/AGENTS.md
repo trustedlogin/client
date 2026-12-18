@@ -36,6 +36,35 @@ If `WP_TESTS_DIR` isn't set, `tests/bootstrap.php` will fail loudly. Bootstrap a
 
 > Why no Docker wrapper here: the test infra is intentionally TrustedLogin-native. If you maintain a multi-PHP-version Docker setup elsewhere, run it from outside the repo against `composer test:unit` / `composer test:integration` — but nothing in this repo's tooling depends on it.
 
+### Tests of the lines a branch changes
+
+Two reports say whether the tests guard the lines a branch changes in `src/`. Run them before opening a pull request that changes `src/`.
+
+```bash
+composer test:coverage   # which changed lines no test runs
+composer test:mutation   # which small breaks to the changed lines no test catches
+composer test:quality    # both, with one run of the tests
+```
+
+Each compares the working tree with `origin/develop`. Name another base after `--`: `composer test:quality -- origin/main`.
+
+- **Coverage** runs the integration suite on multisite and on a single site, then the unit suite, and lists the changed lines none of them ran. A line that only one of the three ran is listed too.
+- **Mutation testing** uses [Infection](https://infection.github.io/). It makes one small change at a time to a changed line (`true` becomes `false`, `>` becomes `>=`, a call is removed) and runs the multisite tests that reach the line. A change no test notices is listed as "not caught". Write a test that fails on it, or decide that no user or integrator could see the difference (log text, a cast).
+
+They need the integration suite's setup, git, PHP with Xdebug or PCOV, and PHP 8.3 or newer for Infection. Run them on the host: the wp-env test container has no git. The first mutation run downloads the pinned Infection release to `tests/quality/.cache/` and checks its checksum.
+
+| Setting | Meaning | Default |
+|---|---|---|
+| `TL_PHP` | PHP that runs the tests | `php` |
+| `TL_INFECTION_PHP` | PHP that runs Infection and the tests of each mutant | `TL_PHP` |
+| `TL_INFECTION` | Infection to run | the pinned release |
+| `TL_THREADS` | Test runs at one time during mutation testing | `max` |
+| `TL_TOTALS_ONLY` | `1` prints the numbers without the lines and mutants behind them | off |
+
+The `Test quality` workflow runs both reports on pull requests that change `src/` and writes the numbers to the run's summary. The run is public, so it sets `TL_TOTALS_ONLY`; run the commands locally to see the lines. A low number never fails the check.
+
+Runs at the same time share one database. A run that sets `TEST_TOKEN` gets its own tables through `tests/quality/wp-tests-config.php`. Infection sets it for each of its test runs.
+
 ### Linting + static analysis
 
 ```bash
@@ -146,6 +175,8 @@ ANSI escape sequences from PHPUnit's progress bar can confuse some shell environ
 ### Annotations
 
 Tests can group via `@group <name>` on the docblock. Existing groups: `@group login-attempts`, `@group unit`. Filter by group on the command line with `--group <name>`.
+
+Name the code an integration test exercises with `@see`. `@covers` limits recorded coverage to the code it names, so every other line the test runs reads as untested, and `tests/quality/run.sh` stops when it finds one in `tests/test-*.php`.
 
 ## Stub patterns for the unit suite
 

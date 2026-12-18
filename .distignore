@@ -23,6 +23,7 @@ package.json
 package-lock.json
 phpunit.xml
 phpunit.xml.dist
+infection.json5
 multisite.xml
 multisite.xml.dist
 .phpcs.xml

@@ -1,0 +1,15 @@
+{
+	// Mutation testing of src/. Run it with tests/quality/run.sh, which makes the coverage this reads.
+	"source": {
+		"directories": [ "src" ]
+	},
+	"bootstrap": "tests/quality/infection-bootstrap.php",
+	"tmpDir": "tests/quality/.cache",
+	"timeout": 120,
+	"mutators": {
+		"@default": true,
+		// No test can see a narrower visibility: integrators call the public methods, and no class is extended.
+		"PublicVisibility": false,
+		"ProtectedVisibility": false
+	}
+}
