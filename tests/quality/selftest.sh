@@ -108,11 +108,11 @@ mutant() {
 cat > "$WORK/mutation.json" <<EOF
 {
 	"stats": {
-		"totalMutantsCount": 6, "killedCount": 1, "killedByStaticAnalysisCount": 0, "notCoveredCount": 1,
-		"escapedCount": 1, "errorCount": 1, "syntaxErrorCount": 0, "skippedCount": 1, "ignoredCount": 0,
+		"totalMutantsCount": 7, "killedCount": 1, "killedByStaticAnalysisCount": 0, "notCoveredCount": 1,
+		"escapedCount": 2, "errorCount": 1, "syntaxErrorCount": 0, "skippedCount": 1, "ignoredCount": 0,
 		"timeOutCount": 1, "msi": 50, "mutationCodeCoverage": 80, "coveredCodeMsi": 62.5
 	},
-	"escaped": [$(mutant TrueValue Escaped.php 12)],
+	"escaped": [$(mutant TrueValue Escaped.php 12), $(mutant TrueValue Escaped.php 12)],
 	"timeouted": [$(mutant TrueValue Slow.php 7)],
 	"killed": [$(mutant TrueValue Caught.php 3)],
 	"killedByStaticAnalysis": [],
@@ -125,9 +125,10 @@ EOF
 
 FULL="$("$PHP" tests/quality/mutants.php "$WORK/mutation.json")"
 
-expect 'mutants, counts' '6 mutants' "$FULL"
-expect 'mutants, counts' '1 caught, 1 not caught, 1 on lines no test runs, 1 timed out, 1 errors, 1 skipped' "$FULL"
+expect 'mutants, counts' '7 mutants' "$FULL"
+expect 'mutants, counts' '1 caught, 2 not caught, 1 on lines no test runs, 1 timed out, 1 errors, 1 skipped' "$FULL"
 expect 'mutants, not caught' 'src/Escaped\.php:12 \[TrueValue\]' "$FULL"
+expect 'mutants, two of one kind on one line' 'Not caught \(2\)' "$FULL"
 expect 'mutants, on lines no test runs' 'src/Unrun\.php:21 \[TrueValue\]' "$FULL"
 expect 'mutants, timed out' 'src/Slow\.php:7 \[TrueValue\]' "$FULL"
 expect 'mutants, errors' 'src/Broken\.php:9 \[TrueValue\]' "$FULL"
@@ -135,9 +136,9 @@ refuse 'mutants, caught ones stay out' 'Caught\.php' "$FULL"
 
 TOTALS="$(GITHUB_STEP_SUMMARY="$WORK/mutants.md" "$PHP" tests/quality/mutants.php "$WORK/mutation.json" --totals-only)"
 
-expect 'mutant totals, counts' '1 caught, 1 not caught' "$TOTALS"
+expect 'mutant totals, counts' '1 caught, 2 not caught' "$TOTALS"
 refuse 'mutant totals, file names' '\.php' "$TOTALS"
-expect 'mutant summary, counts' '6 mutants: 1 caught' "$(cat "$WORK/mutants.md")"
+expect 'mutant summary, counts' '7 mutants: 1 caught' "$(cat "$WORK/mutants.md")"
 refuse 'mutant summary, file names' '\.php' "$(cat "$WORK/mutants.md")"
 
 printf '{"stats":{"totalMutantsCount":0}}' > "$WORK/none.json"
