@@ -62,10 +62,10 @@ class TrustedLoginRevokeQueueTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @covers \TrustedLogin\RevokeQueue::has_work
-	 * @covers \TrustedLogin\RevokeQueue::enqueue
-	 * @covers \TrustedLogin\RevokeQueue::finish
-	 * @covers \TrustedLogin\RevokeQueue::cancel
+	 * @see \TrustedLogin\RevokeQueue::has_work
+	 * @see \TrustedLogin\RevokeQueue::enqueue
+	 * @see \TrustedLogin\RevokeQueue::finish
+	 * @see \TrustedLogin\RevokeQueue::cancel
 	 */
 	public function test_work_is_reported_only_while_a_notice_is_pending() {
 		$added = false;
@@ -85,7 +85,7 @@ class TrustedLoginRevokeQueueTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @covers \TrustedLogin\RevokeQueue::read
+	 * @see \TrustedLogin\RevokeQueue::read
 	 */
 	public function test_a_refreshed_read_sees_what_another_process_stored_in_both_options() {
 		$this->assertSame( array(), $this->queue->read(), 'fixture: this process has cached an empty queue' );
@@ -116,7 +116,7 @@ class TrustedLoginRevokeQueueTest extends WP_UnitTestCase {
 	/**
 	 * An older Client reads only the main option, so a notice that is merely hidden can still be sent by it.
 	 *
-	 * @covers \TrustedLogin\RevokeQueue::cancel
+	 * @see \TrustedLogin\RevokeQueue::cancel
 	 */
 	public function test_cancel_before_an_extension_deletes_a_notice_the_fallback_option_was_hiding() {
 		$stored = array(
@@ -136,7 +136,7 @@ class TrustedLoginRevokeQueueTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @covers \TrustedLogin\RevokeQueue::cancel
+	 * @see \TrustedLogin\RevokeQueue::cancel
 	 */
 	public function test_cancel_deletes_a_notice_another_process_queued_after_this_one_read_the_queue() {
 		$this->assertSame( array(), $this->queue->read(), 'fixture: this process has cached an empty queue' );

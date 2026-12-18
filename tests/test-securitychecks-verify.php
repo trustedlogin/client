@@ -135,7 +135,7 @@ class TrustedLoginSecurityChecksVerifyTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @covers \TrustedLogin\SecurityChecks::verify
+	 * @see \TrustedLogin\SecurityChecks::verify
 	 *
 	 * @dataProvider provide_answers_that_confirm
 	 *
@@ -162,7 +162,7 @@ class TrustedLoginSecurityChecksVerifyTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @covers \TrustedLogin\SecurityChecks::verify
+	 * @see \TrustedLogin\SecurityChecks::verify
 	 *
 	 * @dataProvider provide_answers_that_do_not_confirm
 	 *
@@ -196,7 +196,7 @@ class TrustedLoginSecurityChecksVerifyTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @covers \TrustedLogin\SecurityChecks::verify
+	 * @see \TrustedLogin\SecurityChecks::verify
 	 */
 	public function test_an_identifier_without_a_grant_is_refused_before_trustedlogin_is_asked() {
 		$this->seed_support_user( self::NS, time() + DAY_IN_SECONDS );

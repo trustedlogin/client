@@ -1041,7 +1041,7 @@ class TrustedLoginClientTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @covers \TrustedLogin\Client::grant_access
+	 * @see \TrustedLogin\Client::grant_access
 	 */
 	public function test_a_successful_extension_is_announced_once_with_the_site_the_reference_and_the_access_key() {
 		$this->_start_granting();
@@ -1078,7 +1078,7 @@ class TrustedLoginClientTest extends WP_UnitTestCase {
 	/**
 	 * A grant made by an older Client has no stored grant ID.
 	 *
-	 * @covers \TrustedLogin\Client::grant_access
+	 * @see \TrustedLogin\Client::grant_access
 	 */
 	public function test_an_extension_stores_the_grant_id_for_a_grant_that_had_none() {
 		$this->_start_granting();
@@ -1102,7 +1102,7 @@ class TrustedLoginClientTest extends WP_UnitTestCase {
 	/**
 	 * Another request can remove the grant after the extension has looked it up.
 	 *
-	 * @covers \TrustedLogin\Client::grant_access
+	 * @see \TrustedLogin\Client::grant_access
 	 */
 	public function test_an_extension_stops_before_asking_trustedlogin_when_the_grant_was_removed_while_it_waited() {
 		global $wpdb;
