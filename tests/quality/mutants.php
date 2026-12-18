@@ -57,7 +57,8 @@ function tl_quality_describe( $mutants, $root ) {
 			}
 		}
 
-		$key               = sprintf( '%s:%06d:%s', $file, $mutant['mutator']['originalStartLine'], $mutant['mutator']['mutatorName'] );
+		// The count keeps two mutants of one kind on one line apart.
+		$key               = sprintf( '%s:%06d:%s:%04d', $file, $mutant['mutator']['originalStartLine'], $mutant['mutator']['mutatorName'], count( $described ) );
 		$described[ $key ] = sprintf(
 			"%s:%d [%s]\n    - %s\n    + %s",
 			$file,
