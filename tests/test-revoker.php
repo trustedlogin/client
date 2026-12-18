@@ -211,4 +211,186 @@ class TrustedLoginRevokerTest extends WP_UnitTestCase {
 		$this->assertTrue( $this->revoker->revoke( $identifier, false, true ) );
 		$this->assert_access_is_revoked( $user_id, $secret_id );
 	}
+
+	/**
+	 * An older Client can renew the grant without taking its lock, while this
+	 * request is telling TrustedLogin about the revoke.
+	 */
+	public function test_expiry_cleanup_keeps_a_grant_renewed_while_trustedlogin_was_being_told() {
+		list( $user_id, $identifier ) = $this->seed_support_user( self::NS, time() - HOUR_IN_SECONDS );
+
+		$option  = 'tl_' . self::NS . '_expires';
+		$renewed = time() + WEEK_IN_SECONDS;
+		$written = 0;
+		add_filter(
+			'pre_http_request',
+			function ( $preempt ) use ( $user_id, $option, $renewed, &$written ) {
+				global $wpdb;
+
+				$where    = array(
+					'user_id'  => $user_id,
+					'meta_key' => $wpdb->get_blog_prefix() . $option,
+				);
+				$written += (int) $wpdb->update( $wpdb->usermeta, array( 'meta_value' => $renewed ), $where );
+
+				return $preempt;
+			},
+			9
+		);
+
+		$this->assertFalse( $this->revoker->revoke( $identifier, false, true ) );
+
+		$this->assertSame( 1, $written, 'fixture: the renewal must be written behind the object cache, during the request to TrustedLogin' );
+		$this->assertInstanceOf( \WP_User::class, get_userdata( $user_id ) );
+		$this->assertSame( $renewed, (int) get_user_option( $option, $user_id ) );
+		$this->assertSame( $this->revoked_before, did_action( 'trustedlogin/' . self::NS . '/access/revoked' ), '`access/revoked` must not fire' );
+	}
+
+	/**
+	 * `revoke_notification_failed` means TrustedLogin will never hear about the revoke.
+	 * A request that failed and was saved for retry is still on its way.
+	 */
+	public function test_a_failed_request_that_is_saved_for_retry_is_not_reported_as_lost() {
+		list( $user_id, $identifier ) = $this->seed_support_user( self::NS, time() + DAY_IN_SECONDS );
+
+		$secret_id = $this->revoker->get_revoke_id( $user_id );
+		$lost      = did_action( 'trustedlogin/' . self::NS . '/revoke_notification_failed' );
+		add_filter(
+			'pre_http_request',
+			function () {
+				return new \WP_Error( 'offline', 'offline' );
+			},
+			11
+		);
+
+		$this->assertTrue( $this->revoker->revoke( $identifier ) );
+
+		$this->assertFalse( get_userdata( $user_id ) );
+		$this->assertCount( 1, $this->requests );
+		$this->assertSame( array( $secret_id => 1 ), get_option( 'tl_' . self::NS . '_pending_saas_revoke' ) );
+		$this->assertSame( $lost, did_action( 'trustedlogin/' . self::NS . '/revoke_notification_failed' ) );
+		$this->assertSame( $this->revoked_before + 1, did_action( 'trustedlogin/' . self::NS . '/access/revoked' ) );
+	}
+
+	/**
+	 * Without the site hash there is no grant ID to send, so nothing can be sent or saved.
+	 */
+	public function test_a_grant_whose_id_cannot_be_built_is_removed_and_reported_as_not_notified() {
+		list( $user_id, $identifier ) = $this->seed_support_user( self::NS, time() + DAY_IN_SECONDS );
+
+		delete_user_option( $user_id, 'tl_' . self::NS . '_site_hash', true );
+		$this->assertWPError( $this->revoker->get_revoke_id( $user_id ), 'fixture: the grant ID cannot be built' );
+		$lost = array();
+		add_action(
+			'trustedlogin/' . self::NS . '/revoke_notification_failed',
+			function ( $reported_user_id ) use ( &$lost ) {
+				$lost[] = $reported_user_id;
+			}
+		);
+
+		$this->assertTrue( $this->revoker->revoke( $identifier ) );
+
+		$this->assertFalse( get_userdata( $user_id ) );
+		$this->assertSame( array(), $this->requests->getArrayCopy() );
+		$this->assertFalse( get_option( 'tl_' . self::NS . '_pending_saas_revoke' ) );
+		$this->assertSame( array( $user_id ), $lost );
+	}
+
+	public function test_the_revoked_action_names_the_site_and_the_namespace() {
+		list( , $identifier ) = $this->seed_support_user( self::NS, time() + DAY_IN_SECONDS );
+
+		$reported = array();
+		add_action(
+			'trustedlogin/' . self::NS . '/access/revoked',
+			function ( $data ) use ( &$reported ) {
+				$reported[] = $data;
+			}
+		);
+
+		$this->assertTrue( $this->revoker->revoke( $identifier ) );
+
+		$expected = array(
+			'url'    => get_site_url(),
+			'ns'     => self::NS,
+			'action' => 'revoked',
+		);
+		$this->assertSame( array( $expected ), $reported );
+	}
+
+	/**
+	 * A site without WP-Cron has nothing to run a queued notice.
+	 */
+	public function test_a_revoke_is_sent_at_once_when_wp_cron_is_off_even_if_background_delivery_was_requested() {
+		$this->assertTrue( defined( 'DISABLE_WP_CRON' ) && DISABLE_WP_CRON, 'fixture: the test suite runs with WP-Cron turned off' );
+
+		list( $user_id, $identifier ) = $this->seed_support_user( self::NS, time() + DAY_IN_SECONDS );
+
+		$secret_id = $this->revoker->get_revoke_id( $user_id );
+		$cron      = new Cron( $this->config, new Logging( $this->config ) );
+		$cron->init();
+		add_filter( 'trustedlogin/' . self::NS . '/defer_revoke', '__return_true' );
+
+		$this->assertTrue( $this->revoker->revoke( $identifier ) );
+
+		$this->assert_access_is_revoked( $user_id, $secret_id );
+		$this->assertFalse( get_option( 'tl_' . self::NS . '_pending_saas_revoke' ) );
+	}
+
+	/**
+	 * Client 1.12 and older scheduled the expiry event with one argument.
+	 */
+	public function test_revoke_clears_the_expiry_event_in_both_formats() {
+		list( , $identifier ) = $this->seed_support_user( self::NS, time() + DAY_IN_SECONDS );
+
+		$hook    = 'trustedlogin/' . self::NS . '/access/revoke';
+		$formats = array( array( $identifier ), array( $identifier, 'expiry' ) );
+		foreach ( $formats as $args ) {
+			wp_schedule_single_event( time() + DAY_IN_SECONDS, $hook, $args );
+			$this->assertNotFalse( wp_next_scheduled( $hook, $args ), 'fixture: the event must be scheduled' );
+		}
+
+		$this->assertTrue( $this->revoker->revoke( $identifier ) );
+
+		foreach ( $formats as $args ) {
+			$this->assertFalse( wp_next_scheduled( $hook, $args ), count( $args ) . '-argument event' );
+		}
+	}
+
+	/**
+	 * The stored ID becomes part of the request path.
+	 *
+	 * @dataProvider provide_malformed_grant_ids
+	 *
+	 * @param string $malformed Stored value that is not 32 lowercase hex characters.
+	 */
+	public function test_a_stored_grant_id_that_is_not_32_hex_characters_is_ignored( $malformed ) {
+		list( $user_id ) = $this->seed_support_user( self::NS, time() + DAY_IN_SECONDS );
+
+		$option  = 'tl_' . self::NS . '_revoke_id';
+		$derived = $this->revoker->get_revoke_id( $user_id );
+		$stored  = array(
+			'site' => get_site_url(),
+			'id'   => str_repeat( 'a', 32 ),
+		);
+		update_user_option( $user_id, $option, $stored );
+		$this->assertSame( $stored['id'], $this->revoker->get_revoke_id( $user_id ), 'fixture: a well-formed stored ID is used' );
+		$this->assertNotSame( $stored['id'], $derived );
+
+		$stored['id'] = $malformed;
+		update_user_option( $user_id, $option, $stored );
+
+		$this->assertSame( $derived, $this->revoker->get_revoke_id( $user_id ) );
+	}
+
+	public function provide_malformed_grant_ids() {
+		$hex = str_repeat( 'a', 32 );
+
+		return array(
+			'characters before' => array( '../' . $hex ),
+			'characters after'  => array( $hex . '/verify-identifier' ),
+			'trailing newline'  => array( $hex . "\n" ),
+			'too short'         => array( substr( $hex, 1 ) ),
+			'uppercase'         => array( strtoupper( $hex ) ),
+		);
+	}
 }

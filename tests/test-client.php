@@ -1001,4 +1001,149 @@ class TrustedLoginClientTest extends WP_UnitTestCase {
 			wp_set_current_user( 0 );
 		}
 	}
+
+	/**
+	 * Signs in an administrator who may grant access and answers every request the grant sends.
+	 *
+	 * @return \ArrayObject Requests to create or update a grant at TrustedLogin, as "METHOD url".
+	 */
+	private function _start_granting() {
+		$admin = self::factory()->user->create( array( 'role' => 'administrator' ) );
+		wp_set_current_user( $admin );
+		if ( is_multisite() ) {
+			grant_super_admin( $admin );
+		}
+
+		$this->_stub_saas_sites_post();
+		$synced = new \ArrayObject();
+		add_filter(
+			'pre_http_request',
+			function ( $pre, $args, $url ) use ( $synced ) {
+				$is_sync = 'POST' === $args['method'] && false !== strpos( $url, '/api/v1/sites' );
+				if ( $is_sync ) {
+					$synced[] = $args['method'] . ' ' . $url;
+				}
+				if ( false !== $pre ) {
+					return $pre;
+				}
+
+				return array(
+					'response' => array( 'code' => 200 ),
+					'body'     => '',
+					'headers'  => array(),
+				);
+			},
+			10,
+			3
+		);
+
+		return $synced;
+	}
+
+	/**
+	 * @covers \TrustedLogin\Client::grant_access
+	 */
+	public function test_a_successful_extension_is_announced_once_with_the_site_the_reference_and_the_access_key() {
+		$this->_start_granting();
+		$ns        = $this->config->ns();
+		$announced = array();
+		add_action(
+			'trustedlogin/' . $ns . '/access/extended',
+			function ( $data ) use ( &$announced ) {
+				$announced[] = $data;
+			}
+		);
+		$_POST['reference_id'] = 'ticket-4821';
+
+		try {
+			$this->assertSame( 'new', $this->TrustedLogin->grant_access()['type'] );
+			$this->assertSame( array(), $announced, 'a new grant is not an extension' );
+
+			$this->assertSame( 'extend', $this->TrustedLogin->grant_access()['type'] );
+		} finally {
+			unset( $_POST['reference_id'] );
+			wp_set_current_user( 0 );
+		}
+
+		$expected = array(
+			'url'        => get_site_url(),
+			'ns'         => $ns,
+			'action'     => 'extended',
+			'ref'        => 'ticket-4821',
+			'access_key' => hash( 'sha256', 'my custom key' ),
+		);
+		$this->assertSame( array( $expected ), $announced );
+	}
+
+	/**
+	 * A grant made by an older Client has no stored grant ID.
+	 *
+	 * @covers \TrustedLogin\Client::grant_access
+	 */
+	public function test_an_extension_stores_the_grant_id_for_a_grant_that_had_none() {
+		$this->_start_granting();
+		$key = 'tl_' . $this->config->ns() . '_revoke_id';
+
+		try {
+			$grant  = $this->TrustedLogin->grant_access();
+			$stored = get_user_option( $key, $grant['user_id'] );
+			$this->assertIsArray( $stored, 'fixture: the new grant stored its ID' );
+			delete_user_option( $grant['user_id'], $key );
+			$this->assertFalse( get_user_option( $key, $grant['user_id'] ), 'fixture: the stored ID is gone' );
+
+			$this->assertSame( 'extend', $this->TrustedLogin->grant_access()['type'] );
+		} finally {
+			wp_set_current_user( 0 );
+		}
+
+		$this->assertSame( $stored, get_user_option( $key, $grant['user_id'] ) );
+	}
+
+	/**
+	 * Another request can remove the grant after the extension has looked it up.
+	 *
+	 * @covers \TrustedLogin\Client::grant_access
+	 */
+	public function test_an_extension_stops_before_asking_trustedlogin_when_the_grant_was_removed_while_it_waited() {
+		global $wpdb;
+
+		$synced     = $this->_start_granting();
+		$ns         = $this->config->ns();
+		$expiry_key = 'tl_' . $ns . '_expires';
+		$expiry     = time() + DAY_IN_SECONDS;
+
+		try {
+			$grant   = $this->TrustedLogin->grant_access();
+			$user_id = $grant['user_id'];
+			update_user_option( $user_id, $expiry_key, $expiry );
+			$extended = did_action( 'trustedlogin/' . $ns . '/access/extended' );
+			$before   = count( $synced );
+
+			// The other request finishes as this one takes the lock. Its write does not reach this request's object cache.
+			$removed = null;
+			add_filter(
+				'query',
+				function ( $query ) use ( &$removed, $wpdb, $user_id, $ns ) {
+					$takes_lock = null === $removed && 0 === strpos( $query, 'INSERT IGNORE INTO' ) && false !== strpos( $query, 'tl_lock_' );
+					if ( $takes_lock ) {
+						$removed = 0;
+						$removed = $wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->usermeta} WHERE user_id = %d AND meta_key = %s", $user_id, 'tl_' . $ns . '_site_hash' ) );
+					}
+
+					return $query;
+				}
+			);
+
+			$result = $this->TrustedLogin->grant_access();
+		} finally {
+			wp_set_current_user( 0 );
+		}
+
+		$this->assertSame( 1, $removed, 'fixture: the grant must be removed while the extension runs' );
+		$this->assertWPError( $result );
+		$this->assertSame( 'revoke_cancellation_failed', $result->get_error_code() );
+		$this->assertCount( $before, $synced, 'TrustedLogin is not asked to extend the grant' );
+		$this->assertSame( $expiry, (int) get_user_option( $expiry_key, $user_id ) );
+		$this->assertSame( $extended, did_action( 'trustedlogin/' . $ns . '/access/extended' ) );
+	}
 }
