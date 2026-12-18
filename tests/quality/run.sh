@@ -37,21 +37,23 @@ if ! git rev-parse --verify --quiet "$BASE^{commit}" > /dev/null; then
 	exit 2
 fi
 
-FORK="$(git merge-base "$BASE" HEAD)"
+if ! FORK="$(git merge-base "$BASE" HEAD)"; then
+	echo "This branch shares no commit with $BASE. Fetch more history, or name another base." >&2
+	exit 2
+fi
 
-if git diff --quiet "$FORK" -- src; then
-	echo "No line of src/ differs from $BASE. Nothing to report."
+# Both reports read git diff. These settings keep a renamed file in it and keep the a/ and b/ path prefixes.
+export GIT_CONFIG_COUNT=3 \
+	GIT_CONFIG_KEY_0=diff.renames GIT_CONFIG_VALUE_0=false \
+	GIT_CONFIG_KEY_1=diff.noprefix GIT_CONFIG_VALUE_1=false \
+	GIT_CONFIG_KEY_2=diff.mnemonicPrefix GIT_CONFIG_VALUE_2=false
+
+if git diff --quiet "$FORK" -- ':(glob)src/**/*.php'; then
+	echo "No PHP line of src/ differs from $BASE. Nothing to report."
 	exit 0
 fi
 
-# A @covers tag limits recorded coverage to the code it names, so every other line the test runs reads as untested.
-TAGGED="$(grep -l -E '^[[:space:]]*\*[[:space:]]*@covers' tests/test-*.php || true)"
-
-if [ -n "$TAGGED" ]; then
-	echo "Replace @covers with @see in these integration tests, then run this again:" >&2
-	echo "$TAGGED" >&2
-	exit 1
-fi
+tests/quality/check-annotations.sh
 
 if ! "$PHP" -r 'exit( extension_loaded( "xdebug" ) || extension_loaded( "pcov" ) ? 0 : 1 );'; then
 	echo "$PHP has no coverage driver. Install Xdebug or PCOV, or point TL_PHP at a PHP that has one." >&2
@@ -137,5 +139,11 @@ XDEBUG_MODE=off "$INFECTION_PHP" "$INFECTION" run \
 	--logger-json="$MUTATION_LOG" \
 	--no-progress \
 	--no-interaction
+
+# Infection writes no log when the branch only removes lines.
+if [ ! -f "$MUTATION_LOG" ]; then
+	echo "The changed lines of src/ gave Infection nothing to break."
+	exit 0
+fi
 
 "$PHP" tests/quality/mutants.php "$MUTATION_LOG" ${TOTALS_ONLY[@]+"${TOTALS_ONLY[@]}"}

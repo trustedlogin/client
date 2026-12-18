@@ -46,7 +46,13 @@ composer test:mutation   # which small breaks to the changed lines no test catch
 composer test:quality    # both, with one run of the tests
 ```
 
-Each compares the working tree with `origin/develop`. Name another base after `--`: `composer test:quality -- origin/main`.
+Each compares the working tree with `origin/develop`. Name another base after `--`: `composer test:quality -- origin/main`. Run `git fetch` first so the base is current.
+
+Both reports read `git diff`:
+
+- `git add` a new file before the run, or neither report sees it.
+- A renamed file counts as a new file, so all of its lines are reported.
+- A branch that only removes lines has nothing to measure.
 
 - **Coverage** runs the integration suite on multisite and on a single site, then the unit suite, and lists the changed lines none of them ran. A line that only one of the three ran is listed too.
 - **Mutation testing** uses [Infection](https://infection.github.io/). It makes one small change at a time to a changed line (`true` becomes `false`, `>` becomes `>=`, a call is removed) and runs the multisite tests that reach the line. A change no test notices is listed as "not caught". Write a test that fails on it, or decide that no user or integrator could see the difference (log text, a cast).
@@ -59,11 +65,13 @@ They need the integration suite's setup, git, PHP with Xdebug or PCOV, and PHP 8
 | `TL_INFECTION_PHP` | PHP that runs Infection and the tests of each mutant | `TL_PHP` |
 | `TL_INFECTION` | Infection to run | the pinned release |
 | `TL_THREADS` | Test runs at one time during mutation testing | `max` |
-| `TL_TOTALS_ONLY` | `1` prints the numbers without the lines and mutants behind them | off |
+| `TL_TOTALS_ONLY` | `1` prints the totals without file names, lines or mutants | off |
 
 The `Test quality` workflow runs both reports on pull requests that change `src/` and writes the numbers to the run's summary. The run is public, so it sets `TL_TOTALS_ONLY`; run the commands locally to see the lines. A low number never fails the check.
 
-Runs at the same time share one database. A run that sets `TEST_TOKEN` gets its own tables through `tests/quality/wp-tests-config.php`. Infection sets it for each of its test runs.
+A test run that sets `TEST_TOKEN` gets its own database tables through `tests/quality/wp-tests-config.php`. `tests/quality/run.sh` sets it for each suite, and Infection for each of its test runs. The names are the same in every checkout, so two checkouts that run the reports at the same time need separate databases. Each run leaves its `wptests_<token>_` tables in the database, and the next run reuses them.
+
+`tests/quality/selftest.sh` checks the two report scripts against a sample repository and a sample Infection log. Run it after changing `tests/quality/changed-lines.php` or `tests/quality/mutants.php`.
 
 ### Linting + static analysis
 
@@ -176,7 +184,7 @@ ANSI escape sequences from PHPUnit's progress bar can confuse some shell environ
 
 Tests can group via `@group <name>` on the docblock. Existing groups: `@group login-attempts`, `@group unit`. Filter by group on the command line with `--group <name>`.
 
-Name the code an integration test exercises with `@see`. `@covers` limits recorded coverage to the code it names, so every other line the test runs reads as untested, and `tests/quality/run.sh` stops when it finds one in `tests/test-*.php`.
+Name the code a test exercises with `@see`. `@covers` limits recorded coverage to the code it names, so every other line the test runs reads as untested. The `Test annotations` check fails a pull request whose tests use `@covers`, and `tests/quality/run.sh` stops for the same reason.
 
 ## Stub patterns for the unit suite
 
