@@ -619,9 +619,18 @@ final class Client {
 
 		$return_data = $this->sync_extension( $user_id, $site_identifier_hash, $secret_id, $expiration_timestamp );
 		if ( is_wp_error( $return_data ) ) {
-			if ( null !== $previous ) {
-				$this->cron->queue_saas_revoke_retry( $secret_id, $previous );
+			// TrustedLogin still holds the grant of a support user who was removed.
+			$removed    = ! SupportUserQuery::is_on_site( $user_id );
+			$revoke_due = $removed || null !== $previous;
+			$attempt    = null === $previous ? 1 : $previous;
+			$saved      = $revoke_due && $this->cron->queue_saas_revoke_retry( $secret_id, $attempt );
+
+			unset( $lock );
+
+			if ( $removed ) {
+				$this->announce_removal( $user_id, $saved );
 			}
+
 			return $return_data;
 		}
 
@@ -715,13 +724,56 @@ final class Client {
 		);
 		if ( is_wp_error( $updated ) ) {
 			$this->logging->log( sprintf( 'There was an issue extending access (%s): %s', $updated->get_error_code(), $updated->get_error_message() ), __METHOD__, 'error' );
-			wp_delete_user( $user_id );
+
+			// Remove the user the way a revoke does: content goes to an administrator and the timers are cleared.
+			$this->support_user->delete( $this->support_user->get_user_identifier( $user_id ), true, true );
+
+			$missed = SupportUserQuery::is_on_site( $user_id );
+			if ( $missed ) {
+				$this->logging->log( 'The support user was not found by identifier and is removed by ID.', __METHOD__, 'error' );
+
+				wp_delete_user( $user_id );
+
+				$multisite = is_multisite();
+				if ( $multisite ) {
+					$this->support_user->maybe_delete_from_network( $user_id );
+				}
+			}
 
 			return $updated;
 		}
 
 		$return_data['timing']['remote'] = timer_stop( 0, 5 );
 		return $return_data;
+	}
+
+	/**
+	 * Tells integrations that a support user was removed because an extension could not be saved at TrustedLogin.
+	 *
+	 * @since 1.13.0
+	 *
+	 * @param int  $user_id      Support user who was removed.
+	 * @param bool $revoke_saved Whether a revoke for TrustedLogin is waiting to be sent.
+	 */
+	private function announce_removal( $user_id, $revoke_saved ) {
+		$ns = $this->config->ns();
+
+		if ( ! $revoke_saved ) {
+			$this->logging->log( 'Could not save the revoke notification.', __METHOD__, 'error' );
+
+			/** This action is documented in src/Revoker.php */
+			do_action( 'trustedlogin/' . $ns . '/revoke_notification_failed', $user_id );
+		}
+
+		/** This action is documented in src/Revoker.php */
+		do_action(
+			'trustedlogin/' . $ns . '/access/revoked',
+			array(
+				'url'    => get_site_url(),
+				'ns'     => $ns,
+				'action' => 'revoked',
+			)
+		);
 	}
 
 	/**

@@ -84,6 +84,8 @@ The Client allows five retries after the first failure. If all fail, it logs the
 
 The Client cancels pending revokes before extending a grant. If a revoke is already in progress or the queue cannot confirm cancellation, the extension returns `revoke_cancellation_failed`. Retry after refreshing the page. If the revoke completed, grant access again. A manual revoke that overlaps an extension returns `revoke_in_progress`. The Client can still process unrelated grants.
 
+If the extension cannot be saved at TrustedLogin, the Client removes the support user the way a revoke does, queues a revoke for the grant and fires `trustedlogin/{namespace}/access/revoked`, which sends the configured vendor webhook. This covers an error from TrustedLogin and a request the Client could not prepare, such as a vendor public key it could not fetch. If the queue cannot store the revoke, the Client fires `trustedlogin/{namespace}/revoke_notification_failed` without a delivery attempt.
+
 Existing WordPress sessions keep their original end time. The agent signs in again through the Connector after that time. The extension itself consumes no login. The next sign-in counts against the team's limit and may incur an overage, including on plans that count the first login per grant.
 
 An older grant keeps the expiry saved on the site. On sites outside UTC, the remaining time displayed for that grant may change even though its stored cutoff stays the same. If the dashboard and WordPress disagree, revoke and grant access again or explicitly extend the grant. Both actions use UTC for the new expiry.
