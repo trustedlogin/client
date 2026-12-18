@@ -39,8 +39,8 @@ class TrustedLoginConfigTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @covers \TrustedLogin\Config::__construct
-	 * @covers \TrustedLogin\Config::validate
+	 * @see \TrustedLogin\Config::__construct
+	 * @see \TrustedLogin\Config::validate
 	 */
 	public function test_config_vendor_stuff() {
 
@@ -83,8 +83,8 @@ class TrustedLoginConfigTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @covers \TrustedLogin\Config::__construct
-	 * @covers \TrustedLogin\Config::validate
+	 * @see \TrustedLogin\Config::__construct
+	 * @see \TrustedLogin\Config::validate
 	 */
 	public function test_config_urls() {
 
@@ -123,8 +123,8 @@ class TrustedLoginConfigTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @covers \TrustedLogin\Config::__construct
-	 * @covers \TrustedLogin\Config::validate
+	 * @see \TrustedLogin\Config::__construct
+	 * @see \TrustedLogin\Config::validate
 	 */
 	public function test_config_namespace_length() {
 
@@ -173,7 +173,7 @@ class TrustedLoginConfigTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @covers \TrustedLogin\Config::__construct
+	 * @see \TrustedLogin\Config::__construct
 	 * @expectedException \TypeError
 	 * @expectedExceptionCode 406
 	 */
@@ -183,7 +183,7 @@ class TrustedLoginConfigTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @covers \TrustedLogin\Config::__construct
+	 * @see \TrustedLogin\Config::__construct
 	 * @expectedException \Exception
 	 * @expectedExceptionCode 400
 	 */
@@ -194,7 +194,7 @@ class TrustedLoginConfigTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @covers \TrustedLogin\Config::__construct
+	 * @see \TrustedLogin\Config::__construct
 	 * @expectedException \Exception
 	 * @expectedExceptionCode 400
 	 */
@@ -205,7 +205,7 @@ class TrustedLoginConfigTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @covers \TrustedLogin\Config::__construct
+	 * @see \TrustedLogin\Config::__construct
 	 * @expectedException \Exception
 	 * @expectedExceptionCode 400
 	 */
@@ -216,7 +216,7 @@ class TrustedLoginConfigTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @covers \TrustedLogin\Config::get_setting()
+	 * @see \TrustedLogin\Config::get_setting()
 	 */
 	public function test_get_setting() {
 
@@ -278,7 +278,7 @@ class TrustedLoginConfigTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @covers Config::get_expiration_timestamp
+	 * @see Config::get_expiration_timestamp
 	 */
 	function test_get_expiration_timestamp() {
 
@@ -311,7 +311,7 @@ class TrustedLoginConfigTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @covers Config::get_setting
+	 * @see Config::get_setting
 	 * Test the "create_ticket" setting.
 	 */
 	function test_get_setting_create_ticket() {
@@ -352,7 +352,7 @@ class TrustedLoginConfigTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @covers \TrustedLogin\Config::validate
+	 * @see \TrustedLogin\Config::validate
 	 *
 	 * When clone_role is false, the SDK uses the integrator's existing
 	 * role directly — caps/add and caps/remove are forbidden because
@@ -386,7 +386,7 @@ class TrustedLoginConfigTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @covers \TrustedLogin\Config::validate
+	 * @see \TrustedLogin\Config::validate
 	 *
 	 * caps/remove under clone_role:false is the same hazard as caps/add —
 	 * removing a cap would strip it from every user with that role.

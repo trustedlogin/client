@@ -97,7 +97,7 @@ class TrustedLoginClientTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @covers \TrustedLogin\SiteAccess::get_license_key
+	 * @see \TrustedLogin\SiteAccess::get_license_key
 	 */
 	public function test_get_license_key() {
 
@@ -108,7 +108,7 @@ class TrustedLoginClientTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @covers \TrustedLogin\Client::grant_access()
+	 * @see \TrustedLogin\Client::grant_access()
 	 */
 	public function test_grant_access_bad_user_cap() {
 		$current = $this->factory->user->create_and_get( array( 'role' => 'subscriber' ) );
@@ -187,7 +187,7 @@ class TrustedLoginClientTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @covers \TrustedLogin\Client::revoke_access()
+	 * @see \TrustedLogin\Client::revoke_access()
 	 *
 	 * Local cleanup is the contract: when the SaaS DELETE succeeds AND
 	 * the user is deleted, revoke_access returns true.
@@ -208,7 +208,7 @@ class TrustedLoginClientTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @covers \TrustedLogin\Client::revoke_access()
+	 * @see \TrustedLogin\Client::revoke_access()
 	 *
 	 * When the SaaS DELETE fails, revoke_access still returns true (local
 	 * cleanup is the contract that matters to the caller) AND the failed
@@ -240,7 +240,7 @@ class TrustedLoginClientTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @covers \TrustedLogin\Client::revoke_access()
+	 * @see \TrustedLogin\Client::revoke_access()
 	 */
 	public function test_revoke_access_with_empty_identifier_returns_false() {
 		$client = new Client( $this->config, false );
@@ -745,7 +745,7 @@ class TrustedLoginClientTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @covers \TrustedLogin\Client::grant_access()
+	 * @see \TrustedLogin\Client::grant_access()
 	 *
 	 * When a support user already exists, grant_access detects it via
 	 * SupportUser::exists() and routes to the extend_access path, which
@@ -792,7 +792,7 @@ class TrustedLoginClientTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @covers \TrustedLogin\Client::grant_access()
+	 * @see \TrustedLogin\Client::grant_access()
 	 *
 	 * The extend branch checks meets_ssl_requirement BEFORE any local
 	 * mutation. Filter to false → grant_access returns
@@ -827,7 +827,7 @@ class TrustedLoginClientTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @covers \TrustedLogin\Client::grant_access()
+	 * @see \TrustedLogin\Client::grant_access()
 	 *
 	 * When the identifier cannot be read back after setup, the grant fails
 	 * and the support user it created is removed, so no user without an

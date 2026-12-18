@@ -49,7 +49,7 @@ class TrustedLoginLoggingTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @covers \TrustedLogin\Logging::is_enabled()
+	 * @see \TrustedLogin\Logging::is_enabled()
 	 * @throws \Exception
 	 */
 	public function test_is_enabled() {
@@ -114,7 +114,7 @@ class TrustedLoginLoggingTest extends WP_UnitTestCase {
 	/**
 	 * Setting up the log file logs its own errors. Those must not start the setup again.
 	 *
-	 * @covers \TrustedLogin\Logging::log()
+	 * @see \TrustedLogin\Logging::log()
 	 */
 	public function test_log_returns_when_the_log_folder_cannot_be_written() {
 		$settings            = $this->config_array;

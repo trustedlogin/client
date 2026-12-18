@@ -60,7 +60,7 @@ class TrustedLoginSiteAccessTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @covers \TrustedLogin\SiteAccess::get_access_key()
+	 * @see \TrustedLogin\SiteAccess::get_access_key()
 	 */
 	public function testGetAccessKey() {
 
