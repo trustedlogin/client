@@ -529,6 +529,59 @@ class TrustedLoginClientTest extends WP_UnitTestCase {
 		}
 	}
 
+	public function test_revoke_cannot_run_during_an_extension_and_works_once_it_finishes() {
+		$admin = self::factory()->user->create( array( 'role' => 'administrator' ) );
+		wp_set_current_user( $admin );
+		if ( is_multisite() ) {
+			grant_super_admin( $admin );
+		}
+		$cleanup = $this->_stub_saas_sites_post();
+		try {
+			$grant = $this->TrustedLogin->grant_access();
+			$this->assertIsArray( $grant );
+			$ns         = $this->config->ns();
+			$identifier = get_user_option( 'tl_' . $ns . '_id', $grant['user_id'] );
+			$revoked    = did_action( 'trustedlogin/' . $ns . '/access/revoked' );
+			$during     = array();
+			$deletes    = 0;
+			add_filter(
+				'pre_http_request',
+				function ( $pre, $args, $url ) use ( &$during, &$deletes, $identifier ) {
+					if ( 'DELETE' === $args['method'] ) {
+						++$deletes;
+						return array( 'response' => array( 'code' => 204 ), 'body' => '', 'headers' => array() );
+					}
+					$is_sync = 'POST' === $args['method'] && false !== strpos( $url, '/api/v1/sites' );
+					if ( $is_sync ) {
+						$during[] = $this->TrustedLogin->revoke_access( $identifier );
+					}
+					return $pre;
+				},
+				8,
+				3
+			);
+
+			$extension = $this->TrustedLogin->grant_access();
+
+			$this->assertCount( 1, $during, 'fixture: the revoke must have run while the extension waited for TrustedLogin' );
+			$this->assertWPError( $during[0] );
+			$this->assertSame( 'revoke_in_progress', $during[0]->get_error_code() );
+			$this->assertIsArray( $extension );
+			$this->assertSame( 'extend', $extension['type'] );
+			$this->assertInstanceOf( \WP_User::class, get_userdata( $grant['user_id'] ) );
+			$this->assertSame( 0, $deletes, 'TrustedLogin must not be told to revoke the grant it is extending' );
+			$this->assertFalse( get_option( 'tl_' . $ns . '_pending_saas_revoke' ) );
+			$this->assertSame( $revoked, did_action( 'trustedlogin/' . $ns . '/access/revoked' ) );
+
+			$this->assertTrue( $this->TrustedLogin->revoke_access( $identifier ) );
+			$this->assertFalse( get_userdata( $grant['user_id'] ) );
+			$this->assertSame( 1, $deletes );
+		} finally {
+			$cleanup();
+			wp_set_current_user( 0 );
+		}
+	}
+
 	public function test_delivery_successful_extension_supersedes_only_its_own_old_revoke() {
 		$admin = self::factory()->user->create( array( 'role' => 'administrator' ) );
 		wp_set_current_user( $admin );
@@ -553,6 +606,97 @@ class TrustedLoginClientTest extends WP_UnitTestCase {
 			$cleanup();
 			wp_set_current_user( 0 );
 		}
+	}
+
+	/**
+	 * An extension cancels the grant's pending revoke before it asks TrustedLogin.
+	 * When TrustedLogin refuses, the support user is removed, so the revoke is due again.
+	 */
+	public function test_failed_extension_returns_an_error_and_keeps_the_pending_revoke() {
+		$admin = self::factory()->user->create( array( 'role' => 'administrator' ) );
+		wp_set_current_user( $admin );
+		if ( is_multisite() ) {
+			grant_super_admin( $admin );
+		}
+		$cleanup = $this->_stub_saas_sites_post();
+		try {
+			$grant = $this->TrustedLogin->grant_access();
+			$this->assertIsArray( $grant );
+			$ns     = $this->config->ns();
+			$stored = get_user_option( 'tl_' . $ns . '_revoke_id', $grant['user_id'] );
+			$cron   = new Cron( $this->config, $this->logging );
+			$this->assertTrue( $cron->queue_saas_revoke_retry( $stored['id'], 2 ) );
+			$this->assertTrue( $cron->queue_saas_revoke_retry( 'unrelated' ) );
+			$extended = did_action( 'trustedlogin/' . $ns . '/access/extended' );
+
+			$synced = 0;
+			add_filter(
+				'pre_http_request',
+				function ( $pre, $args, $url ) use ( &$synced ) {
+					$is_sync = 'POST' === $args['method'] && false !== strpos( $url, '/api/v1/sites' );
+					if ( ! $is_sync ) {
+						return $pre;
+					}
+					++$synced;
+					return array( 'response' => array( 'code' => 500 ), 'body' => '', 'headers' => array() );
+				},
+				10,
+				3
+			);
+
+			$result = $this->TrustedLogin->grant_access();
+
+			$this->assertWPError( $result );
+			$this->assertSame( 1, $synced, 'the extension must have been refused by TrustedLogin, not stopped earlier' );
+			$data = $result->get_error_data();
+			$this->assertIsArray( $data );
+			$this->assertArrayHasKey( 'status_code', $data );
+			$this->assertSame( 503, $data['status_code'] );
+			$support_user = new SupportUser( $this->config, $this->logging );
+			$this->assertFalse( $support_user->exists(), 'the support user is removed from the site' );
+			$pending = get_option( 'tl_' . $ns . '_pending_saas_revoke' );
+			$this->assertIsArray( $pending );
+			ksort( $pending );
+			$expected = array( $stored['id'] => 2, 'unrelated' => 1 );
+			ksort( $expected );
+			$this->assertSame( $expected, $pending );
+			$this->assertSame( $extended, did_action( 'trustedlogin/' . $ns . '/access/extended' ) );
+		} finally {
+			$cleanup();
+			wp_set_current_user( 0 );
+		}
+	}
+
+	/**
+	 * An older Cron class drops a pending revoke when this method returns true.
+	 */
+	public function test_direct_retry_reports_failure_without_https_and_while_the_grant_is_busy() {
+		$ns   = $this->config->ns();
+		$ssl  = 'trustedlogin/' . $ns . '/meets_ssl_requirement';
+		$sent = array();
+		add_filter(
+			'pre_http_request',
+			function ( $pre, $args, $url ) use ( &$sent ) {
+				$sent[] = $args['method'] . ' ' . basename( $url );
+				return array( 'response' => array( 'code' => 204 ), 'headers' => array(), 'body' => '' );
+			},
+			10,
+			3
+		);
+
+		add_filter( $ssl, '__return_false' );
+		$this->assertFalse( $this->TrustedLogin->retry_saas_revoke( 'pending' ), 'without HTTPS' );
+		remove_filter( $ssl, '__return_false' );
+		add_filter( $ssl, '__return_true' );
+
+		$lock = RevokeLock::acquire( $ns, 'pending' );
+		$this->assertNotNull( $lock );
+		$this->assertFalse( $this->TrustedLogin->retry_saas_revoke( 'pending' ), 'while the grant is locked' );
+		$this->assertSame( array(), $sent );
+
+		unset( $lock );
+		$this->assertTrue( $this->TrustedLogin->retry_saas_revoke( 'pending' ) );
+		$this->assertSame( array( 'DELETE pending' ), $sent );
 	}
 
 	public function test_revoke_uses_the_confirmed_grant_id_when_the_site_hash_is_unavailable() {

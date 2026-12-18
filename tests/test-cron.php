@@ -211,6 +211,22 @@ class TrustedLoginCronTest extends WP_UnitTestCase {
 		$this->assertNotFalse( wp_next_scheduled( $this->retry_hook_name, $args ) );
 	}
 
+	/**
+	 * A grant can be revoked again while its first notification is still being retried.
+	 */
+	public function test_a_repeated_revoke_keeps_the_pending_retry_count_and_timer() {
+		$this->assertTrue( $this->cron->queue_saas_revoke_retry( 'known', 3 ) );
+		$retry_time = wp_next_scheduled( $this->retry_hook_name );
+		$this->assertNotFalse( $retry_time );
+
+		$added = true;
+		$this->assertTrue( $this->cron->queue_saas_revoke( 'known', true, $added ), 'the pending retry already covers the request' );
+		$this->assertFalse( $added );
+		$this->assertSame( array( 'known' => 3 ), get_option( 'tl_' . $this->ns . '_pending_saas_revoke' ) );
+		$this->assertSame( $retry_time, wp_next_scheduled( $this->retry_hook_name ) );
+		$this->assertFalse( wp_next_scheduled( $this->retry_hook_name, array( 'initial' ) ), 'a retry in backoff must not be sent again as a first attempt' );
+	}
+
 	private function record_admin_recovery_requests( $response = null ) {
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
 		wp_unschedule_hook( Cron::RECONCILE_HOOK );
