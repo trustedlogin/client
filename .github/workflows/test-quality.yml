@@ -65,6 +65,9 @@ jobs:
           command -v svn > /dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq subversion; }
           bash bin/install-wp-tests.sh wordpress_test root root 127.0.0.1 latest true
 
+      - name: Check the report scripts
+        run: tests/quality/selftest.sh
+
       - name: Report on the changed lines
         env:
           BASE: ${{ github.base_ref }}

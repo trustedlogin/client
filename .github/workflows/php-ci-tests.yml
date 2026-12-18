@@ -45,3 +45,13 @@ jobs:
 
       - name: Run PHPStan
         run: composer run phpstan
+
+  annotations:
+    name: Test annotations
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # The coverage report undercounts when an integration test uses @covers.
+      - name: Check the integration tests for @covers
+        run: tests/quality/check-annotations.sh

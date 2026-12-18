@@ -50,7 +50,9 @@ function tl_quality_git( $command ) {
  * @return array<string, int[]> Line numbers by file path.
  */
 function tl_quality_changed_lines( $commit ) {
-	$diff    = tl_quality_git( 'diff -U0 --no-color --diff-filter=AM ' . escapeshellarg( $commit ) . ' -- src' );
+	// Without rename detection, a renamed file reads as a new one, so its lines stay in the report.
+	$options = '-U0 --no-color --no-renames --src-prefix=a/ --dst-prefix=b/ --diff-filter=AM';
+	$diff    = tl_quality_git( 'diff ' . $options . ' ' . escapeshellarg( $commit ) . ' -- src' );
 	$changed = array();
 	$file    = null;
 
@@ -196,6 +198,10 @@ if ( 0 === $total['lines'] ) {
 $rows['Total'] = $total;
 $text          = sprintf( "\nChanged lines of src/ a test runs (compared with %s)\n\n%-34s %7s %7s %7s\n", $base, 'File', 'Lines', 'Run', 'Share' );
 $markdown      = "## Changed lines of `src/` a test runs\n\nCompared with `$base`.\n\n| File | Lines | Run by a test | Share |\n|---|---:|---:|---:|\n";
+
+if ( $totals_only ) {
+	$rows = array( 'Total' => $total );
+}
 
 foreach ( $rows as $file => $row ) {
 	$share     = sprintf( '%.1f%%', 100 * $row['tested'] / $row['lines'] );

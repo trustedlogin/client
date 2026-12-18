@@ -14,7 +14,8 @@ $arguments   = array_slice( $argv, 1 );
 $totals_only = in_array( '--totals-only', $arguments, true );
 $arguments   = array_values( array_diff( $arguments, array( '--totals-only' ) ) );
 $log_path    = array_shift( $arguments );
-$log         = null === $log_path ? null : json_decode( (string) file_get_contents( $log_path ), true );
+$has_log     = null !== $log_path && is_readable( $log_path );
+$log         = $has_log ? json_decode( (string) file_get_contents( $log_path ), true ) : null;
 
 if ( ! is_array( $log ) || ! isset( $log['stats'] ) ) {
 	fwrite( STDERR, "Usage: php tests/quality/mutants.php <infection-log.json> [--totals-only]\n" );
@@ -74,12 +75,13 @@ function tl_quality_describe( $mutants, $root ) {
 
 $caught  = (int) $stats['killedCount'] + (int) $stats['killedByStaticAnalysisCount'];
 $counts  = sprintf(
-	'%d caught, %d not caught, %d on lines no test runs, %d timed out, %d errors',
+	'%d caught, %d not caught, %d on lines no test runs, %d timed out, %d errors, %d skipped',
 	$caught,
 	$stats['escapedCount'],
 	$stats['notCoveredCount'],
 	$stats['timeOutCount'],
-	(int) $stats['errorCount'] + (int) $stats['syntaxErrorCount']
+	(int) $stats['errorCount'] + (int) $stats['syntaxErrorCount'],
+	(int) $stats['skippedCount'] + (int) $stats['ignoredCount']
 );
 $scores  = sprintf(
 	'%s%% of all mutants made a test fail or time out; %s%% of the mutants on lines a test runs.',
@@ -91,6 +93,7 @@ $details = array(
 	'Not caught'            => tl_quality_describe( $log['escaped'], $root ),
 	'On lines no test runs' => tl_quality_describe( $log['uncovered'], $root ),
 	'Timed out'             => tl_quality_describe( $log['timeouted'], $root ),
+	'Errors'                => tl_quality_describe( array_merge( $log['errored'], $log['syntaxErrors'] ), $root ),
 );
 
 if ( ! $totals_only ) {
