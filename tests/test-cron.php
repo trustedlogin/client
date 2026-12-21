@@ -211,6 +211,22 @@ class TrustedLoginCronTest extends WP_UnitTestCase {
 		$this->assertNotFalse( wp_next_scheduled( $this->retry_hook_name, $args ) );
 	}
 
+	/**
+	 * A grant can be revoked again while its first notification is still being retried.
+	 */
+	public function test_a_repeated_revoke_keeps_the_pending_retry_count_and_timer() {
+		$this->assertTrue( $this->cron->queue_saas_revoke_retry( 'known', 3 ) );
+		$retry_time = wp_next_scheduled( $this->retry_hook_name );
+		$this->assertNotFalse( $retry_time );
+
+		$added = true;
+		$this->assertTrue( $this->cron->queue_saas_revoke( 'known', true, $added ), 'the pending retry already covers the request' );
+		$this->assertFalse( $added );
+		$this->assertSame( array( 'known' => 3 ), get_option( 'tl_' . $this->ns . '_pending_saas_revoke' ) );
+		$this->assertSame( $retry_time, wp_next_scheduled( $this->retry_hook_name ) );
+		$this->assertFalse( wp_next_scheduled( $this->retry_hook_name, array( 'initial' ) ), 'a retry in backoff must not be sent again as a first attempt' );
+	}
+
 	private function record_admin_recovery_requests( $response = null ) {
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
 		wp_unschedule_hook( Cron::RECONCILE_HOOK );
@@ -736,5 +752,250 @@ class TrustedLoginCronTest extends WP_UnitTestCase {
 
 		$this->assertSame( array( array( 'last-try', 15 ) ), $requests->getArrayCopy() );
 		$this->assertFalse( get_option( 'tl_' . $this->ns . '_pending_saas_revoke' ) );
+	}
+
+	/**
+	 * The wait is five minutes for each attempt already made, up to one hour.
+	 */
+	public function test_a_retry_waits_five_minutes_per_attempt_up_to_one_hour() {
+		$waits = array(
+			1  => 5 * MINUTE_IN_SECONDS,
+			3  => 15 * MINUTE_IN_SECONDS,
+			20 => HOUR_IN_SECONDS,
+		);
+
+		foreach ( $waits as $attempt => $wait ) {
+			wp_clear_scheduled_hook( $this->retry_hook_name );
+			$before = time();
+			$this->assertTrue( $this->cron->queue_saas_revoke_retry( 'attempt-' . $attempt, $attempt ) );
+			$after = time();
+			$next  = wp_next_scheduled( $this->retry_hook_name );
+
+			$this->assertGreaterThanOrEqual( $before + $wait, $next, "attempt {$attempt}" );
+			$this->assertLessThanOrEqual( $after + $wait, $next, "attempt {$attempt}" );
+		}
+	}
+
+	/**
+	 * A batch can end on a success while an earlier notice in it failed.
+	 */
+	public function test_a_batch_schedules_the_next_try_after_the_wait_of_the_notice_that_failed() {
+		add_filter( 'trustedlogin/' . $this->ns . '/meets_ssl_requirement', '__return_true' );
+		add_filter(
+			'pre_http_request',
+			function ( $pre, $args, $url ) {
+				$code = 'fails' === basename( $url ) ? 500 : 204;
+				return array( 'response' => array( 'code' => $code ), 'headers' => array(), 'body' => '' );
+			},
+			9,
+			3
+		);
+		$this->assertTrue( $this->cron->queue_saas_revoke_retry( 'fails', 2 ) );
+		$this->assertTrue( $this->cron->queue_saas_revoke_retry( 'works' ) );
+		wp_clear_scheduled_hook( $this->retry_hook_name );
+
+		$before = time();
+		$this->cron->retry_saas_revoke();
+		$after = time();
+
+		$this->assertSame( array( 'fails' => 3 ), get_option( 'tl_' . $this->ns . '_pending_saas_revoke' ) );
+		$next = wp_next_scheduled( $this->retry_hook_name );
+		$this->assertGreaterThanOrEqual( $before + 15 * MINUTE_IN_SECONDS, $next );
+		$this->assertLessThanOrEqual( $after + 15 * MINUTE_IN_SECONDS, $next );
+	}
+
+	public function test_an_admin_page_that_sends_one_new_notice_keeps_the_others_scheduled() {
+		$requests = $this->record_admin_recovery_requests();
+		$key      = 'tl_' . $this->ns . '_pending_saas_revoke';
+		update_option( $key, array( 'first' => 0, 'second' => 0 ), false );
+
+		$this->cron->maybe_reconcile_without_core_event();
+
+		$this->assertSame( array( array( 'first', 3 ) ), $requests->getArrayCopy() );
+		$this->assertSame( array( 'second' => 0 ), get_option( $key ) );
+		$this->assertNotFalse( wp_next_scheduled( $this->retry_hook_name, array( 'initial' ) ) );
+	}
+
+	/**
+	 * Client 1.12 saved the queue with its retry event and no marker option.
+	 * A queue whose marker could not be saved has only its events too.
+	 */
+	public function test_admin_recovery_finds_a_queue_that_has_no_marker_through_its_events() {
+		$requests = $this->record_admin_recovery_requests();
+		$key      = 'tl_' . $this->ns . '_pending_saas_revoke';
+		$overdue  = time() - 2 * HOUR_IN_SECONDS;
+		wp_schedule_event( time() + HOUR_IN_SECONDS, 'hourly', Cron::RECONCILE_HOOK );
+
+		update_option( $key, array( 'retry' => 1 ), false );
+		wp_schedule_single_event( $overdue, $this->retry_hook_name );
+		$this->assertFalse( get_option( $key . '_active' ), 'fixture: the queue has no marker' );
+		$this->cron->maybe_reconcile_without_core_event();
+		$this->assertSame( array( array( 'retry', 3 ) ), $requests->getArrayCopy() );
+
+		unset( $GLOBALS['trustedlogin_admin_recovery_attempted'] );
+		update_option( $key, array( 'new' => 0 ), false );
+		wp_schedule_single_event( $overdue, $this->retry_hook_name, array( 'initial' ) );
+		$this->assertFalse( get_option( $key . '_active' ), 'fixture: the queue has no marker' );
+		$this->assertFalse( wp_next_scheduled( $this->retry_hook_name ), 'fixture: only the first-attempt event is scheduled' );
+		$this->cron->maybe_reconcile_without_core_event();
+		$this->assertSame( array( array( 'retry', 3 ), array( 'new', 3 ) ), $requests->getArrayCopy() );
+	}
+
+	public function test_cleanup_outside_wp_cron_does_not_send_pending_notices() {
+		$requests = $this->record_revoke_requests();
+		$this->assertTrue( $this->cron->queue_saas_revoke( 'new', true ) );
+		$this->assertTrue( $this->cron->queue_saas_revoke_retry( 'older', 2 ) );
+		wp_clear_scheduled_hook( $this->retry_hook_name, array( 'initial' ) );
+		wp_clear_scheduled_hook( $this->retry_hook_name );
+		$this->assertFalse( wp_doing_cron(), 'fixture: this request is not a WP-Cron run' );
+
+		$this->cron->reconcile();
+
+		$this->assertCount( 0, $requests );
+		$this->assertSame( array( 'new' => 0, 'older' => 2 ), get_option( 'tl_' . $this->ns . '_pending_saas_revoke' ) );
+	}
+
+	public function test_hourly_cleanup_sends_a_new_notice_whose_event_was_lost_while_retries_wait() {
+		$requests = $this->record_revoke_requests();
+		add_filter( 'wp_doing_cron', '__return_true' );
+		$this->assertTrue( $this->cron->queue_saas_revoke( 'new', true ) );
+		$this->assertTrue( $this->cron->queue_saas_revoke_retry( 'older', 2 ) );
+		$retry_time = wp_next_scheduled( $this->retry_hook_name );
+		$this->assertNotFalse( $retry_time );
+		wp_clear_scheduled_hook( $this->retry_hook_name, array( 'initial' ) );
+
+		$this->cron->reconcile();
+
+		$this->assertSame( array( array( 'new', 15 ) ), $requests->getArrayCopy() );
+		$this->assertSame( array( 'older' => 2 ), get_option( 'tl_' . $this->ns . '_pending_saas_revoke' ) );
+		$this->assertSame( $retry_time, wp_next_scheduled( $this->retry_hook_name ) );
+	}
+
+	/**
+	 * @dataProvider provide_failures
+	 *
+	 * @param \Throwable $failure Thrown by another plugin's callback.
+	 */
+	public function test_a_failure_while_recovering_notices_does_not_leave_the_cleanup( $failure ) {
+		add_filter( 'wp_doing_cron', '__return_true' );
+		$this->assertTrue( $this->cron->queue_saas_revoke_retry( 'pending' ) );
+		wp_clear_scheduled_hook( $this->retry_hook_name );
+		$thrown = 0;
+		add_filter(
+			'trustedlogin/' . $this->ns . '/meets_ssl_requirement',
+			function () use ( $failure, &$thrown ) {
+				++$thrown;
+				throw $failure;
+			}
+		);
+
+		$this->cron->reconcile();
+
+		$this->assertGreaterThan( 0, $thrown, 'fixture: the callback must have run inside the cleanup' );
+		$this->assertSame( array( 'pending' => 1 ), get_option( 'tl_' . $this->ns . '_pending_saas_revoke' ) );
+	}
+
+	public function provide_failures() {
+		return array(
+			'exception' => array( new \RuntimeException( 'a callback failed' ) ),
+			'error'     => array( new \TypeError( 'a callback failed' ) ),
+		);
+	}
+
+	/**
+	 * WordPress sends its loopback request with the array this filter returns.
+	 */
+	public function test_the_cron_request_filter_returns_the_request_unchanged() {
+		$this->cron->init();
+		$request = array(
+			'url'  => site_url( 'wp-cron.php' ),
+			'key'  => sprintf( '%.22F', microtime( true ) ),
+			'args' => array(
+				'timeout'  => 0.01,
+				'blocking' => false,
+			),
+		);
+
+		$this->assertSame( $request, apply_filters( 'cron_request', $request, $request['key'] ) );
+	}
+
+	public function test_a_revoke_without_a_usable_grant_id_is_never_queued() {
+		$this->cron->init();
+
+		$this->assertFalse( $this->cron->queue_saas_revoke( '', true ) );
+		$this->assertFalse( $this->cron->queue_saas_revoke( 12345, true ) );
+		$this->assertFalse( get_option( 'tl_' . $this->ns . '_pending_saas_revoke' ) );
+		$this->assertFalse( wp_next_scheduled( $this->retry_hook_name, array( 'initial' ) ) );
+	}
+
+	/**
+	 * A revoke made without HTTPS, or by the admin fallback, is kept even when
+	 * nothing in the request listens for the retry event.
+	 */
+	public function test_a_notice_that_must_be_kept_is_queued_without_a_listener_for_the_retry_event() {
+		add_filter( 'trustedlogin/' . $this->ns . '/defer_revoke', '__return_true' );
+		$this->assertFalse( has_action( $this->retry_hook_name ), 'fixture: nothing listens for the retry event' );
+
+		$this->assertFalse( $this->cron->queue_saas_revoke( 'optional' ) );
+		$this->assertFalse( get_option( 'tl_' . $this->ns . '_pending_saas_revoke' ) );
+
+		$added = false;
+		$this->assertTrue( $this->cron->queue_saas_revoke( 'required', true, $added ) );
+		$this->assertTrue( $added );
+		$this->assertSame( array( 'required' => 0 ), get_option( 'tl_' . $this->ns . '_pending_saas_revoke' ) );
+	}
+
+	/**
+	 * Another request can remove a notice after this one has read the queue.
+	 */
+	public function test_a_batch_leaves_out_a_notice_removed_since_the_queue_was_read_and_sends_the_rest() {
+		global $wpdb;
+
+		$requests = $this->record_revoke_requests();
+		$key      = 'tl_' . $this->ns . '_pending_saas_revoke';
+		$queue    = new RevokeQueue( $this->ns );
+		$this->assertTrue( $this->cron->queue_saas_revoke_retry( 'extended' ) );
+		$this->assertTrue( $this->cron->queue_saas_revoke_retry( 'other' ) );
+		$cached = array( 'extended' => 1, 'other' => 1 );
+		$this->assertSame( $cached, $queue->read() );
+
+		$row     = array( 'option_value' => maybe_serialize( array( 'other' => 1 ) ) );
+		$updated = $wpdb->update( $wpdb->options, $row, array( 'option_name' => $key ) );
+		$this->assertSame( 1, $updated, 'fixture: the removal must be written behind the object cache. ' . $wpdb->last_error );
+		$this->assertSame( $cached, $queue->read(), 'fixture: this request must still have the old queue cached' );
+
+		$this->cron->retry_saas_revoke();
+
+		$this->assertSame( array( array( 'other', 15 ) ), $requests->getArrayCopy() );
+		$this->assertFalse( get_option( $key ) );
+	}
+
+	public function test_reschedule_reports_failure_and_keeps_the_timer_when_an_old_one_cannot_be_cleared() {
+		$identifier = str_repeat( 'y', 32 );
+		$hash       = Encryption::hash( $identifier );
+		$first      = time() + HOUR_IN_SECONDS;
+		$this->assertTrue( $this->cron->schedule( $first, $identifier ) );
+		add_filter(
+			'pre_clear_scheduled_hook',
+			function ( $pre, $hook, $args ) {
+				return 2 === count( $args ) ? false : $pre;
+			},
+			10,
+			3
+		);
+
+		$this->assertFalse( $this->cron->reschedule( time() + DAY_IN_SECONDS, $identifier ) );
+		$this->assertSame( $first, wp_next_scheduled( $this->hook_name, array( $hash, 'expiry' ) ) );
+	}
+
+	public function test_a_scheduled_cleanup_does_nothing_when_the_grant_is_already_gone() {
+		$requests = $this->record_revoke_requests();
+		$hook     = 'trustedlogin/' . $this->ns . '/access/revoked';
+		$before   = did_action( $hook );
+
+		$this->cron->revoke( md5( 'a grant that was removed' ), 'expiry' );
+
+		$this->assertCount( 0, $requests );
+		$this->assertSame( $before, did_action( $hook ) );
 	}
 }

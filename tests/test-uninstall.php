@@ -723,6 +723,43 @@ class TrustedLoginUninstallTest extends WP_UnitTestCase {
 	}
 
 	/**
+	 * @return string[] Names of the option rows of a namespace on the current site, read from the table.
+	 */
+	private function option_rows( $ns ) {
+		global $wpdb;
+
+		return $wpdb->get_col( $wpdb->prepare( "SELECT option_name FROM {$wpdb->options} WHERE option_name LIKE %s", '%' . $wpdb->esc_like( $ns ) . '%' ) );
+	}
+
+	/**
+	 * When the queue option refuses a write, the pending notice is kept in other option rows.
+	 */
+	public function test_uninstall_deletes_a_pending_notice_that_the_queue_option_could_not_store() {
+		$ns     = $this->unique_namespace( 'held' );
+		$config = $this->build_config( $ns );
+		$key    = 'tl_' . $ns . '_pending_saas_revoke';
+		$refuse = function ( $new_value, $old_value ) {
+			return $old_value;
+		};
+
+		add_filter( 'pre_update_option_' . $key, $refuse, 10, 2 );
+		$cron = new Cron( $config, new Logging( $config ) );
+		$this->assertTrue( $cron->queue_saas_revoke_retry( 'held-' . $ns ) );
+		remove_filter( 'pre_update_option_' . $key, $refuse, 10 );
+
+		$queue  = new RevokeQueue( $ns );
+		$before = $this->option_rows( $ns );
+		$this->assertSame( array( 'held-' . $ns => 1 ), $queue->read( true ), 'fixture: the notice is pending' );
+		$this->assertNotContains( $key, $before, 'fixture: the queue option did not store it' );
+		$this->assertNotEmpty( $before, 'fixture: other option rows hold it' );
+
+		$report = Client::uninstall( $ns );
+
+		$this->assertSame( array(), $this->option_rows( $ns ) );
+		$this->assertEqualsCanonicalizing( $before, $report['options'] );
+	}
+
+	/**
 	 * Seeds a support user of the namespace on the current site.
 	 *
 	 * @return int User ID.

@@ -528,6 +528,65 @@ class SupportUserReconcileTest extends WP_UnitTestCase {
 		$this->assertStringStartsWith( 'DELETE ', $requests[0] );
 	}
 
+	/**
+	 * @return array<string, array{0: string[]}> Site hashes of the expired grants.
+	 */
+	public function data_grants_that_cannot_be_queued() {
+		return array(
+			'one grant'  => array( array( str_repeat( 'b', 32 ) ) ),
+			'two grants' => array( array( str_repeat( 'b', 32 ), str_repeat( 'c', 32 ) ) ),
+		);
+	}
+
+	/**
+	 * An admin page load may send one request. With no option to keep a notice in, that request tells
+	 * TrustedLogin about one grant, and every other grant is reported as not notified.
+	 *
+	 * @dataProvider data_grants_that_cannot_be_queued
+	 *
+	 * @param string[] $site_hashes Site hashes of the expired grants.
+	 */
+	public function test_recovery_sends_one_notice_itself_and_reports_the_rest_when_no_notice_can_be_stored( array $site_hashes ) {
+		unset( $GLOBALS['trustedlogin_admin_recovery_attempted'] );
+		$this->log_in_administrator();
+		wp_unschedule_hook( Cron::RECONCILE_HOOK );
+		Utils::delete_transient( sprintf( Cron::RECONCILE_FALLBACK_TRANSIENT, self::NS ) );
+		$config   = $this->config_for( self::NS );
+		$cron     = new Cron( $config, new Logging( $config ) );
+		$endpoint = new Endpoint( $config, new Logging( $config ) );
+		$requests = $this->record_saas_requests( array( 'response' => array( 'code' => 204 ), 'headers' => array(), 'body' => '' ) );
+		$key      = 'tl_' . self::NS . '_pending_saas_revoke';
+		$grants   = array();
+		foreach ( $site_hashes as $site_hash ) {
+			$user_id = $this->seed_revocable_user( self::NS );
+			update_user_option( $user_id, 'tl_' . self::NS . '_site_hash', $site_hash, true );
+			$grants[ $endpoint->generate_secret_id( $site_hash ) ] = $user_id;
+		}
+		add_filter( 'pre_update_option_' . $key, '__return_false' );
+		add_filter( 'pre_update_option_' . $key . '_fallback', '__return_false' );
+		$not_notified = array();
+		add_action(
+			'trustedlogin/' . self::NS . '/revoke_notification_failed',
+			function ( $user_id ) use ( &$not_notified ) {
+				$not_notified[] = $user_id;
+			}
+		);
+
+		$cron->maybe_reconcile_without_core_event();
+
+		foreach ( $grants as $user_id ) {
+			$this->assertFalse( get_userdata( $user_id ) );
+		}
+		$this->assertCount( 1, $requests );
+		$this->assertStringStartsWith( 'DELETE ', $requests[0] );
+		$notified = basename( $requests[0] );
+		$this->assertArrayHasKey( $notified, $grants, 'the request names one of the grants' );
+		unset( $grants[ $notified ] );
+		$this->assertSame( array_values( $grants ), $not_notified );
+		$this->assertFalse( get_option( $key ) );
+		$this->assertFalse( get_option( $key . '_fallback' ) );
+	}
+
 	public function test_admin_sweep_removes_every_expired_user_but_sends_only_one_notification_across_vendors() {
 		unset( $GLOBALS['trustedlogin_admin_recovery_attempted'] );
 		$this->log_in_administrator();
