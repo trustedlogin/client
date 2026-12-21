@@ -94,7 +94,7 @@ class TrustedLoginCronTest extends WP_UnitTestCase {
 	// -----------------------------------------------------------------
 
 	/**
-	 * @covers \TrustedLogin\Cron::schedule()
+	 * @see \TrustedLogin\Cron::schedule()
 	 *
 	 * Cron::schedule hashes the input identifier before passing it to
 	 * wp_schedule_single_event, so wp_next_scheduled with the SAME hash
@@ -115,7 +115,7 @@ class TrustedLoginCronTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @covers \TrustedLogin\Cron::reschedule()
+	 * @see \TrustedLogin\Cron::reschedule()
 	 *
 	 * reschedule(ts, id) drops the existing schedule and re-creates at
 	 * the new timestamp.
@@ -141,7 +141,7 @@ class TrustedLoginCronTest extends WP_UnitTestCase {
 	// -----------------------------------------------------------------
 
 	/**
-	 * @covers \TrustedLogin\Cron::queue_saas_revoke_retry()
+	 * @see \TrustedLogin\Cron::queue_saas_revoke_retry()
 	 */
 	public function test_queue_saas_revoke_retry_writes_option_and_schedules_event() {
 		$secret_id = 'deadbeefdeadbeefdeadbeefdeadbeef';
@@ -161,7 +161,7 @@ class TrustedLoginCronTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @covers \TrustedLogin\Cron::queue_saas_revoke_retry()
+	 * @see \TrustedLogin\Cron::queue_saas_revoke_retry()
 	 *
 	 * Empty/non-string input is a no-op (returns false). Defensive
 	 * input handling, so bad data from a caller can't poison the queue.
@@ -731,7 +731,7 @@ class TrustedLoginCronTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @covers \TrustedLogin\Cron::retry_saas_revoke()
+	 * @see \TrustedLogin\Cron::retry_saas_revoke()
 	 *
 	 * On success, the queued secret_id is removed and the queue option
 	 * is dropped (or left empty).

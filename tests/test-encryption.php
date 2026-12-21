@@ -136,7 +136,7 @@ class TrustedLoginEncryptionTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @covers \TrustedLogin\Encryption::generate_keys
+	 * @see \TrustedLogin\Encryption::generate_keys
 	 */
 	public function test_generate_keys() {
 
@@ -162,7 +162,7 @@ class TrustedLoginEncryptionTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @covers \TrustedLogin\Encryption::get_nonce
+	 * @see \TrustedLogin\Encryption::get_nonce
 	 */
 	public function test_get_nonce() {
 
@@ -181,8 +181,8 @@ class TrustedLoginEncryptionTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @covers \TrustedLogin\Client::__construct
-	 * @covers \TrustedLogin\Revoker::revoke
+	 * @see \TrustedLogin\Client::__construct
+	 * @see \TrustedLogin\Revoker::revoke
 	 */
 	public function test_expired_access_is_removed_without_sodium() {
 		list( $user_id, $identifier ) = $this->seed_support_user( 'gravityview', time() - HOUR_IN_SECONDS );
