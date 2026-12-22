@@ -100,21 +100,93 @@ final class Ledger {
 	}
 
 	/**
-	 * Events of a grant, newest first.
+	 * SQL for the lines of a grant's call log: its events, without the start
+	 * of a call that has a result. The argument is the grant.
+	 *
+	 * @return string
+	 */
+	private function lines_sql(): string {
+		$table = $this->storage->table( 'events' );
+
+		return "FROM {$table} e LEFT JOIN {$table} o ON e.kind = 'intent' AND o.grant_id = e.grant_id AND o.dedupe_key = IF( e.dedupe_key = 'intent:end', 'end', CONCAT( 'outcome:', e.admission_id ) ) WHERE e.grant_id = %s AND o.id IS NULL";
+	}
+
+	/**
+	 * How many lines the call log of a grant has.
 	 *
 	 * @param string $grant_id Grant.
-	 * @param int    $limit    Rows.
+	 *
+	 * @return int
+	 */
+	public function count_lines( string $grant_id ): int {
+		global $wpdb;
+
+		return (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) ' . $this->lines_sql(), $grant_id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQLPlaceholders -- Agent log read; the argument is prepared here.
+	}
+
+	/**
+	 * Lines of the call log of a grant, newest first. The result of a call
+	 * has the request and the actor of its start.
+	 *
+	 * @param string $grant_id Grant.
+	 * @param int    $limit    Lines.
+	 * @param int    $offset   Lines to skip.
 	 *
 	 * @return array[]
 	 */
-	public function for_grant( string $grant_id, int $limit = 50 ): array {
+	public function lines( string $grant_id, int $limit, int $offset ): array {
 		global $wpdb;
 
 		$table = $this->storage->table( 'events' );
 
-		return (array) $wpdb->get_results( // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Agent log read.
-			$wpdb->prepare( "SELECT * FROM {$table} WHERE grant_id = %s ORDER BY created_at DESC, kind ASC LIMIT %d", $grant_id, $limit ), // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name from $wpdb->prefix.
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL,WordPress.DB.PreparedSQLPlaceholders -- Agent log read; every value is prepared here.
+		$lines = (array) $wpdb->get_results(
+			$wpdb->prepare(
+				'SELECT e.* ' . $this->lines_sql() . " ORDER BY e.created_at DESC, FIELD( e.kind, 'end', 'pause', 'resume', 'outcome', 'denied', 'intent', 'checkin', 'grant' ), e.id LIMIT %d OFFSET %d",
+				$grant_id,
+				$limit,
+				$offset
+			),
 			ARRAY_A
 		);
+
+		$starts = array();
+		foreach ( $lines as $i => $line ) {
+			if ( 'outcome' === $line['kind'] ) {
+				$starts[ 'intent:' . $line['admission_id'] ] = $i;
+			} elseif ( 'end' === $line['kind'] && 'vendor end' === $line['result_status'] ) {
+				$starts['intent:end'] = $i;
+			}
+		}
+
+		if ( ! $starts ) {
+			return $lines;
+		}
+
+		$in   = implode( ',', array_fill( 0, count( $starts ), '%s' ) );
+		$rows = (array) $wpdb->get_results( $wpdb->prepare( "SELECT dedupe_key, actor_type, actor_id, run_id, actor_approved_by, canonical, body FROM {$table} WHERE grant_id = %s AND dedupe_key IN ({$in})", array_merge( array( $grant_id ), array_keys( $starts ) ) ), ARRAY_A );
+		// phpcs:enable
+
+		foreach ( $rows as $row ) {
+			$i           = $starts[ $row['dedupe_key'] ];
+			$lines[ $i ] = array_merge( $lines[ $i ], array_diff_key( $row, array( 'dedupe_key' => 0 ) ) );
+		}
+
+		return $lines;
+	}
+
+	/**
+	 * Why a grant was last paused.
+	 *
+	 * @param string $grant_id Grant.
+	 *
+	 * @return string
+	 */
+	public function pause_reason( string $grant_id ): string {
+		global $wpdb;
+
+		$table = $this->storage->table( 'events' );
+
+		return (string) $wpdb->get_var( $wpdb->prepare( "SELECT result_status FROM {$table} WHERE grant_id = %s AND kind = 'pause' ORDER BY created_at DESC, dedupe_key DESC LIMIT 1", $grant_id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Agent log read.
 	}
 }

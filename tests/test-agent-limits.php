@@ -238,7 +238,7 @@ class TrustedLoginAgentLimitsTest extends AgentTestCase {
 		$this->assertSame( get_userdata( 1 )->user_email, $mail['to'] );
 		$this->assertStringContainsString( 'AI agent access', $mail['subject'] );
 		$this->assertStringContainsString( 'TICKET-MAIL', $mail['message'] );
-		$this->assertStringContainsString( 'Reason: ended by an administrator of this site', $mail['message'] );
+		$this->assertStringContainsString( 'Reason: an administrator of this site ended it', $mail['message'] );
 		$this->assertStringContainsString( '0 calls', $mail['message'] );
 		$this->assertStringContainsString( 'page=grant-acme-support-access', $mail['message'], 'It says where the call log is.' );
 

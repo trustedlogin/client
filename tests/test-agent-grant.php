@@ -410,7 +410,7 @@ class TrustedLoginAgentGrantTest extends AgentTestCase {
 
 		$this->assertSame( 1, substr_count( $html, 'id="tl-agent-access-list"' ) );
 
-		foreach ( array( 'TICKET-1', '>AI agent<', 'name="tl_agent_pause"', '<summary>Call log</summary>', 'tl-agent-revoke-all', 'revoke-tl=acme-support' ) as $part ) {
+		foreach ( array( 'TICKET-1', '>AI agent<', 'name="tl_agent_pause"', '<summary>Call log', 'tl-agent-revoke-all', 'revoke-tl=acme-support' ) as $part ) {
 			$this->assertStringContainsString( $part, $html );
 		}
 	}

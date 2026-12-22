@@ -554,6 +554,17 @@ final class Agent {
 	}
 
 	/**
+	 * End reason for access that a user ends on this site.
+	 *
+	 * @param int $user_id User.
+	 *
+	 * @return string
+	 */
+	public static function end_reason_of( int $user_id ): string {
+		return self::is_support_user( $user_id ) ? 'support login' : 'customer';
+	}
+
+	/**
 	 * Plain words for an end reason.
 	 *
 	 * @param string $reason End reason.
@@ -562,12 +573,15 @@ final class Agent {
 	 */
 	public static function end_reason_text( string $reason ): string {
 		$texts = array(
-			'customer'             => __( 'ended by an administrator of this site', 'trustedlogin' ),
+			'customer'             => __( 'an administrator of this site ended it', 'trustedlogin' ),
+			'support login'        => __( 'a support login on this site ended it', 'trustedlogin' ),
 			'expired'              => __( 'the time allowed ran out', 'trustedlogin' ),
 			'call cap'             => __( 'all allowed calls were used', 'trustedlogin' ),
 			'admission limit'      => __( 'all allowed requests were used', 'trustedlogin' ),
 			'support access ended' => __( 'support access ended', 'trustedlogin' ),
 			'vendor end'           => __( 'the support team ended it', 'trustedlogin' ),
+			'replaced'             => __( 'new agent access replaced it', 'trustedlogin' ),
+			'delivery failed'      => __( 'it could not be sent to the support team', 'trustedlogin' ),
 			'vendor key revoked'   => __( 'the support team\'s signing key was revoked', 'trustedlogin' ),
 		);
 
@@ -1281,7 +1295,7 @@ final class Agent {
 		( new AgentAccess( $this->ns() ) )->end( (string) $identifier );
 
 		if ( 'all' === $identifier && is_user_logged_in() && $this->current_user_can_stop() ) {
-			$this->grants->end_all( 'customer', get_current_user_id() );
+			$this->grants->end_all( self::end_reason_of( get_current_user_id() ), get_current_user_id() );
 		}
 	}
 

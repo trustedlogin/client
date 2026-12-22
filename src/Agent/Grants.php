@@ -92,16 +92,30 @@ final class Grants {
 	/**
 	 * Lists grants: open ones first, then the newest.
 	 *
-	 * @param int $limit Rows.
+	 * @param int $limit  Rows.
+	 * @param int $offset Rows to skip.
 	 *
 	 * @return array[]
 	 */
-	public function all( int $limit = 50 ): array {
+	public function all( int $limit = 50, int $offset = 0 ): array {
 		global $wpdb;
 
 		$table = $this->table();
 
-		return (array) $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$table} WHERE blog_id = %d ORDER BY status = 'ended', created_at DESC LIMIT %d", get_current_blog_id(), $limit ), ARRAY_A ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Agent table.
+		return (array) $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$table} WHERE blog_id = %d ORDER BY status = 'ended', created_at DESC, id LIMIT %d OFFSET %d", get_current_blog_id(), $limit, $offset ), ARRAY_A ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Agent table.
+	}
+
+	/**
+	 * How many agent grants this site has on record.
+	 *
+	 * @return int
+	 */
+	public function count_all(): int {
+		global $wpdb;
+
+		$table = $this->table();
+
+		return (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$table} WHERE blog_id = %d", get_current_blog_id() ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Agent table.
 	}
 
 	/**

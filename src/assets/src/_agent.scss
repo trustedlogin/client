@@ -16,6 +16,11 @@
 		text-align: left;
 		box-sizing: border-box;
 
+		// wp-admin has no space on the right on a phone.
+		@media (max-width: 782px) {
+			margin-right: 10px;
+		}
+
 		*,
 		*::before,
 		*::after {
@@ -141,18 +146,71 @@
 
 		.tl-agent-log {
 			width: 100%;
+			margin-top: 8px;
 			border-collapse: collapse;
 			font-size: 12px;
-			display: block;
-			overflow-x: auto;
 
 			th,
 			td {
 				text-align: left;
-				padding: 4px 8px 4px 0;
+				vertical-align: top;
+				padding: 6px 12px 6px 0;
 				border-bottom: 1px solid #f0f0f1;
-				white-space: nowrap;
+				overflow-wrap: anywhere;
 			}
+
+			// Each cell gets its heading in front of it on a phone.
+			@media (max-width: 782px) {
+				&,
+				tbody,
+				tr,
+				td {
+					display: block;
+				}
+
+				thead {
+					position: absolute;
+					width: 1px;
+					height: 1px;
+					overflow: hidden;
+					clip-path: inset(50%);
+				}
+
+				tr {
+					padding: 8px 0;
+					border-bottom: 1px solid #dcdcde;
+				}
+
+				td {
+					padding: 2px 0;
+					border: 0;
+
+					&:empty {
+						display: none;
+					}
+
+					&::before {
+						content: attr(data-label) ": ";
+						color: #646970;
+					}
+				}
+			}
+		}
+
+		.tl-agent-log__detail {
+			color: #646970;
+		}
+
+		.tl-agent-pager {
+			margin: 8px 0 0;
+
+			a {
+				margin-left: 8px;
+			}
+		}
+
+		.tl-agent-list > .tl-agent-pager {
+			padding: 0 16px 12px;
 		}
 
 		.tl-agent-footer {

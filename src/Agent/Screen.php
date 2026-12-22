@@ -26,6 +26,9 @@ final class Screen {
 
 	const LEGACY_PAGE_PREFIX = 'trustedlogin-agent-';
 
+	/** Agent grants on one page of the access list. */
+	const GRANTS_PER_PAGE = 20;
+
 	/**
 	 * Opens the agent box and adds its fields to the request of the Grant
 	 * button. "Allow AI agent access" sends that request itself.
@@ -134,6 +137,13 @@ JS;
 	private $agent;
 
 	/**
+	 * Call log of a grant.
+	 *
+	 * @var CallLog
+	 */
+	private $log;
+
+	/**
 	 * Whether prepare() ran in this request.
 	 *
 	 * @var bool
@@ -154,6 +164,7 @@ JS;
 	 */
 	public function __construct( Agent $agent ) {
 		$this->agent = $agent;
+		$this->log   = new CallLog( $agent );
 	}
 
 	/**
@@ -233,7 +244,7 @@ JS;
 	private function previous_page(): string {
 		$page = (string) wp_get_referer();
 
-		return '' === $page ? '' : remove_query_arg( array( 'tl_req', 'tl_sig', Endpoint::REVOKE_SUPPORT_QUERY_PARAM, '_wpnonce' ), $page );
+		return '' === $page ? '' : remove_query_arg( array_merge( CallLog::QUERY_ARGS, array( 'tl_req', 'tl_sig', Endpoint::REVOKE_SUPPORT_QUERY_PARAM, '_wpnonce' ) ), $page );
 	}
 
 	/**
@@ -392,10 +403,10 @@ JS;
 				$done = $this->agent->current_user_can_stop() && $grants->pause( $grant_id, 'customer', '', array(), '', $user_id );
 				break;
 			case 'end':
-				$done = $this->agent->current_user_can_stop() && $grants->end( $grant_id, 'customer', '', array(), '', $user_id );
+				$done = $this->agent->current_user_can_stop() && $grants->end( $grant_id, Agent::end_reason_of( $user_id ), '', array(), '', $user_id );
 				break;
 			case 'end_all':
-				$done = $this->agent->current_user_can_stop() && $grants->end_all( 'customer', $user_id );
+				$done = $this->agent->current_user_can_stop() && $grants->end_all( Agent::end_reason_of( $user_id ), $user_id );
 				break;
 			case 'resume':
 				$done = current_user_can( $this->agent->grant_capability() ) && $grants->resume( $grant_id, $user_id );
@@ -913,8 +924,11 @@ JS;
 	 * @return string
 	 */
 	public function access_list_html( array $human_rows, string $revoke_all_url ): string {
-		$grants = ( $this->can_view() && $this->agent->storage()->ready() ) ? $this->agent->grants()->all( 50 ) : array();
-		$format = get_option( 'date_format' ) . ' ' . get_option( 'time_format' );
+		$has_storage = $this->can_view() && $this->agent->storage()->ready();
+		$total       = $has_storage ? $this->agent->grants()->count_all() : 0;
+		$page        = CallLog::page_number( CallLog::query_arg( 'tl_agent_list_page' ), $total, self::GRANTS_PER_PAGE );
+		$grants      = $total ? $this->agent->grants()->all( self::GRANTS_PER_PAGE, ( $page - 1 ) * self::GRANTS_PER_PAGE ) : array();
+		$format      = get_option( 'date_format' ) . ' ' . get_option( 'time_format' );
 
 		if ( ! $human_rows && ! $grants ) {
 			return '';
@@ -935,22 +949,20 @@ JS;
 
 		$can_grant = current_user_can( $this->agent->grant_capability() );
 		$can_stop  = $this->agent->current_user_can_stop();
-		$open      = 0;
 
 		foreach ( $grants as $row ) {
 			$status = (string) $row['status'];
-			if ( 'ended' !== $status ) {
-				++$open;
-			}
-
-			$label = array(
+			$label  = array(
 				'active' => __( 'Active', 'trustedlogin' ),
 				'paused' => __( 'Paused', 'trustedlogin' ),
 				'ended'  => __( 'Ended', 'trustedlogin' ),
 			);
-			$state = $label[ $status ] ?? $status;
-			if ( 'ended' === $status && '' !== $row['end_reason'] ) {
-				$state .= ' (' . $row['end_reason'] . ')';
+			$state  = $label[ $status ] ?? $status;
+			$why    = 'ended' === $status ? Agent::end_reason_text( (string) $row['end_reason'] ) : '';
+			$why    = 'paused' === $status ? CallLog::pause_reason_text( $this->agent->ledger()->pause_reason( (string) $row['id'] ) ) : $why;
+			if ( '' !== $why ) {
+				/* translators: 1: Paused or Ended, 2: why. */
+				$state = sprintf( __( '%1$s: %2$s', 'trustedlogin' ), $state, $why );
 			}
 
 			$ops = json_decode( (string) $row['operations'], true );
@@ -965,7 +977,7 @@ JS;
 			}
 			/* translators: 1: calls used, 2: call limit. */
 			$html .= ' &middot; ' . esc_html( sprintf( __( '%1$d of %2$d calls', 'trustedlogin' ), (int) $row['call_count'], (int) $row['call_cap'] ) );
-			$html .= '<br />' . esc_html( implode( ', ', is_array( $ops ) ? array_keys( $ops ) : array() ) ) . '</div></div>';
+			$html .= '</div><div class="tl-agent-meta">' . esc_html( implode( ', ', array_map( array( $this->log, 'operation_label' ), array_map( 'strval', is_array( $ops ) ? array_keys( $ops ) : array() ) ) ) ) . '</div></div>';
 
 			$actions = array();
 			if ( 'active' === $status && $can_stop ) {
@@ -989,23 +1001,11 @@ JS;
 			}
 			$html .= '</div>';
 
-			$html .= '<details><summary>' . esc_html__( 'Call log', 'trustedlogin' ) . '</summary><table class="tl-agent-log"><thead><tr>';
-			foreach ( array( __( 'Time', 'trustedlogin' ), __( 'Event', 'trustedlogin' ), __( 'Action', 'trustedlogin' ), __( 'Actor', 'trustedlogin' ), __( 'Result', 'trustedlogin' ) ) as $heading ) {
-				$html .= '<th>' . esc_html( $heading ) . '</th>';
-			}
-			$html .= '</tr></thead><tbody>';
-			foreach ( $this->agent->ledger()->for_grant( (string) $row['id'], 50 ) as $event ) {
-				$html .= '<tr><td>' . esc_html( wp_date( $format . ':s', (int) $event['created_at'] ) ) . '</td><td>' . esc_html( $event['kind'] ) . '</td><td>' . esc_html( $event['operation'] ) . '</td><td>' . esc_html( self::actor_label( $event ) ) . '</td><td>' . esc_html( $event['result_status'] ) . '</td></tr>';
-			}
-			$html .= '</tbody></table>';
-			if ( (int) $row['denied_count'] > 0 ) {
-				/* translators: %d: count. */
-				$html .= '<p>' . esc_html( sprintf( __( '%d more refused requests were counted but not listed.', 'trustedlogin' ), (int) $row['denied_count'] ) ) . '</p>';
-			}
-			$html .= '</details></div>';
+			$html .= $this->log->html( $row, $name ) . '</div>';
 		}
 
-		$html .= $this->revoke_all_html( $revoke_all_url, (bool) $human_rows, $open > 0 && $can_stop );
+		$html .= CallLog::pager( $page, $total, self::GRANTS_PER_PAGE, 'tl_agent_list_page', array(), 'tl-agent-access-list', __( 'AI agent access', 'trustedlogin' ) );
+		$html .= $this->revoke_all_html( $revoke_all_url, (bool) $human_rows, $can_stop && $has_storage && $this->agent->grants()->count_open() > 0 );
 
 		return $html . '</div>';
 	}
@@ -1021,24 +1021,6 @@ JS;
 			'staff' => __( 'a support team member using an AI agent', 'trustedlogin' ),
 			'any'   => __( 'a support team member or an automated support agent (AI)', 'trustedlogin' ),
 		);
-	}
-
-	/**
-	 * Who made a call, for the call log.
-	 *
-	 * @param array $event Event row.
-	 *
-	 * @return string Plain text; escape on output.
-	 */
-	public static function actor_label( array $event ): string {
-		$approved_by = isset( $event['actor_approved_by'] ) ? (string) $event['actor_approved_by'] : '';
-
-		if ( 'bot' === $event['actor_type'] && '' !== $approved_by ) {
-			/* translators: %s: name of the person at the vendor who approved the bot. */
-			return sprintf( __( 'Bot · approved by %s', 'trustedlogin' ), mb_substr( $approved_by, 0, 100 ) );
-		}
-
-		return trim( $event['actor_type'] . ' ' . $event['actor_id'] );
 	}
 
 	/**
@@ -1096,9 +1078,7 @@ JS;
 	 * @return string
 	 */
 	private function action_form( string $action, string $grant_id, string $text, string $classes, string $subject = '' ): string {
-		$subject = '' === $subject ? '' : '<span class="screen-reader-text"> ' . esc_html( $subject ) . '</span>';
-
 		return $this->form_start( $action, $grant_id )
-			. '<button type="submit" class="' . esc_attr( $classes ) . '" name="tl_agent_' . esc_attr( $action ) . '">' . esc_html( $text ) . $subject . '</button></form>';
+			. '<button type="submit" class="' . esc_attr( $classes ) . '" name="tl_agent_' . esc_attr( $action ) . '">' . esc_html( $text ) . CallLog::hidden_text( $subject ) . '</button></form>';
 	}
 }

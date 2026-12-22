@@ -142,9 +142,9 @@ class TrustedLoginAgentRouteTest extends AgentTestCase {
 
 		$html = $this->agent->screen()->access_list_html( array(), '' );
 
-		$this->assertStringContainsString( 'Bot · approved by Dana &lt;script&gt;alert(1)&lt;/script&gt;', $html );
+		$this->assertStringContainsString( 'approved by Dana &lt;script&gt;alert(1)&lt;/script&gt;', $html );
 		$this->assertStringNotContainsString( '<script>alert(1)', $html );
-		$this->assertStringContainsString( '<td>bot bot-1</td>', $html, 'A call without an approver shows the bot.' );
+		$this->assertStringContainsString( '>Support bot bot-1</td>', $html, 'A call without an approver shows the bot.' );
 	}
 
 	public function test_a_vendor_operation_returns_its_fields() {
