@@ -45,7 +45,9 @@ final class Builtins {
 			),
 			'tl-plugins'     => array(
 				'label'            => __( 'List plugins and themes', 'trustedlogin' ),
-				'description'      => __( 'Installed plugins with version, active and auto-update state, available updates as last checked, must-use plugins, drop-ins, and the active theme.', 'trustedlogin' ),
+				'description'      => is_multisite()
+					? __( 'Plugins that run on this site with version, auto-update state and available updates as last checked, must-use plugins, drop-ins, and the active theme.', 'trustedlogin' )
+					: __( 'Installed plugins with version, active and auto-update state, available updates as last checked, must-use plugins, drop-ins, and the active theme.', 'trustedlogin' ),
 				'input_schema'     => array(),
 				'output_schema'    => self::plugins_schema(),
 				'permission'       => $always_allowed,
@@ -339,7 +341,15 @@ final class Builtins {
 
 		$plugins = array();
 		foreach ( get_plugins() as $file => $data ) {
-			$file           = (string) $file;
+			$file              = (string) $file;
+			$is_network_active = in_array( $file, $network, true );
+			$is_active         = $is_network_active || in_array( $file, $active, true );
+
+			// The network's other plugins are the business of its other sites.
+			if ( is_multisite() && ! $is_active ) {
+				continue;
+			}
+
 			$update_version = '';
 			if ( isset( $pending[ $file ] ) && is_object( $pending[ $file ] ) && isset( $pending[ $file ]->new_version ) ) {
 				$update_version = self::text( $pending[ $file ]->new_version );
@@ -349,8 +359,8 @@ final class Builtins {
 				'file'             => self::text( $file ),
 				'name'             => self::text( $data['Name'] ?? '' ),
 				'version'          => self::text( $data['Version'] ?? '' ),
-				'active'           => in_array( $file, $active, true ) || in_array( $file, $network, true ),
-				'network_active'   => in_array( $file, $network, true ),
+				'active'           => $is_active,
+				'network_active'   => $is_network_active,
 				'auto_update'      => in_array( $file, $auto, true ),
 				'update_available' => null === $checked ? null : '' !== $update_version,
 				'update_version'   => $update_version,

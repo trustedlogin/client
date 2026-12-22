@@ -254,6 +254,29 @@ class TrustedLoginAgentBuiltinsTest extends AgentTestCase {
 		$this->assertSame( '2.0.0', $listed['update_version'], 'The database can hold data from before the cache was added.' );
 	}
 
+	public function test_plugins_of_other_sites_are_not_listed() {
+		$files = wp_list_pluck( $this->run_operation( 'tl-plugins' )['value']->plugins, 'file' );
+		$this->assertContains( $this->plugin, $files );
+
+		update_option( 'active_plugins', array() );
+		$files = wp_list_pluck( $this->run_operation( 'tl-plugins' )['value']->plugins, 'file' );
+
+		if ( ! is_multisite() ) {
+			$this->assertContains( $this->plugin, $files, 'A single site lists its inactive plugins too.' );
+
+			return;
+		}
+
+		$this->assertNotContains( $this->plugin, $files, 'Another site of the network can use it.' );
+
+		update_site_option( 'active_sitewide_plugins', array( $this->plugin => time() ) );
+		$listed = $this->listed_plugin();
+		delete_site_option( 'active_sitewide_plugins' );
+
+		$this->assertTrue( $listed['active'] );
+		$this->assertTrue( $listed['network_active'] );
+	}
+
 	public function test_plugins_ignores_the_extra_plugin_headers_filter() {
 		$before = $this->listed_plugin();
 
