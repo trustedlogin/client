@@ -154,7 +154,7 @@ final class Client {
 	private $site_access;
 
 	/**
-	 * Agent access module, when the site can run it.
+	 * Agent access module, once {@see Client::agent()} has loaded it.
 	 *
 	 * @var \TrustedLogin\Agent\Agent|null $agent
 	 */
@@ -223,14 +223,10 @@ final class Client {
 
 		$this->ajax = new Ajax( $this->config, $this->logging, $this );
 
-		// The agent module needs PHP 7.2; its files are not loaded below that.
-		if ( self::agent_supported() ) {
-			$this->agent = new Agent\Agent( $this->config, $this->logging, $this->remote );
-
-			if ( $this->agent->enabled() ) {
-				$form->set_agent_screen( $this->agent->screen() );
-				$this->admin->set_agent_screen( $this->agent->screen() );
-			}
+		// Without the vendor's setting, no agent code is loaded.
+		if ( true === $this->config->get_setting( 'agent/enabled', false ) && $this->agent() ) {
+			$form->set_agent_screen( $this->agent->screen() );
+			$this->admin->set_agent_screen( $this->agent->screen() );
 		}
 
 		if ( $init ) {
@@ -309,14 +305,21 @@ final class Client {
 	}
 
 	/**
-	 * The agent access module. Its `uninstall()` drops the agent tables; call
-	 * it from the vendor plugin's `uninstall.php`.
+	 * The agent access module, also when the vendor has it turned off. Its
+	 * `uninstall()` drops the agent tables; call it from the vendor plugin's
+	 * `uninstall.php`.
+	 *
+	 * Its files need PHP 7.2 and WordPress 5.7, and load at the first call.
 	 *
 	 * @since 1.12.0
 	 *
 	 * @return \TrustedLogin\Agent\Agent|null Null when the site cannot run agent access.
 	 */
 	public function agent() {
+		if ( ! $this->agent && self::agent_supported() ) {
+			$this->agent = new Agent\Agent( $this->config, $this->logging, $this->remote );
+		}
+
 		return $this->agent;
 	}
 
