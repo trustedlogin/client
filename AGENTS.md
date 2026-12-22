@@ -165,6 +165,7 @@ Rules for `Route` and the statements it runs:
 - **`ended` is final.** The vendor's site gives up a grant after it, so a call answers `ended` only when the grant's row says so. When the database cancels a statement or a row can't be read, the answer is `busy`.
 - **Every refusal after the signature check goes through `Route::deny()`,** which writes it to the customer's call log. A refusal before the check writes nothing.
 - **Lock only the row you change.** Two calls of one grant run at the same time. An `UPDATE` or `DELETE` that searches the admissions table, also in a subquery, locks rows of other calls, and MySQL then cancels one of the two. Find rows with a plain `SELECT` and change them by ID. MariaDB does not show the problem, so test on MySQL.
+- **A new condition in one of the statements needs a line in `tests/test-agent-database.php`.** The test takes the statements from a real call and runs each again on a grant that must not pass.
 - **PHP skips `finally` after `exit()` and fatal errors.** Cleanup of an operation belongs in `Guard::stop()`, which also runs at the end of the request.
 
 Rules for what leaves the site. `ErrorLog` picks the lines of the error log, `LogCleaner` cleans them, and `Secrets` knows the values of the site:
@@ -185,6 +186,13 @@ Rules for ending support access. `tests/test-agent-ending.php` has a test for ea
 - **A support user deleted outside `Revoker` is reported to TrustedLogin through the revoke queue.** Code that deletes one and tells TrustedLogin itself holds the grant's `RevokeLock`, so the notice isn't sent twice.
 
 Plugins of one vendor can share the agent tables. Each copy of the SDK adds its file to the option `agent_copies`, at a grant and in the hourly job. Uninstalling one plugin keeps the tables while the file of another copy exists.
+
+Vendors read two pages in `docs/`, which ship with the package. Keep them true:
+
+- `docs/agent-access.md` lists each setting, hook, limit and rule for actions. A test runs its example action.
+- `docs/external-services.md` is text that vendors copy to their readme on WordPress.org. It must name every request the SDK sends. `tests/test-agent-requests.php` fails when the SDK sends another request or another field.
+
+`Agent\OperationCheck` is for vendors' tests. The SDK never calls it. It is in `src/` so it gets the vendor's PHP prefix and loads like the other classes.
 
 The tests are `tests/test-agent-*.php`, in the integration suite and in the group `agent`:
 

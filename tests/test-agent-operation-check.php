@@ -6,6 +6,7 @@
  */
 
 use TrustedLogin\Agent\OperationCheck;
+use TrustedLogin\Tests\Helpers\AgentSite;
 use TrustedLogin\Tests\Helpers\AgentTestCase;
 
 require_once __DIR__ . '/Helpers/AgentTestCase.php';
@@ -271,6 +272,33 @@ class TrustedLoginAgentOperationCheckTest extends AgentTestCase {
 
 		$this->assertSame( array( 'unknown_operation', 'Operations need a label.' ), array( $report['error'], $report['detail'] ) );
 		$this->assertSame( 'unknown_operation', $this->checker()->run( 'no-such-action' )['error'] );
+	}
+
+	public function test_the_action_in_the_guide_works() {
+		$guide = file_get_contents( dirname( __DIR__ ) . '/docs/agent-access.md' );
+
+		$this->assertSame( 1, preg_match( "/```php\n(add_action\([^\n]*register_operations.*?)```/s", $guide, $match ) );
+		eval( str_replace( 'trustedlogin/pro-block-builder/', 'trustedlogin/' . AgentSite::NS . '/', $match[1] ) );
+
+		$this->client = AgentSite::start();
+
+		$post = wp_insert_post(
+			array(
+				'post_type'    => 'pbb_template',
+				'post_status'  => 'publish',
+				'post_title'   => 'Header',
+				'post_content' => 'CUSTOMER TEXT',
+			)
+		);
+
+		$found   = $this->checker()->run( 'get-template', array( 'id' => (string) $post ) );
+		$missing = $this->checker()->run( 'get-template', array( 'id' => 1 ) );
+
+		wp_delete_post( $post, true );
+
+		$this->assertSame( array( '', array(), array() ), array( $found['error'], $found['refused'], $found['changes'] ), $found['detail'] );
+		$this->assertSame( array( true, 'Header', 'publish' ), array( $found['result']['found'], $found['result']['title'], $found['result']['status'] ) );
+		$this->assertSame( array( 'found' => false ), $missing['result'] );
 	}
 
 	public function test_the_actions_of_the_sdk_change_nothing() {

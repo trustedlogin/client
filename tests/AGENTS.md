@@ -48,6 +48,10 @@ If `WP_TESTS_DIR` isn't set, `tests/bootstrap.php` will fail loudly. Bootstrap a
 | Send calls at the same time, or change something while one runs | `$this->call_at_once( $signed_calls, $during )` |
 | Send many calls from one process, or call an operation that stops PHP | `new AgentProcess( 'calls' )`, or `AgentProcess::output()` instead of `answer()` |
 | Do something while TrustedLogin or agent access is turned off, or delete a plugin | `new AgentProcess( 'disabled' )`, `'agents-off'` or `'uninstall'` |
+| Send one statement from several processes at once | `new AgentProcess( 'sql' )`, as in `tests/test-agent-database.php` |
+| Do something in the middle of a call, or make one of its statements fail | `$this->before_statement( $pattern, $before )` |
+| Check the answer to a call | `$this->assert_answered( $answer )`, `$this->assert_refused( $status, $code, $answer )` |
+| Check that an operation changes nothing on the site | `new OperationCheck( $this->client->agent() )`, the class vendors use |
 | Start the vendor's plugin with other settings | `AgentSite::start( $agent_settings, $other_settings )`, then `AgentSite::agent()` |
 | Start another plugin of the vendor with its own copy of the SDK | `AgentCopy::load( 'NewerCopy', $changes )`, as in `tests/test-agent-copies.php` |
 | Add a site to the network | `$this->new_site()`, which is deleted after the test |

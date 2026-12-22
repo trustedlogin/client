@@ -1,0 +1,293 @@
+# Agent access: let an AI agent run actions on a customer's site
+
+Available from version 1.13.0 of the Client.
+
+With agent access, a customer can allow your support team's AI agent, or a bot you run, to call a short list of read-only actions on their site. You write the actions. The customer ticks the ones they allow. The agent gets the result of an action and nothing else: no login, no password, no access to the WordPress admin.
+
+- [What you need](#what-you-need)
+- [Turn it on](#turn-it-on)
+- [What the customer sees](#what-the-customer-sees)
+- [Write an action](#write-an-action)
+- [What the SDK enforces](#what-the-sdk-enforces)
+- [What stays your job](#what-stays-your-job)
+- [Test an action](#test-an-action)
+- [When you change an action](#when-you-change-an-action)
+- [Actions the SDK brings](#actions-the-sdk-brings)
+- [Filters](#filters)
+- [Remove the data](#remove-the-data)
+- [Tell your customers](#tell-your-customers)
+
+## What you need
+
+| Where | What |
+|---|---|
+| Customer's site | PHP 7.2, WordPress 5.7, HTTPS and InnoDB database tables. On other sites support access works as before, without the agent. |
+| Your website | TrustedLogin Connector 2.2.0 with agent access turned on for your team. Its README explains how staff and bots connect. |
+| Your plugin | The settings below. |
+
+Agent access is off until you turn it on. While it is off, no agent code is loaded.
+
+## Turn it on
+
+Add `agent` to the settings you give the Client:
+
+```php
+$config = new \ProBlockBuilder\TrustedLogin\Config( array(
+	// Your other settings.
+	'agent' => array(
+		'enabled'     => true,
+		'actors'      => 'any',
+		'ai_provider' => array(
+			'name'        => 'Example AI',
+			'privacy_url' => 'https://ai.example.com/privacy',
+		),
+	),
+) );
+```
+
+| Setting | Meaning |
+|---|---|
+| `agent/enabled` | Must be exactly `true`. Default: `false`. |
+| `agent/ai_provider` | **Required.** The AI service that reads the results. The customer sees its name, and a link to `privacy_url`, before they allow anything. Without a `name`, the customer gets no agent option and the reason goes to the TrustedLogin log. |
+| `agent/actors` | Who may use the access: `staff` (people on your team, with an agent), `bot` (a bot you registered on the Connector) or `any` (both). Default: `any`. The customer reads who it is. |
+
+If your team works with more than one AI service, name the one your support process uses. When `actors` includes staff, the page also says that staff may read the results with an AI tool of their own.
+
+## What the customer sees
+
+The Grant Support Access page shows a tick box for the agent. It is never ticked for the customer. Below it are your actions, each with your label and description. Actions you mark as sensitive start unticked.
+
+- Access ends when support access ends, and after 72 hours at most. It cannot be extended. The customer can allow the agent again on the same page while support access is active.
+- It pauses when the agent does nothing for the time the customer chose. The default is 24 hours.
+- The customer can pause or end it at any time, and reads every call in a log on the same page. The log is kept for 90 days after access ends.
+- The administrator who allowed the agent gets an email when its access ends.
+- A support login can pause or end agent access, but never allow it. Only the customer does that.
+
+The option is hidden while your website publishes no signing key for agents. The Connector publishes one when agent access is on. The site asks again after two minutes, or after ten when it found a key.
+
+## Write an action
+
+Register actions on the `trustedlogin/{namespace}/agent/register_operations` hook. The code calls an action an "operation".
+
+```php
+add_action( 'trustedlogin/pro-block-builder/agent/register_operations', function ( $registrar ) {
+	$registrar->add( 'get-template', array(
+		'label'         => __( 'Read a block template', 'pro-block-builder' ),
+		'description'   => __( 'The title, status and date of one template. Not its content.', 'pro-block-builder' ),
+		'input_schema'  => array(
+			'type'                 => 'object',
+			'additionalProperties' => false,
+			'properties'           => array(
+				'id' => array(
+					'type'        => 'integer',
+					'minimum'     => 1,
+					'description' => 'ID of the template.',
+				),
+			),
+			'required'             => array( 'id' ),
+		),
+		'output_schema' => array(
+			'type'                 => 'object',
+			'additionalProperties' => false,
+			'properties'           => array(
+				'found'    => array( 'type' => 'boolean' ),
+				'title'    => array( 'type' => 'string' ),
+				'status'   => array( 'type' => 'string' ),
+				'modified' => array( 'type' => 'string' ),
+			),
+		),
+		'permission'    => '__return_true',
+		'execute'       => function ( $grant, $input ) {
+			$template = get_post( $input['id'] );
+
+			if ( ! $template || 'pbb_template' !== $template->post_type ) {
+				return array( 'found' => false );
+			}
+
+			return array(
+				'found'    => true,
+				'title'    => $template->post_title,
+				'status'   => $template->post_status,
+				'modified' => $template->post_modified_gmt,
+			);
+		},
+	) );
+} );
+```
+
+| Argument | Meaning |
+|---|---|
+| Name | 1 to 64 characters: `a` to `z`, `0` to `9` and `-`. At least one letter, and no hyphen first. `end` and names that start with `tl-` are taken. |
+| `label` | **Required.** What the customer reads next to the tick box. |
+| `description` | What the action returns, in words a customer understands. Say what it leaves out. The agent reads it too. |
+| `input_schema` | JSON schema of the input. Leave it out when there is no input. |
+| `output_schema` | **Required.** JSON schema of the result. See below. |
+| `permission` | **Required.** Gets `( $grant, $input )`. Return `true`, or a `WP_Error` to refuse. |
+| `execute` | **Required.** Gets `( $grant, $input )`. Return the result as an array, or a `WP_Error`. |
+| `deadline_seconds` | A result that comes later than this is not sent. 1 to 15, default 10. It does not stop your code. |
+| `max_output_bytes` | A larger result is not sent. Default 65536, at most 1048576. |
+| `sensitive` | `true` for an action that can return personal data or business data. It starts unticked. Default `false`. |
+| `warning` | The text the customer reads at a sensitive action. |
+
+Some things to know when you write one:
+
+- **No user is logged in.** `current_user_can()` is always false. The customer's tick is the permission. Use `permission` for rules about the input, such as "only templates of this plugin".
+- **An error says nothing to the agent.** After a `WP_Error` or an exception, the agent only learns that the result was withheld. The customer's log shows the error code. For something that can happen, such as a wrong ID, return a field like `found`.
+- **The input has the types of your schema.** You get `5`, not `"5"`, and `false`, not `"false"`. Fields the schema does not name are removed, or refused when you set `additionalProperties` to `false`.
+- **Don't name a class of the SDK as the type of `$registrar` or `$grant`.** Two of your plugins can each bring a copy of the SDK with its own PHP prefix, and either copy can run your action.
+- **`$grant`** has `id()`, `reference()` (your ticket reference, when there is one), `expires_at()` and `actor()` (the type and ID of who calls).
+
+### The output schema
+
+The schema has to name everything that can leave the site, so the customer's tick covers it:
+
+- Give every field a `type` and every array `items`.
+- Set `additionalProperties` to `false` in every object.
+- Don't use `anyOf`, `oneOf`, `allOf` or `patternProperties`.
+- A field with `password`, `pwd`, `secret`, `token`, `apikey`, `privatekey` or `licensekey` in its name is refused. Capitals, hyphens and underscores make no difference. When the field holds no secret, say why, and the customer reads the reason:
+
+```php
+'license_key_status' => array(
+	'type'                   => 'string',
+	'x-tl-not-secret'        => true,
+	'x-tl-not-secret-reason' => __( 'Says valid or expired. The key itself is not sent.', 'pro-block-builder' ),
+),
+```
+
+An action that breaks a rule is not registered. WordPress reports it with `_doing_it_wrong()`, so turn on `WP_DEBUG` while you write one.
+
+## What the SDK enforces
+
+Before your code runs:
+
+- The call is signed by your Connector, for this customer, this action and this moment. A copy of it does not work twice.
+- The customer allowed this action, and it has not changed since.
+- Access is active, and the support login it belongs to still exists.
+- The call is within the limits: 60 calls a minute, two at the same time and 5,000 in all.
+- The call is written to the customer's log. If that fails, your code does not run.
+
+While your code runs:
+
+| Your code | What happens |
+|---|---|
+| Writes to the database through WordPress | The write is not sent, and the agent gets no result. |
+| Reads with `SELECT`, `SHOW`, `DESCRIBE` or `EXPLAIN` | Works. Statements that lock rows or write files are refused. |
+| Sets or deletes a transient | Not saved in the database, and your code goes on. |
+| Sends an HTTP request | Gets a `WP_Error` with the code `trustedlogin_agent_no_http`. |
+| Sends mail with `wp_mail()` | Not sent. `wp_mail()` returns `false`. |
+| Switches to another site of a network | Stops your code. The agent gets no result. |
+| Prints text | Thrown away. |
+| Ends the request with `exit`, `wp_die()` or `wp_send_json()` | The agent gets no result. |
+
+Before the result leaves the site:
+
+- It has to match your schema. A result with a field that the schema does not name is not sent.
+- It is searched for the site's database password and WordPress's keys and salts, also when they are encoded. If one is found, nothing is sent.
+- Access has to be active still. If the customer ended or paused it while your code ran, nothing is sent.
+
+## What stays your job
+
+The guard catches mistakes. It is not a sandbox, and your code can get around it. The SDK does not see these:
+
+- **Writes that go around WordPress:** files, the object cache, your own `mysqli` or PDO connection, stored functions and network sockets. An action must only read.
+- **Other secrets.** API keys, license keys, tokens and passwords that your plugin or another one stores. Never return a settings array as it is. Pick the fields one by one.
+- **Personal data.** Names, email addresses, orders and form entries. Leave them out when support does not need them. If an action must return them, mark it `sensitive`, and say so in `description` and `warning`.
+- **Text from visitors.** A form entry or a comment can hold instructions for an AI. The Connector marks all results as text that is not to be trusted, but the agent you connect has to respect that. Return an ID or a count when that is enough.
+- **Words the customer understands.** They decide by your label and description.
+
+Everything an action returns goes to your company and to the AI service you named.
+
+## Test an action
+
+`OperationCheck` runs an action the way an agent's call does: with no user logged in, with the same limits on your code and the same checks of the result. It needs no grant, no Connector and no signature. It compares the site before and after, and reports what your code changed.
+
+```php
+class Agent_Actions_Test extends WP_UnitTestCase {
+
+	public function test_get_template() {
+		$id = self::factory()->post->create( array(
+			'post_type'    => 'pbb_template',
+			'post_title'   => 'Header',
+			'post_content' => 'CUSTOMER TEXT',
+		) );
+
+		$client = pro_block_builder_trustedlogin(); // However your plugin gives you its Client.
+		$check  = new \ProBlockBuilder\TrustedLogin\Agent\OperationCheck( $client->agent() );
+		$report = $check->run( 'get-template', array( 'id' => $id ) );
+
+		$this->assertSame( '', $report['error'], $report['detail'] );
+		$this->assertSame( array(), $report['changes'] );
+		$this->assertSame( array(), $report['refused'] );
+		$this->assertSame( 'Header', $report['result']['title'] );
+		$this->assertStringNotContainsString( 'CUSTOMER TEXT', wp_json_encode( $report['result'] ) );
+	}
+}
+```
+
+| In the report | Meaning |
+|---|---|
+| `error` | Empty when the agent gets the result. Otherwise a code: `unknown_operation`, `invalid_input`, `permission:{code}`, `vendor:{code}` for your own `WP_Error`, `exception`, `invalid_output`, `withheld_secret`, `output_too_large`, `deadline`, `guard:sql`, `guard:switch_blog` or `guard:output`. |
+| `detail` | What went wrong: the message of the exception with its file and line, the field that does not match the schema, or the reason the action was not registered. |
+| `result` | Exactly what would leave the site. `null` when nothing would. |
+| `refused` | What the guard stopped: `sql`, `switch_blog`, `output`, `http` or `mail`. HTTP and mail don't make a call fail, so look here. |
+| `changes` | Each table, option, file and folder that is different afterwards, such as `table wp_posts`, `option pbb_settings` or `file /path/to/file`. Empty for a good action. |
+
+Write a test for each action, and give it test data with a made-up API key, email address and customer name. Check that `result` holds none of them.
+
+It compares every table with the site's prefix and the whole `wp-content` folder. To compare other folders, name them: `new OperationCheck( $client->agent(), array( $folder ) )`. Links to other folders are not followed.
+
+- It does not see changes to the object cache, to other databases or to files in other folders.
+- An action that calls `exit` ends the test run too.
+- **Use a test site.** It reads every table, and on a busy site it reports changes that other visitors made.
+- It does not need PHPUnit. You can also call it from a file you run with `wp eval-file`, and print the report.
+
+## When you change an action
+
+A customer allows an action as it is. The SDK stores a hash of its name, its input and output schemas and `sensitive`. If one of them is different after an update of your plugin, the agent's calls to that action are refused with `operation_changed` until the customer allows the agent again.
+
+- Titles, descriptions and reasons in the schemas are not part of the hash, so you can translate and correct them.
+- The label, the description and the warning of the action are not part of it either. The customer's log keeps the words they agreed to. If an action does something else than before, give it a new name.
+- An action you remove answers `unknown_operation`.
+
+## Actions the SDK brings
+
+| Name | What it returns |
+|---|---|
+| `tl-environment` | WordPress, PHP and database versions, debug settings, PHP limits, HTTPS, permalinks, cache drop-ins and some PHP extensions. |
+| `tl-plugins` | Plugins and themes with their versions, and known updates. On a network: only the plugins that run on this site. |
+| `tl-php-errors` | Recent PHP errors, with secrets and personal data removed as well as it can. Sensitive. Not on networks. |
+
+To offer fewer of them:
+
+```php
+add_filter( 'trustedlogin/pro-block-builder/agent/builtin_operations', function ( $names ) {
+	return array_diff( $names, array( 'tl-php-errors' ) );
+} );
+```
+
+## Filters
+
+`{namespace}` is your `vendor/namespace` setting.
+
+| Hook | What it changes |
+|---|---|
+| `trustedlogin/{namespace}/agent/register_operations` | Action. Register your actions here. |
+| `trustedlogin/{namespace}/agent/builtin_operations` | Which actions of the SDK are offered. You can remove names, not add them. |
+| `trustedlogin/{namespace}/agent/calls_per_minute` | Calls a minute for each customer. Default 60, at most 999. |
+| `trustedlogin/{namespace}/agent/retention_days` | Days the log is kept after access ends. Default 90. |
+| `trustedlogin/{namespace}/agent/grant_capability` | Capability needed to allow the agent. Default `manage_options`. A support login never has it. |
+| `trustedlogin/{namespace}/vendor/signature_keys/endpoint` | REST route of the signing keys on your website. Default `/trustedlogin/v1/signature_keys`. |
+
+`trustedlogin/{namespace}/agent/delivery` is for tests of request links on local sites. Request links don't work on live sites yet: a customer who opens one is told so, and nothing happens.
+
+## Remove the data
+
+`Client::uninstall()` ends agent access and removes the agent tables, together with everything else the Client stored. If your plugin's `uninstall.php` calls it already, you are done. While another installed plugin of yours with the same namespace uses the tables, they stay.
+
+```php
+\ProBlockBuilder\TrustedLogin\Client::uninstall( 'pro-block-builder' );
+```
+
+## Tell your customers
+
+Agent access sends data from the customer's site to you and to an AI service. If your plugin is on WordPress.org, its readme has to say so. Copy the text in [external-services.md](external-services.md).
