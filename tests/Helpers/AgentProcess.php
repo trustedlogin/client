@@ -26,7 +26,7 @@ final class AgentProcess {
 	/**
 	 * Starts the process and waits until WordPress runs in it.
 	 *
-	 * @param string $job What it does: `call`, `calls`, `load`, `disabled`, `agents-off` or `uninstall`.
+	 * @param string $job What it does: `call`, `calls`, `load`, `disabled`, `agents-off`, `errors` or `uninstall`.
 	 */
 	public function __construct( string $job ) {
 		$command = sprintf( 'WP_MULTISITE=%d exec %s %s %s 2>&1', is_multisite(), escapeshellarg( PHP_BINARY ), escapeshellarg( __DIR__ . '/agent-process.php' ), $job );

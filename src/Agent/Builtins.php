@@ -59,7 +59,7 @@ final class Builtins {
 		if ( ! is_multisite() ) {
 			$defs['tl-php-errors'] = array(
 				'label'            => __( 'Read recent PHP errors', 'trustedlogin' ),
-				'description'      => __( 'Recent errors, warnings and notices from this site\'s PHP error log, cleaned of secrets, paths and personal data.', 'trustedlogin' ),
+				'description'      => __( 'Recent errors, warnings and notices from this site\'s PHP error log, cleaned of secrets, server folders and personal data. If several sites share the log, errors that do not name a file of this site are left out and counted.', 'trustedlogin' ),
 				'warning'          => __( 'Error messages can include visitor data. They are cleaned before leaving your site, but cleaning cannot be perfect. The agent\'s AI provider will read them.', 'trustedlogin' ),
 				'input_schema'     => ErrorLog::input_schema(),
 				'output_schema'    => ErrorLog::output_schema(),

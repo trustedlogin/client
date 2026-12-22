@@ -2,7 +2,7 @@
 /**
  * A PHP process of its own that a test starts, on the test's database.
  *
- * Usage: php agent-process.php <call|calls|load|disabled|agents-off|uninstall>
+ * Usage: php agent-process.php <call|calls|load|disabled|agents-off|uninstall|errors>
  *
  * Prints READY once WordPress runs, waits for a line of JSON, and prints RESULT with its answer as JSON.
  *
@@ -13,6 +13,8 @@
  * - agents-off: does the same with the vendor's plugin after it turned agent access off.
  * - uninstall: deletes a plugin (`plugin`) as WordPress does, with the SDK of a plugin folder (`runs_from`). Answers
  *   with the report of Client::uninstall().
+ * - errors: writes the lines it gets to the site's debug.log and answers with what tl-php-errors makes of them.
+ *   `{NAME}` in a line becomes the value of that constant.
  * - load: starts the vendor's plugin with the settings it gets. Answers with the files of src/Agent that PHP loaded,
  *   what the REST API answers to a visitor, and what the site adds to its public pages.
  *
@@ -27,6 +29,12 @@ putenv( 'WP_TESTS_SKIP_INSTALL=1' );
 // A real site has its own salts. The test settings only have a placeholder, and PHP warns that this one stays.
 define( 'AUTH_KEY', bin2hex( random_bytes( 32 ) ) );
 
+if ( 'errors' === $argv[1] ) {
+	define( 'WP_DEBUG_LOG', sys_get_temp_dir() . '/tl-agent-' . bin2hex( random_bytes( 8 ) ) . '.log' );
+	define( 'ACME_LICENSE_KEY', 'acme-4f7a-91b2-hunter' );
+	define( 'ACME_CACHE_KEY', 'woocommerce' );
+}
+
 require dirname( __DIR__ ) . '/bootstrap.php';
 require __DIR__ . '/AgentSite.php';
 
@@ -40,7 +48,7 @@ if ( 'disabled' === $argv[1] ) {
 	}
 } elseif ( 'agents-off' === $argv[1] ) {
 	AgentSite::start( array( 'enabled' => false ) );
-} elseif ( ! in_array( $argv[1], array( 'load', 'uninstall' ), true ) ) {
+} elseif ( ! in_array( $argv[1], array( 'load', 'uninstall', 'errors' ), true ) ) {
 	AgentSite::start();
 }
 
@@ -80,6 +88,21 @@ if ( 'call' === $argv[1] ) {
 	}
 
 	$answer = isset( rest_get_server()->get_routes()[ AgentSite::ROUTE ] ) ? 'Agent access is not turned off.' : 'ok';
+} elseif ( 'errors' === $argv[1] ) {
+	$constants = array();
+
+	foreach ( get_defined_constants( true )['user'] as $name => $value ) {
+		if ( is_string( $value ) ) {
+			$constants[ '{' . $name . '}' ] = $value;
+		}
+	}
+
+	file_put_contents( WP_DEBUG_LOG, strtr( implode( "\n", $given ), $constants ) . "\n" );
+	$answer = TrustedLogin\Agent\ErrorLog::from_environment()->read( array(), time() );
+	unlink( WP_DEBUG_LOG );
+
+	// The test compares the answer with these.
+	$answer['constants'] = $constants;
 } elseif ( 'uninstall' === $argv[1] ) {
 	define( 'WP_UNINSTALL_PLUGIN', $given['plugin'] );
 	wp_register_plugin_realpath( WP_PLUGIN_DIR . '/' . $given['runs_from'] . '/client.php' );

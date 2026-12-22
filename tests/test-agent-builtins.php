@@ -9,6 +9,8 @@ use TrustedLogin\Agent\Builtins;
 use TrustedLogin\Agent\ErrorLog;
 use TrustedLogin\Agent\Grant;
 use TrustedLogin\Agent\Registry;
+use TrustedLogin\Agent\Secrets;
+use TrustedLogin\Tests\Helpers\AgentProcess;
 use TrustedLogin\Tests\Helpers\AgentTestCase;
 
 require_once __DIR__ . '/Helpers/AgentTestCase.php';
@@ -354,7 +356,7 @@ class TrustedLoginAgentBuiltinsTest extends AgentTestCase {
 		};
 
 		$before = $salts();
-		ErrorLog::collect_secrets();
+		Secrets::for_log();
 
 		if ( ! is_multisite() ) {
 			$this->assertTrue( $this->run_operation( 'tl-php-errors' )['ok'] );
@@ -396,6 +398,7 @@ class TrustedLoginAgentBuiltinsTest extends AgentTestCase {
 					'ini_cfg'        => false,
 					'ini_runtime'    => $this->log_folder . '/debug.log',
 					'secrets'        => array(),
+					'names'          => array(),
 					'abspath'        => ABSPATH,
 					'content_dir'    => $this->log_folder,
 					'forbidden_dirs' => array( WP_PLUGIN_DIR, get_theme_root() ),
@@ -497,13 +500,87 @@ class TrustedLoginAgentBuiltinsTest extends AgentTestCase {
 		}
 		fclose( $file );
 
+		$memory  = memory_get_usage();
 		$started = microtime( true );
+
+		if ( function_exists( 'memory_reset_peak_usage' ) ) {
+			memory_reset_peak_usage();
+		}
+
 		$read    = $this->read_log();
 		$seconds = microtime( true ) - $started;
+
+		if ( function_exists( 'memory_reset_peak_usage' ) ) {
+			$this->assertLessThan( 25 * 1024 * 1024, memory_get_peak_usage() - $memory, 'The log is not read as a whole.' );
+		}
 
 		$this->assertTrue( $read['available'] );
 		$this->assertLessThanOrEqual( (int) ceil( 512 * 1024 / strlen( $line ) ) + 1, $read['lines_scanned'] );
 		$this->assertLessThan( 5, $seconds );
+	}
+
+	public function test_removes_the_secrets_of_the_site_itself() {
+		$name = is_multisite() ? 'update_site_option' : 'update_option';
+		$salt = 'Stored/salt "1" <' . wp_generate_password( 20, false );
+		$name( 'nonce_salt', $salt );
+
+		$process = new AgentProcess( 'errors' );
+		$start   = $this->stamp() . 'PHP Warning:  ';
+		$process->give(
+			array(
+				$start . "one {AUTH_KEY} two {$salt} three " . wp_json_encode( $salt ) . ' four',
+				$start . 'license {ACME_LICENSE_KEY} end',
+				$start . 'database ({DB_NAME}) of ({DB_USER}) on ({DB_HOST}) with ({DB_PASSWORD}) end',
+				$start . 'x in {ABSPATH}wp-content/plugins/woocommerce/a.php on line 2',
+			)
+		);
+		$read = $process->answer();
+		$text = implode( "\n", wp_list_pluck( $read['entries'], 'message' ) );
+
+		$this->assertCount( 4, $read['entries'] );
+		$this->assertStringContainsString( 'one [secret] two [secret] three "[secret]" four', $text );
+		$this->assertStringContainsString( 'license [secret] end', $text );
+		$this->assertStringContainsString( './wp-content/plugins/woocommerce/a.php on line 2', $text, 'A constant that holds the name of a plugin does not hide its files.' );
+
+		foreach ( array( '{DB_NAME}', '{DB_USER}', '{DB_HOST}', '{DB_PASSWORD}' ) as $constant ) {
+			$value = $read['constants'][ $constant ];
+
+			if ( strlen( $value ) >= 4 ) {
+				$this->assertStringNotContainsString( "({$value})", $text );
+			}
+		}
+	}
+
+	public function test_removes_what_a_real_database_error_repeats() {
+		global $wpdb;
+
+		$log = $this->write_log( array() );
+		ini_set( 'error_log', $log );
+		$suppressed = $wpdb->suppress_errors( false );
+		$shown      = $wpdb->hide_errors();
+
+		$wpdb->query( "INSERT INTO {$wpdb->options} (option_name, option_value) VALUES ('O'Brien, 14 Harbour Road', '091 555 0142')" );
+		$wpdb->query( "INSERT INTO {$wpdb->options} (option_name, option_value) SELECT CONCAT('mary.byrne_14_Harbour', n), '' FROM (SELECT 1 AS n UNION ALL SELECT 1) AS twice" );
+		$wpdb->query( "SELECT *\nFROM {$wpdb->options}\nWHERE option_name = 'O'Brien\nHarbour Road'" );
+
+		$wpdb->suppress_errors( $suppressed );
+		$wpdb->show_errors( $shown );
+		ini_set( 'error_log', $this->error_log_before );
+
+		$this->assertStringContainsString( 'Harbour', file_get_contents( $log ), 'WordPress logged the errors.' );
+
+		$this->now = time() + 1;
+		$read      = $this->read_log();
+		$text      = implode( "\n", wp_list_pluck( $read['entries'], 'message' ) );
+
+		$this->assertCount( 3, $read['entries'] );
+		$this->assertStringContainsString( 'Duplicate entry [value] for key', $text );
+		$this->assertSame( 3, substr_count( $text, ' made by ' ), 'Each error names the functions that ran the query.' );
+		$this->assertStringContainsString( __FUNCTION__, $text );
+
+		foreach ( array( 'Brien', 'byrne', 'Harbour', '0142', 'INSERT', 'SELECT' ) as $private ) {
+			$this->assertStringNotContainsString( $private, $text );
+		}
 	}
 
 	public function test_removes_secrets_and_personal_data() {

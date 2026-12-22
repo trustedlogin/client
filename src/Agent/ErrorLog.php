@@ -15,15 +15,23 @@ if ( ! defined( 'ABSPATH' ) ) {
 /**
  * Picks the log file from settings the request cannot influence, reads at
  * most the last 512 KB once, keeps only PHP and database error lines, and
- * cleans each line before shortening it.
+ * has {@see LogCleaner} clean each of them.
  */
 final class ErrorLog {
 
 	const TAIL_BYTES = 524288;
 
-	const LINE_LIMIT = 1000;
-
 	const OUTPUT_LIMIT = 65536;
+
+	/**
+	 * Lines kept of the stack trace of one error.
+	 */
+	const FRAME_LIMIT = 30;
+
+	/**
+	 * Seconds after which no more errors are cleaned. The operation has 10.
+	 */
+	const TIME_LIMIT = 5;
 
 	const LEVELS = array(
 		'PHP Fatal error'          => 'fatal',
@@ -34,14 +42,19 @@ final class ErrorLog {
 		'WordPress database error' => 'database',
 	);
 
-	const SALT_NAMES = array( 'auth', 'secure_auth', 'logged_in', 'nonce' );
-
 	/**
 	 * Settings.
 	 *
 	 * @var array
 	 */
 	private $env;
+
+	/**
+	 * Whether a file belongs to this site, by path.
+	 *
+	 * @var bool[]
+	 */
+	private $files = array();
 
 	/**
 	 * Constructor.
@@ -52,7 +65,8 @@ final class ErrorLog {
 	 *     @type mixed        $wp_debug_log  Value of WP_DEBUG_LOG, or null when undefined.
 	 *     @type string|false $ini_cfg       php.ini error_log (get_cfg_var).
 	 *     @type string|false $ini_runtime   Runtime error_log (ini_get).
-	 *     @type string[]     $secrets       Exact values to remove.
+	 *     @type string[]     $secrets       Values to remove wherever they appear.
+	 *     @type string[]     $names         Values to remove as whole words.
 	 *     @type string       $abspath       ABSPATH.
 	 *     @type string       $content_dir   WP_CONTENT_DIR.
 	 *     @type string[]     $forbidden_dirs Directories the log may not be in.
@@ -72,75 +86,16 @@ final class ErrorLog {
 		$wp_config = file_exists( ABSPATH . 'wp-config.php' ) ? ABSPATH . 'wp-config.php' : dirname( ABSPATH ) . '/wp-config.php';
 
 		return new self(
-			array(
+			Secrets::for_log() + array(
 				'wp_debug_log'   => defined( 'WP_DEBUG_LOG' ) ? WP_DEBUG_LOG : null,
 				'ini_cfg'        => get_cfg_var( 'error_log' ),
 				'ini_runtime'    => ini_get( 'error_log' ),
-				'secrets'        => self::collect_secrets(),
 				'abspath'        => ABSPATH,
 				'content_dir'    => WP_CONTENT_DIR,
 				'forbidden_dirs' => array( WP_PLUGIN_DIR, WPMU_PLUGIN_DIR, get_theme_root() ),
 				'wp_config'      => $wp_config,
 			)
 		);
-	}
-
-	/**
-	 * Database credentials and salts, read without wp_salt(), which writes
-	 * new salt options when they are missing.
-	 *
-	 * @return string[]
-	 */
-	public static function collect_secrets(): array {
-		global $wpdb;
-
-		$values = array();
-
-		foreach ( array( 'DB_PASSWORD', 'DB_USER', 'DB_NAME', 'DB_HOST' ) as $name ) {
-			if ( defined( $name ) ) {
-				$values[] = (string) constant( $name );
-			}
-		}
-
-		foreach ( array_keys( get_defined_constants() ) as $name ) {
-			if ( preg_match( '/_(KEY|SALT)$/', $name ) ) {
-				$value = constant( $name );
-				if ( is_string( $value ) ) {
-					$values[] = $value;
-				}
-			}
-		}
-
-		$option_names = array();
-		foreach ( self::SALT_NAMES as $scheme ) {
-			$option_names[] = $scheme . '_key';
-			$option_names[] = $scheme . '_salt';
-		}
-
-		$in = implode( ',', array_fill( 0, count( $option_names ), '%s' ) );
-
-		// phpcs:disable WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Reads stored salts without the side effects of wp_salt().
-		$stored = $wpdb->get_col( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name IN ({$in})", $option_names ) );
-
-		if ( is_multisite() ) {
-			$stored = array_merge( $stored, $wpdb->get_col( $wpdb->prepare( "SELECT meta_value FROM {$wpdb->sitemeta} WHERE meta_key IN ({$in})", $option_names ) ) );
-		}
-		// phpcs:enable
-
-		foreach ( $stored as $value ) {
-			$values[] = (string) $value;
-		}
-
-		$values = array_values( array_diff( array_unique( $values ), array( '' ) ) );
-
-		usort(
-			$values,
-			function ( $a, $b ) {
-				return strlen( $b ) - strlen( $a );
-			}
-		);
-
-		return $values;
 	}
 
 	/**
@@ -184,18 +139,19 @@ final class ErrorLog {
 			'type'                 => 'object',
 			'additionalProperties' => false,
 			'properties'           => array(
-				'available'     => array( 'type' => 'boolean' ),
-				'reason'        => array(
+				'available'      => array( 'type' => 'boolean' ),
+				'reason'         => array(
 					'type' => 'string',
 					'enum' => array( 'log_unavailable' ),
 				),
-				'source'        => array(
+				'source'         => array(
 					'type' => 'string',
 					'enum' => array( 'wp_debug_log', 'php_ini' ),
 				),
-				'truncated'     => array( 'type' => 'boolean' ),
-				'lines_scanned' => array( 'type' => 'integer' ),
-				'entries'       => array(
+				'truncated'      => array( 'type' => 'boolean' ),
+				'lines_scanned'  => array( 'type' => 'integer' ),
+				'lines_left_out' => array( 'type' => 'integer' ),
+				'entries'        => array(
 					'type'  => 'array',
 					'items' => array(
 						'type'                 => 'object',
@@ -313,12 +269,13 @@ final class ErrorLog {
 	/**
 	 * Runs the operation.
 	 *
-	 * @param array $input Validated input.
-	 * @param int   $now   Current time.
+	 * @param array $input   Validated input.
+	 * @param int   $now     Current time.
+	 * @param float $seconds Time to clean errors in.
 	 *
 	 * @return array
 	 */
-	public function read( array $input, int $now ): array {
+	public function read( array $input, int $now, float $seconds = self::TIME_LIMIT ): array {
 		$since       = (int) ( $input['since_minutes'] ?? 60 );
 		$max_entries = (int) ( $input['max_entries'] ?? 50 );
 		$contains    = isset( $input['contains'] ) ? (string) $input['contains'] : '';
@@ -335,77 +292,99 @@ final class ErrorLog {
 			return self::unavailable();
 		}
 
-		$lines   = '' === $block ? array() : explode( "\n", $block );
-		$scanned = count( $lines );
-		$cutoff  = $now - $since * 60;
-		$records = $this->parse( $lines, $cutoff, 'php_ini' === $file['source'] );
+		$lines   = '' === $block['text'] ? array() : explode( "\n", $block['text'] );
+		$found   = $this->parse( $lines, $now - $since * 60, 'php_ini' === $file['source'] );
+		$stop_at = microtime( true ) + $seconds;
 
-		$merged = array();
-		foreach ( $records as $record ) {
-			$message = $this->clean_record( $record );
+		// When all lines that were read are recent, there are more recent ones before them.
+		$truncated = $block['is_part'] && ! $found['has_old'];
+
+		$cleaner = new LogCleaner( (string) $this->env['abspath'], (string) $this->env['content_dir'], (array) $this->env['secrets'], (array) $this->env['names'] );
+		$cleaned = array();
+		$merged  = array();
+
+		// The newest first, so that running out of time costs the oldest.
+		foreach ( array_reverse( $found['records'] ) as $record ) {
+			$time = $record['time'];
+			unset( $record['time'] );
+			$id = (string) wp_json_encode( $record );
+
+			if ( ! array_key_exists( $id, $cleaned ) ) {
+				if ( microtime( true ) >= $stop_at ) {
+					$truncated = true;
+					break;
+				}
+
+				$cleaned[ $id ] = self::clean( $cleaner, $record );
+			}
+
+			$message = $cleaned[ $id ];
+
+			if ( null === $message ) {
+				$truncated = true;
+				continue;
+			}
 
 			if ( '' !== $contains && false === stripos( $message, $contains ) ) {
 				continue;
 			}
 
-			$key = $record['level'] . "\0" . $message;
+			$key = $record['prefix'] . "\0" . $message;
 
 			if ( isset( $merged[ $key ] ) ) {
 				++$merged[ $key ]['count'];
-				$merged[ $key ]['time'] = max( $merged[ $key ]['time'], $record['time'] );
+				$merged[ $key ]['time'] = max( $merged[ $key ]['time'], $time );
 				continue;
 			}
 
 			$merged[ $key ] = array(
-				'time'    => $record['time'],
-				'level'   => $record['level'],
+				'time'    => $time,
+				'level'   => self::LEVELS[ $record['prefix'] ],
 				'message' => $message,
 				'count'   => 1,
 			);
 		}
 
 		$entries = array_values( $merged );
+		$times   = array_column( $entries, 'time' );
+		$order   = array_keys( $entries );
 
-		usort(
-			$entries,
-			function ( $a, $b ) {
-				return $b['time'] - $a['time'];
-			}
-		);
-
-		$truncated = count( $entries ) > $max_entries;
-		$entries   = array_slice( $entries, 0, $max_entries );
+		array_multisort( $times, SORT_DESC, $order, $entries );
 
 		$kept  = array();
 		$bytes = 200;
 		foreach ( $entries as $entry ) {
 			$size = strlen( (string) wp_json_encode( $entry ) ) + 1;
-			if ( $bytes + $size > self::OUTPUT_LIMIT ) {
+
+			// An entry that does not fit leaves room for smaller ones.
+			if ( count( $kept ) >= $max_entries || $bytes + $size > self::OUTPUT_LIMIT ) {
 				$truncated = true;
-				break;
+				continue;
 			}
+
 			$bytes += $size;
 			$kept[] = $entry;
 		}
 
 		return array(
-			'available'     => true,
-			'source'        => $file['source'],
-			'truncated'     => $truncated,
-			'lines_scanned' => $scanned,
-			'entries'       => $kept,
+			'available'      => true,
+			'source'         => $file['source'],
+			'truncated'      => $truncated,
+			'lines_scanned'  => count( $lines ),
+			'lines_left_out' => $found['left_out'],
+			'entries'        => $kept,
 		);
 	}
 
 	/**
 	 * Reads at most the last 512 KB once, drops the first partial line, and
-	 * removes invalid UTF-8 and control characters.
+	 * removes control characters.
 	 *
 	 * @param string $path File.
 	 *
-	 * @return string|null
+	 * @return array{text: string, is_part: bool}|null
 	 */
-	private function tail( string $path ): ?string {
+	private function tail( string $path ): ?array {
 		// phpcs:disable WordPress.WP.AlternativeFunctions,WordPress.PHP.NoSilencedErrors.Discouraged -- Bounded read of one local log file.
 		$handle = @fopen( $path, 'rb' );
 
@@ -435,79 +414,126 @@ final class ErrorLog {
 			$block   = false === $newline ? '' : substr( $block, $newline + 1 );
 		}
 
-		$block = mb_scrub( $block, 'UTF-8' );
 		$block = str_replace( "\t", ' ', $block );
-		$block = (string) preg_replace( '/[\x00-\x09\x0B-\x1F\x7F]/u', '', $block );
+		$block = preg_replace( '/[\x00-\x09\x0B-\x1F\x7F]/', '', $block );
 
-		return rtrim( $block, "\n" );
+		if ( null === $block ) {
+			return null;
+		}
+
+		return array(
+			'text'    => rtrim( $block, "\n" ),
+			'is_part' => $offset > 0,
+		);
 	}
 
 	/**
-	 * Groups lines into records: a qualifying error line plus, after a fatal,
-	 * its `Stack trace:` and `#N` frame lines.
+	 * Groups lines into errors. PHP writes a time only before the first line
+	 * of a message, so every line up to the next time belongs to it. Of those
+	 * lines only the stack trace of a fatal error, the file and line number,
+	 * and the functions that ran a query are used.
 	 *
 	 * @param string[] $lines    Lines.
 	 * @param int      $cutoff   Oldest time kept.
 	 * @param bool     $php_ini  Whether the log is the php.ini log, which may be shared.
 	 *
-	 * @return array[]
+	 * @return array{records: array[], left_out: int, has_old: bool}
 	 */
 	private function parse( array $lines, int $cutoff, bool $php_ini ): array {
-		$records = array();
-		$current = null;
+		$found = array();
+		$old   = false;
+		$last  = null;
 
-		$pattern = '/^\[(\d{2}-[A-Za-z]{3}-\d{4} \d{2}:\d{2}:\d{2}) ([^\]]+)\] (PHP Fatal error|PHP Parse error|PHP Warning|PHP Notice|PHP Deprecated|WordPress database error):?\s*(.*)$/';
+		$pattern = '/^\[(\d{2}-[A-Za-z]{3}-\d{4} \d{2}:\d{2}:\d{2}) ([^\]]+)\] (?:(PHP Fatal error|PHP Parse error|PHP Warning|PHP Notice|PHP Deprecated|WordPress database error):?\s*)?/';
 
 		foreach ( $lines as $line ) {
-			$line = rtrim( $line, "\r" );
+			// Broken text would make every pattern fail.
+			if ( ! preg_match( '//u', $line ) ) {
+				$line = (string) preg_replace( '/[\x80-\xFF]/', '?', $line );
+			}
 
 			if ( preg_match( $pattern, $line, $m ) ) {
-				if ( $current ) {
-					$records[] = $current;
-				}
-				$current = null;
-
 				$time = self::parse_time( $m[1], $m[2] );
+				$last = null;
 
-				if ( null === $time || $time < $cutoff ) {
-					continue;
+				if ( null !== $time && $time < $cutoff ) {
+					$old = true;
+				} elseif ( null !== $time && isset( $m[3] ) ) {
+					$found[] = array(
+						'time'    => $time,
+						'prefix'  => $m[3],
+						'is_cut'  => false,
+						'callers' => '',
+						'frames'  => array(),
+						'dropped' => 0,
+					) + LogCleaner::split_location( substr( $line, strlen( $m[0] ) ) );
+					$last    = count( $found ) - 1;
 				}
-
-				if ( $php_ini && ! $this->paths_inside_site( $line, true ) ) {
-					continue;
-				}
-
-				$current = array(
-					'time'   => $time,
-					'level'  => self::LEVELS[ $m[3] ],
-					'prefix' => $m[3],
-					'text'   => $m[4],
-					'frames' => array(),
-				);
 				continue;
 			}
 
-			$is_frame = ( 'Stack trace:' === trim( $line ) || preg_match( '/^#\d+ /', $line ) );
+			$line = trim( $line );
 
-			if ( $current && 'fatal' === $current['level'] && $is_frame ) {
-				if ( $php_ini && ! $this->paths_inside_site( $line, false ) ) {
-					continue;
+			if ( null !== $last && '' !== $line ) {
+				$this->add_line( $found[ $last ], $line, $php_ini );
+			}
+		}
+
+		$records = $found;
+
+		if ( $php_ini ) {
+			$records = array_filter(
+				$found,
+				function ( $record ) {
+					return $this->is_file_of_site( $record['path'] );
 				}
-				$current['frames'][] = trim( $line );
-				continue;
-			}
-
-			if ( $current ) {
-				$records[] = $current;
-				$current   = null;
-			}
+			);
 		}
 
-		if ( $current ) {
-			$records[] = $current;
+		return array(
+			'records'  => $records,
+			'left_out' => count( $found ) - count( $records ),
+			'has_old'  => $old,
+		);
+	}
+
+	/**
+	 * Adds a further line of a message to its error.
+	 *
+	 * @param array  $record  Error.
+	 * @param string $line    Line.
+	 * @param bool   $php_ini Whether the log may be shared.
+	 *
+	 * @return void
+	 */
+	private function add_line( array &$record, string $line, bool $php_ini ): void {
+		$is_fatal = 'PHP Fatal error' === $record['prefix'];
+
+		if ( $is_fatal && ( 'Stack trace:' === $line || preg_match( '/^#\d+ /', $line ) ) ) {
+			if ( count( $record['frames'] ) > self::FRAME_LIMIT ) {
+				++$record['dropped'];
+			} elseif ( ! $php_ini || ! preg_match( '/^#\d+ (.+?)\(\d+\): /', $line, $m ) || $this->is_file_of_site( $m[1] ) ) {
+				$record['frames'][] = $line;
+			}
+			return;
 		}
 
-		return $records;
+		if ( 'WordPress database error' === $record['prefix'] ) {
+			$record['is_cut']  = true;
+			$record['callers'] = LogCleaner::callers( $line );
+			return;
+		}
+
+		$location = LogCleaner::split_location( $line );
+
+		if ( $is_fatal && '' !== $location['path'] && 0 === strpos( $line, 'Next ' ) && count( $record['frames'] ) < 2 * self::FRAME_LIMIT ) {
+			// The exception that was thrown because of the first one.
+			$record['frames'][] = $location;
+		} elseif ( '' === $record['path'] && '' !== $location['path'] ) {
+			$record['is_cut'] = true;
+			$record['path']   = $location['path'];
+			$record['line']   = $location['line'];
+		}
 	}
 
 	/**
@@ -531,237 +557,69 @@ final class ErrorLog {
 	}
 
 	/**
-	 * Whether every file path in a line is inside this site's ABSPATH.
+	 * Whether a file belongs to this site and not to another site on the
+	 * server, which can be in a folder of this one.
 	 *
-	 * @param string $line         Line.
-	 * @param bool   $require_path Whether a line with no path is refused.
+	 * @param string $path Path as PHP wrote it.
 	 *
 	 * @return bool
 	 */
-	private function paths_inside_site( string $line, bool $require_path ): bool {
-		$root = realpath( (string) $this->env['abspath'] );
-
-		if ( false === $root ) {
-			return false;
+	private function is_file_of_site( string $path ): bool {
+		if ( isset( $this->files[ $path ] ) ) {
+			return $this->files[ $path ];
 		}
 
-		$root = rtrim( $root, '/' ) . '/';
-
-		if ( ! preg_match_all( '#(?<![\w.:/])(/[^\s:\'"(),]+)#', $line, $m ) ) {
-			return ! $require_path;
-		}
-
-		foreach ( $m[1] as $path ) {
-			$real = @realpath( $path ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
-			if ( false === $real || 0 !== strpos( $real . '/', $root ) ) {
-				return false;
-			}
-		}
-
-		return true;
-	}
-
-	/**
-	 * Cleans a record into its message.
-	 *
-	 * @param array $record Record.
-	 *
-	 * @return string
-	 */
-	private function clean_record( array $record ): string {
-		$lines = array( $this->clean_line( $record['prefix'] . ': ' . $record['text'], false ) );
-
-		foreach ( $record['frames'] as $frame ) {
-			$lines[] = $this->clean_line( $frame, true );
-		}
-
-		return implode( "\n", $lines );
-	}
-
-	/**
-	 * Cleans one line in a fixed order, then shortens it.
-	 *
-	 * @param string $line     Line.
-	 * @param bool   $is_frame Whether it is a stack frame.
-	 *
-	 * @return string
-	 */
-	public function clean_line( string $line, bool $is_frame ): string {
-		// 1. Known secrets.
-		foreach ( (array) $this->env['secrets'] as $secret ) {
-			if ( '' !== $secret ) {
-				$line = str_replace( $secret, '[secret]', $line );
-			}
-		}
-
-		// 2. Database errors keep the message and the calling functions, never the SQL.
-		$for_query = strpos( $line, ' for query ' );
-		if ( false !== $for_query && 0 === strpos( $line, 'WordPress database error' ) ) {
-			$made_by = strrpos( $line, ' made by ', $for_query );
-			$line    = substr( $line, 0, $for_query ) . ( false === $made_by ? '' : substr( $line, $made_by ) );
-		}
-
-		// 3. Stack frame arguments.
-		if ( $is_frame ) {
-			$line = self::strip_frame_args( $line );
-		}
-
-		// 4. Paths.
-		$line = self::clean_paths( $line, (string) $this->env['abspath'] );
-
-		// 5. Patterns.
-		$line = self::clean_patterns( $line );
-
-		// 6. Length.
-		return mb_substr( $line, 0, self::LINE_LIMIT );
-	}
-
-	/**
-	 * Replaces a frame's call arguments with `(...)`.
-	 *
-	 * @param string $line Frame line.
-	 *
-	 * @return string
-	 */
-	private static function strip_frame_args( string $line ): string {
-		if ( ! preg_match( '/^(#\d+ (?:\[internal function\]|.*?\(\d+\)): )(.*)$/', $line, $m ) ) {
-			return $line;
-		}
-
-		$call  = $m[2];
-		$open  = strpos( $call, '(' );
-		$close = strrpos( $call, ')' );
-
-		if ( false === $open || false === $close || $close < $open ) {
-			return $line;
-		}
-
-		return $m[1] . substr( $call, 0, $open ) . '(...)' . substr( $call, $close + 1 );
-	}
-
-	/**
-	 * ABSPATH becomes `./`; other absolute paths keep their last two segments.
-	 *
-	 * @param string $line    Line.
-	 * @param string $abspath ABSPATH.
-	 *
-	 * @return string
-	 */
-	public static function clean_paths( string $line, string $abspath ): string {
-		$roots = array_unique( array_filter( array( $abspath, (string) realpath( $abspath ) ) ) );
-		foreach ( $roots as $root ) {
-			$root = rtrim( $root, '/\\' );
-			if ( '' !== $root ) {
-				$line = str_replace( $root . '/', './', $line );
-			}
-		}
-
-		$shorten = function ( $m ) {
-			$segments = preg_split( '#[/\\\\]+#', trim( $m[0], '/\\' ) );
-			$segments = array_values( array_diff( (array) $segments, array( '' ) ) );
-			$tail     = array_slice( $segments, -2 );
-			return '[path]/' . implode( '/', $tail );
+		$real_path = static function ( $path ) {
+			// An open_basedir refusal must not print a warning.
+			return str_replace( '\\', '/', (string) @realpath( $path ) ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
 		};
 
-		$line = (string) preg_replace_callback( '#(?<![\w.:/\]])/(?:[^\s/:\'"(),]+/)*[^\s/:\'"(),]+#', $shorten, $line );
-		$line = (string) preg_replace_callback( '#\b[A-Za-z]:\\\\(?:[^\s\\\\:\'"(),]+\\\\)*[^\s\\\\:\'"(),]+#', $shorten, $line );
+		$root    = $real_path( (string) $this->env['abspath'] );
+		$file    = $real_path( (string) preg_replace( '/\(\d+\) : eval\(\)\'d code$/D', '', $path ) );
+		$is_ours = '' !== $root && '' !== $path && dirname( $file ) === $root;
 
-		return $line;
-	}
+		foreach ( array( $root . '/wp-admin', $root . '/wp-includes', $real_path( (string) $this->env['content_dir'] ) ) as $folder ) {
+			if ( '' === $root || '' === $path || '' === $folder || 0 !== strpos( $file, $folder . '/' ) ) {
+				continue;
+			}
 
-	/**
-	 * Removes credentials, personal data and identifiers by pattern.
-	 *
-	 * @param string $line Line.
-	 *
-	 * @return string
-	 */
-	public static function clean_patterns( string $line ): string {
-		// URLs lose user info, query string and fragment.
-		$line = (string) preg_replace_callback(
-			'#\b([a-z][a-z0-9+.-]*://)(?:[^\s/@]*@)?([^\s/?\#]+)([^\s?\#]*)(?:\?[^\s\#]*)?(?:\#\S*)?#i',
-			function ( $m ) {
-				return $m[1] . $m[2] . $m[3];
-			},
-			$line
-		);
+			$is_ours = true;
 
-		$line = (string) preg_replace( '/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/', '[email]', $line );
-
-		$line = (string) preg_replace( '/\b(Bearer|Basic)\s+[A-Za-z0-9._~+\/=-]+/i', '$1 [redacted]', $line );
-
-		$line = (string) preg_replace( '/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*/', '[redacted]', $line );
-
-		$line = (string) preg_replace(
-			'/(["\']?)([A-Za-z0-9_.-]*(?:pass|secret|token|auth|key|cookie|session)[A-Za-z0-9_.-]*)\1(\s*[:=]\s*)("[^"]*"|\'[^\']*\'|[^\s,;&}\]]+)/i',
-			'$1$2$1$3[redacted]',
-			$line
-		);
-
-		$line = (string) preg_replace( '/\b(?:sk_live_|rk_live_|ghp_)[A-Za-z0-9]+|\bAKIA[0-9A-Z]{16}\b|\bxox[a-z]-[A-Za-z0-9-]+/', '[redacted]', $line );
-
-		$line = (string) preg_replace( '/\b[0-9a-fA-F]{32,}\b/', '[redacted]', $line );
-
-		$line = (string) preg_replace_callback(
-			'#[A-Za-z0-9+/_-]{40,}={0,2}#',
-			function ( $m ) {
-				$run = $m[0];
-				// Relative paths made only of lowercase words are not credentials.
-				if ( false !== strpos( $run, '/' ) && preg_match( '#^[a-z0-9_/-]+$#', $run ) ) {
-					return $run;
-				}
-				return '[redacted]';
-			},
-			$line
-		);
-
-		$line = (string) preg_replace( '/\b(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3}\b/', '[ip]', $line );
-
-		$line = (string) preg_replace_callback(
-			'/(?<![0-9A-Za-z:])(?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f]{0,4}(?![0-9A-Za-z:])/',
-			function ( $m ) {
-				$candidate = $m[0];
-				$colons    = substr_count( $candidate, ':' );
-				if ( false !== strpos( $candidate, '::' ) || 7 === $colons ) {
-					return filter_var( $candidate, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6 ) ? '[ip]' : $candidate;
-				}
-				return $candidate;
-			},
-			$line
-		);
-
-		$line = (string) preg_replace_callback(
-			'/(?<!\d)\d{13,19}(?!\d)/',
-			function ( $m ) {
-				return self::luhn( $m[0] ) ? '[number]' : $m[0];
-			},
-			$line
-		);
-
-		return $line;
-	}
-
-	/**
-	 * Luhn check.
-	 *
-	 * @param string $digits Digits.
-	 *
-	 * @return bool
-	 */
-	private static function luhn( string $digits ): bool {
-		$sum    = 0;
-		$double = false;
-		for ( $i = strlen( $digits ) - 1; $i >= 0; $i-- ) {
-			$d = (int) $digits[ $i ];
-			if ( $double ) {
-				$d *= 2;
-				if ( $d > 9 ) {
-					$d -= 9;
+			for ( $parent = dirname( $file ); $parent !== $folder; $parent = dirname( $parent ) ) {
+				if ( file_exists( $parent . '/wp-config.php' ) || file_exists( $parent . '/wp-load.php' ) ) {
+					$is_ours = false;
 				}
 			}
-			$sum   += $d;
-			$double = ! $double;
 		}
-		return 0 === $sum % 10;
+
+		$this->files[ $path ] = $is_ours;
+
+		return $is_ours;
+	}
+
+	/**
+	 * Cleans an error into its message.
+	 *
+	 * @param LogCleaner $cleaner Cleaner.
+	 * @param array      $record  Error.
+	 *
+	 * @return string|null Null when it can't be cleaned.
+	 */
+	private static function clean( LogCleaner $cleaner, array $record ): ?string {
+		$lines = array( $cleaner->message( $record['prefix'] . ': ', $record['text'], $record['path'], $record['line'], 'WordPress database error' === $record['prefix'], $record['is_cut'], $record['callers'] ) );
+
+		foreach ( $record['frames'] as $frame ) {
+			$lines[] = is_array( $frame ) ? $cleaner->message( '', $frame['text'], $frame['path'], $frame['line'], false, false ) : $cleaner->frame( $frame );
+		}
+
+		if ( null === $lines[0] ) {
+			return null;
+		}
+
+		if ( $record['dropped'] > 0 ) {
+			$lines[] = "[{$record['dropped']} more frames]";
+		}
+
+		return implode( "\n", array_filter( $lines, 'is_string' ) );
 	}
 }
