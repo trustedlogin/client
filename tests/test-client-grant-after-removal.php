@@ -142,6 +142,69 @@ class ClientGrantAfterRemovalTest extends WP_UnitTestCase {
 		$this->assertTrue( is_user_member_of_blog( $first['user_id'], $other ), 'The other membership stays.' );
 	}
 
+	/**
+	 * WordPress keeps the posts of a user who is taken off a site.
+	 *
+	 * @dataProvider provide_emails
+	 */
+	public function test_the_posts_of_a_removed_support_user_keep_their_author( $email ) {
+		$first = $this->grant( $email );
+		$post  = self::factory()->post->create( array( 'post_author' => $first['user_id'] ) );
+		remove_user_from_blog( $first['user_id'], get_current_blog_id() );
+
+		$second = $this->grant( $email );
+
+		$this->assert_can_log_in( $second );
+		$this->assertSame( $second['user_id'], (int) get_post( $post )->post_author );
+	}
+
+	/**
+	 * @dataProvider provide_emails
+	 */
+	public function test_a_grant_that_fails_leaves_a_removed_support_user_as_they_were( $email ) {
+		$first = $this->grant( $email );
+		$post  = self::factory()->post->create( array( 'post_author' => $first['user_id'] ) );
+		remove_user_from_blog( $first['user_id'], get_current_blog_id() );
+
+		$refuse = static function () {
+			return new \WP_Error( 'http_request_failed', 'No connection.' );
+		};
+		add_filter( 'pre_http_request', $refuse, 20 );
+		$this->assertWPError( $this->grant( $email ) );
+		remove_filter( 'pre_http_request', $refuse, 20 );
+
+		$this->assertSame( 'publish', get_post_status( $post ) );
+		$this->assertInstanceOf( 'WP_User', get_userdata( $first['user_id'] ) );
+		$this->assertFalse( is_user_member_of_blog( $first['user_id'], get_current_blog_id() ) );
+
+		$this->assert_can_log_in( $this->grant( $email ) );
+		$this->assertSame( $first['user_id'], (int) get_post( $post )->post_author );
+	}
+
+	/**
+	 * @dataProvider provide_emails
+	 */
+	public function test_nothing_from_the_removed_access_opens_the_new_one( $email ) {
+		$first   = $this->grant( $email );
+		$user_id = $first['user_id'];
+		wp_set_password( 'chosen by the support user', $user_id );
+		$session = \WP_Session_Tokens::get_instance( $user_id )->create( time() + DAY_IN_SECONDS );
+
+		$has_application_passwords = class_exists( 'WP_Application_Passwords' );
+		if ( $has_application_passwords ) {
+			\WP_Application_Passwords::create_new_application_password( $user_id, array( 'name' => 'script' ) );
+		}
+
+		remove_user_from_blog( $user_id, get_current_blog_id() );
+		$this->assert_can_log_in( $this->grant( $email ) );
+
+		$this->assertFalse( \WP_Session_Tokens::get_instance( $user_id )->verify( $session ) );
+		$this->assertFalse( wp_check_password( 'chosen by the support user', get_userdata( $user_id )->user_pass, $user_id ) );
+		if ( $has_application_passwords ) {
+			$this->assertSame( array(), \WP_Application_Passwords::get_user_application_passwords( $user_id ) );
+		}
+	}
+
 	public function test_a_support_user_with_access_to_another_site_keeps_that_access() {
 		$email = $this->provide_emails()['plain'][0];
 		$other = self::factory()->blog->create();

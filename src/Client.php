@@ -958,7 +958,8 @@ final class Client {
 	/**
 	 * Rolls back a support user whose grant failed partway. On multisite
 	 * the user is removed from the current site, and deleted from the
-	 * network only when they belong to no other site.
+	 * network only when they belong to no other site. A user who had an
+	 * account before the grant keeps it.
 	 *
 	 * @since 1.10.0
 	 *
@@ -978,6 +979,10 @@ final class Client {
 		}
 
 		$this->end_undelivered_agent_access();
+
+		if ( $this->support_user->undo_add_back( $support_user_id ) ) {
+			return;
+		}
 
 		$deleted = wp_delete_user( $support_user_id );
 
