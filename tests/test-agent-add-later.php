@@ -262,6 +262,77 @@ class TrustedLoginAgentAddLaterTest extends AgentTestCase {
 		$this->assertSame( 1, $this->agent->grants()->count_open() );
 	}
 
+	/**
+	 * @dataProvider ways_to_send_agent_access
+	 */
+	public function test_agent_access_that_the_service_could_not_store_ends_and_the_customer_is_told( $send, $emails ) {
+		$send = $send->bindTo( $this, self::class );
+		$send();
+
+		$this->assertStringContainsString( 'TrustedLogin could not store the AI agent access', $this->page() );
+		$this->assertSame( array( 'delivery failed' ), array_values( array_unique( wp_list_pluck( $this->agent->grants()->all(), 'end_reason' ) ) ) );
+		$this->assertNotNull( $this->support()->get_first(), 'Support access works.' );
+		$this->assertCount( $emails, $this->mails );
+	}
+
+	public function ways_to_send_agent_access() {
+		$lose = static function () {
+			AgentSite::$keeps_metadata = array();
+		};
+
+		return array(
+			'with a new grant of support access' => array(
+				function () use ( $lose ) {
+					$lose();
+					$this->assertIsArray( $this->grant_support_access( array( 'tl-environment' ) ) );
+				},
+				0,
+			),
+			'with the button'                    => array(
+				function () use ( $lose ) {
+					$this->grant_support_access();
+					$lose();
+					$this->assertTrue( $this->allow_agent()['success'] );
+				},
+				0,
+			),
+			'again, with an extension'           => array(
+				function () use ( $lose ) {
+					$this->grant_with_agent();
+					$lose();
+					$this->assertIsArray( $this->grant_support_access() );
+				},
+				1,
+			),
+			'in place of an earlier one'         => array(
+				function () use ( $lose ) {
+					$this->grant_with_agent();
+					$lose();
+					$this->assertTrue( $this->allow_agent()['success'] );
+				},
+				1,
+			),
+		);
+	}
+
+	public function test_agent_access_stays_when_the_service_kept_it_or_says_nothing() {
+		foreach ( array( array( 'tl_agent' ), null ) as $kept ) {
+			AgentSite::$keeps_metadata = $kept;
+			$this->grant_with_agent();
+
+			$this->assertStringNotContainsString( 'could not store', $this->page() );
+			$this->assertSame( 1, $this->agent->grants()->count_open() );
+		}
+
+		// Without agent access, nothing is lost.
+		$this->post_agent_form( 'end', $this->agent->grants()->all()[0]['id'] );
+		$this->page();
+		AgentSite::$keeps_metadata = array();
+		$this->grant_support_access();
+
+		$this->assertStringNotContainsString( 'could not store', $this->page() );
+	}
+
 	public function test_the_fields_are_sent_by_a_script_of_their_own() {
 		$this->page();
 

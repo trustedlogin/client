@@ -502,7 +502,7 @@ final class Agent {
 		$format = get_option( 'date_format' ) . ' ' . get_option( 'time_format' );
 
 		foreach ( $this->grants->unemailed( $limit ) as $row ) {
-			if ( ! $this->grants->claim_email( (string) $row['id'] ) || in_array( $row['end_reason'], array( 'replaced', 'delivery failed' ), true ) ) {
+			if ( ! $this->grants->claim_email( (string) $row['id'] ) || 'replaced' === $row['end_reason'] ) {
 				continue;
 			}
 
@@ -1051,7 +1051,7 @@ final class Agent {
 		$delivered = $this->deliver( $row, $ops[1] );
 
 		if ( is_wp_error( $delivered ) ) {
-			$this->grants->end( $row['id'], 'delivery failed' );
+			$this->end_undelivered( $row );
 			return $delivered;
 		}
 
@@ -1124,8 +1124,7 @@ final class Agent {
 		$sealed = $this->seal_handle( $row );
 
 		if ( is_wp_error( $sealed ) ) {
-			$this->grants->end( $row['id'], 'delivery failed' );
-			$this->grants->claim_email( $row['id'] );
+			$this->end_undelivered( $row );
 			return $sealed;
 		}
 
@@ -1141,9 +1140,40 @@ final class Agent {
 	 */
 	public function on_envelope_refused(): void {
 		if ( $this->undelivered ) {
-			$this->grants->end( (string) $this->undelivered['id'], 'delivery failed' );
+			$this->end_undelivered( $this->undelivered );
 			$this->undelivered = null;
 		}
+	}
+
+	/**
+	 * Ends the agent access of the support login, because the TrustedLogin
+	 * service stored its envelope without the handle. The vendor can't start
+	 * a run on this site then, also not with an earlier grant.
+	 *
+	 * @return void
+	 */
+	public function on_handle_lost(): void {
+		$this->on_envelope_refused();
+
+		$support = $this->active_support();
+
+		if ( $support ) {
+			$this->grants->end_with_support( $support['id'], 0, 'delivery failed' );
+		}
+
+		$this->screen->flash( 'error', __( 'TrustedLogin could not store the AI agent access, so agents can\'t use this site. Support access works. You can allow the agent again later.', 'trustedlogin' ) );
+	}
+
+	/**
+	 * Ends a grant the vendor never got. No email is sent for it.
+	 *
+	 * @param array $row Grant row.
+	 *
+	 * @return void
+	 */
+	private function end_undelivered( array $row ): void {
+		$this->grants->end( (string) $row['id'], 'delivery failed' );
+		$this->grants->claim_email( (string) $row['id'] );
 	}
 
 	/**

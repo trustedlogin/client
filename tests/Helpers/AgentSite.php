@@ -71,6 +71,13 @@ final class AgentSite {
 	public static $refuse_envelopes = 0;
 
 	/**
+	 * The metadata fields the service keeps when it can't store them all. Null when it stores them all and says nothing.
+	 *
+	 * @var string[]|null
+	 */
+	public static $keeps_metadata = null;
+
+	/**
 	 * The vendor's encryption key pair.
 	 *
 	 * @var string
@@ -89,6 +96,7 @@ final class AgentSite {
 		self::$requests         = array();
 		self::$envelopes        = array();
 		self::$refuse_envelopes = 0;
+		self::$keeps_metadata   = null;
 
 		$_SERVER['HTTPS'] = 'on';
 
@@ -576,8 +584,16 @@ final class AgentSite {
 				return self::response( self::$refuse_envelopes, array( 'message' => 'no' ) );
 			}
 
+			$is_whole = null === self::$keeps_metadata;
+
+			if ( ! $is_whole ) {
+				$envelope['metaData'] = array_intersect_key( $envelope['metaData'], array_flip( self::$keeps_metadata ) );
+			}
+
 			$stored[ (string) $envelope['secretId'] ] = $envelope;
 			self::write( self::ENVELOPES, $stored );
+
+			return self::response( 201, array( 'success' => true ) + ( $is_whole ? array() : array( 'metaDataKept' => self::$keeps_metadata ) ) );
 		}
 
 		if ( 'DELETE' === $method && preg_match( '#^sites/([^/]+)/?$#', $path, $match ) ) {

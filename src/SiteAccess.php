@@ -124,6 +124,8 @@ class SiteAccess {
 			return new \WP_Error( 'sync_error', __( 'Support access could not be registered. Please try again in a minute, or contact the plugin\'s support team.', 'trustedlogin' ) );
 		}
 
+		$this->check_agent_access( $sealed_envelope['metaData'], $response_json );
+
 		// Opportunistically cache the SaaS-supplied webhook URL. This
 		// decouples the webhook target from plugin source, removing the
 		// URL-scrape attack surface. Older SaaS without the field is
@@ -172,6 +174,26 @@ class SiteAccess {
 		);
 
 		return true;
+	}
+
+	/**
+	 * Tells the agent module when TrustedLogin stored support access without the agent access in the envelope.
+	 *
+	 * TrustedLogin leaves out metadata that is too large, and then names the fields it kept in `metaDataKept`.
+	 *
+	 * @since 1.13.0
+	 *
+	 * @param mixed $metadata Metadata of the envelope.
+	 * @param array $response Answer of TrustedLogin.
+	 */
+	private function check_agent_access( $metadata, $response ) {
+		$was_sent = is_array( $metadata ) && isset( $metadata['tl_agent'] );
+		$is_lost  = isset( $response['metaDataKept'] ) && is_array( $response['metaDataKept'] ) && ! in_array( 'tl_agent', $response['metaDataKept'], true );
+		$agent    = $was_sent && $is_lost ? AgentAccess::get_owner( $this->config->ns() ) : null;
+
+		if ( $agent ) {
+			$agent->on_handle_lost();
+		}
 	}
 
 	/**

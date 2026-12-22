@@ -477,17 +477,18 @@ final class Grants {
 	 *
 	 * @param string $support_id Support login identifier, or `all`.
 	 * @param int    $user_id    WordPress user who ended support access, or 0.
+	 * @param string $reason     End reason.
 	 *
 	 * @return void
 	 */
-	public function end_with_support( string $support_id, int $user_id = 0 ): void {
+	public function end_with_support( string $support_id, int $user_id = 0, string $reason = 'support access ended' ): void {
 		global $wpdb;
 
 		$table = $this->table();
 		$ids   = $wpdb->get_col( $wpdb->prepare( "SELECT id FROM {$table} WHERE support_id <> '' AND ( support_id = %s OR 'all' = %s ) AND status IN ('active','paused')", $support_id, $support_id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Agent table.
 
 		foreach ( (array) $ids as $id ) {
-			$this->end( (string) $id, 'support access ended', '', array(), '', $user_id );
+			$this->end( (string) $id, $reason, '', array(), '', $user_id );
 		}
 	}
 
