@@ -142,6 +142,7 @@ final class Cron {
 
 		// Core's only hourly event, re-created on every `init`.
 		add_action( self::RECONCILE_HOOK, array( $this, 'reconcile' ), 1 );
+		add_action( self::RECONCILE_HOOK, array( $this, 'maintain_agent_access' ), 2 );
 
 		// Covers sites where a plugin that turns off privacy tools has unscheduled that event.
 		add_action( 'admin_init', array( $this, 'maybe_reconcile_without_core_event' ) );
@@ -218,6 +219,20 @@ final class Cron {
 		} catch ( \Error $error ) {
 			$this->logging->log( 'The expired-access sweep failed: ' . $error->getMessage(), __METHOD__, 'error' );
 		}
+	}
+
+	/**
+	 * Hooked Action: ends agent access whose support user is gone, and deletes old call logs.
+	 *
+	 * Runs while the site has agent tables, also after the vendor or the site turned agent access off.
+	 *
+	 * @since 1.13.0
+	 *
+	 * @return void
+	 */
+	public function maintain_agent_access() {
+		$agent_access = new AgentAccess( $this->config->ns() );
+		$agent_access->maintain( $this->config, $this->logging );
 	}
 
 	/**

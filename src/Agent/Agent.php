@@ -185,7 +185,6 @@ final class Agent {
 
 		add_action( 'rest_api_init', array( $this, 'rest_api_init' ) );
 		add_filter( 'map_meta_cap', array( $this, 'map_meta_cap' ), 10, 2 );
-		add_action( Cron::RECONCILE_HOOK, array( $this, 'cron' ), 2 );
 		add_filter( 'trustedlogin/' . $this->ns() . '/envelope/meta', array( $this, 'envelope_meta' ), 20 );
 		// Before Cron::revoke(), also the one of another copy of the SDK: it can wait for the service.
 		add_action( 'trustedlogin/' . $this->ns() . '/access/revoke', array( $this, 'on_revoke' ), 0, 2 );
@@ -431,9 +430,9 @@ final class Agent {
 	}
 
 	/**
-	 * Maintenance from cron and the grant screen: migrate the tables when
-	 * needed, end grants whose support login is gone, reconcile, purge, and
-	 * email the admin about ended grants.
+	 * Maintenance from {@see Cron::maintain_agent_access()} and the grant
+	 * screen: migrate the tables when needed, end grants whose support login is
+	 * gone, reconcile, purge, and email the admin about ended grants.
 	 *
 	 * @return void
 	 */

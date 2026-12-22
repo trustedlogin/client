@@ -2,7 +2,7 @@
 /**
  * A PHP process of its own that a test starts, on the test's database.
  *
- * Usage: php agent-process.php <call|calls|load|disabled|uninstall>
+ * Usage: php agent-process.php <call|calls|load|disabled|agents-off|uninstall>
  *
  * Prints READY once WordPress runs, waits for a line of JSON, and prints RESULT with its answer as JSON.
  *
@@ -10,6 +10,7 @@
  * - calls: sends the signed calls it gets, one after the other. Answers with the code of each refusal and the
  *   database errors.
  * - disabled: turns TrustedLogin off with its constant, then deletes a user (`delete`) or runs the hourly job (`hourly`).
+ * - agents-off: does the same with the vendor's plugin after it turned agent access off.
  * - uninstall: deletes a plugin (`plugin`) as WordPress does, with the SDK of a plugin folder (`runs_from`). Answers
  *   with the report of Client::uninstall().
  * - load: starts the vendor's plugin with the settings it gets. Answers with the files of src/Agent that PHP loaded,
@@ -37,6 +38,8 @@ if ( 'disabled' === $argv[1] ) {
 	} catch ( Exception $exception ) {
 		echo $exception->getMessage() . "\n";
 	}
+} elseif ( 'agents-off' === $argv[1] ) {
+	AgentSite::start( array( 'enabled' => false ) );
 } elseif ( ! in_array( $argv[1], array( 'load', 'uninstall' ), true ) ) {
 	AgentSite::start();
 }
@@ -66,7 +69,7 @@ if ( 'call' === $argv[1] ) {
 	}
 
 	$answer['errors'] = wp_list_pluck( (array) $GLOBALS['EZSQL_ERROR'], 'error_str' );
-} elseif ( 'disabled' === $argv[1] ) {
+} elseif ( in_array( $argv[1], array( 'disabled', 'agents-off' ), true ) ) {
 	if ( ! empty( $given['delete'] ) ) {
 		require_once ABSPATH . 'wp-admin/includes/user.php';
 		wp_delete_user( $given['delete'] );
@@ -76,7 +79,7 @@ if ( 'call' === $argv[1] ) {
 		do_action( TrustedLogin\Cron::RECONCILE_HOOK );
 	}
 
-	$answer = TrustedLogin\Client::is_available( AgentSite::config() ) ? 'TrustedLogin is not turned off' : 'ok';
+	$answer = isset( rest_get_server()->get_routes()[ AgentSite::ROUTE ] ) ? 'Agent access is not turned off.' : 'ok';
 } elseif ( 'uninstall' === $argv[1] ) {
 	define( 'WP_UNINSTALL_PLUGIN', $given['plugin'] );
 	wp_register_plugin_realpath( WP_PLUGIN_DIR . '/' . $given['runs_from'] . '/client.php' );

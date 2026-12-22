@@ -89,6 +89,22 @@ final class AgentAccess {
 	}
 
 	/**
+	 * Runs the hourly job of the agent module on a site that has its tables.
+	 *
+	 * @since 1.13.0
+	 *
+	 * @param Config  $config  Config instance.
+	 * @param Logging $logging Logging instance.
+	 */
+	public function maintain( Config $config, Logging $logging ) {
+
+		if ( $this->get_storage() ) {
+			$agent = new Agent\Agent( $config, $logging, new Remote( $config, $logging ) );
+			$agent->cron();
+		}
+	}
+
+	/**
 	 * Ends all agent access on the current site and removes what it stored, unless another installed plugin uses it.
 	 *
 	 * @since 1.13.0

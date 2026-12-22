@@ -338,30 +338,74 @@ class TrustedLoginAgentEndingTest extends AgentTestCase {
 		$this->assertSame( array( 'ended', 'support access ended' ), array( $row['status'], $row['end_reason'] ) );
 	}
 
-	public function test_the_agent_stays_out_when_the_support_user_went_while_trustedlogin_was_turned_off() {
-		$this->open_run();
+	/**
+	 * How agent access is turned off, as a job of tests/Helpers/agent-process.php.
+	 *
+	 * @return array
+	 */
+	public function ways_to_turn_agents_off() {
+		return array(
+			'with the TRUSTEDLOGIN_DISABLE constant' => array( 'disabled' ),
+			'by an update of the plugin'             => array( 'agents-off' ),
+		);
+	}
 
-		$process = new AgentProcess( 'disabled' );
-		$process->give( array( 'delete' => $this->user_id ) );
+	/**
+	 * Does something in a process where agent access is turned off.
+	 *
+	 * @param string $how   See ways_to_turn_agents_off().
+	 * @param array  $given What the process does.
+	 */
+	private function while_agents_are_off( $how, array $given ) {
+		$process = new AgentProcess( $how );
+		$process->give( $given );
 		$this->assertSame( 'ok', $process->answer() );
 		wp_cache_flush();
+	}
+
+	/**
+	 * @dataProvider ways_to_turn_agents_off
+	 */
+	public function test_the_agent_stays_out_when_the_support_user_went_while_agents_were_turned_off( $how ) {
+		$this->open_run();
+		$this->while_agents_are_off( $how, array( 'delete' => $this->user_id ) );
 
 		$this->assertNull( $this->support()->get_first() );
 		$this->assert_no_more_data();
 	}
 
-	public function test_support_access_that_ran_out_while_trustedlogin_was_turned_off_ends_the_grant() {
+	/**
+	 * @dataProvider ways_to_turn_agents_off
+	 */
+	public function test_support_access_that_ran_out_while_agents_were_turned_off_ends_the_grant( $how ) {
 		$this->open_run();
 		$this->let_support_access_expire();
-
-		$process = new AgentProcess( 'disabled' );
-		$process->give( array( 'hourly' => true ) );
-		$this->assertSame( 'ok', $process->answer() );
-		wp_cache_flush();
+		$this->while_agents_are_off( $how, array( 'hourly' => true ) );
 
 		$this->assertNull( $this->support()->get_first() );
 		$this->assertSame( 'ended', $this->grant_row( $this->grant['id'] )['status'] );
 		$this->assert_no_more_data();
+	}
+
+	/**
+	 * @dataProvider ways_to_turn_agents_off
+	 */
+	public function test_the_hourly_job_goes_on_while_agents_are_turned_off( $how ) {
+		$this->open_run();
+		$old = $this->mint();
+		$this->agent->grants()->end( $old['id'], 'customer' );
+		$this->change_grant( $old['id'], array( 'ended_at' => time() - 91 * DAY_IN_SECONDS ) );
+
+		$this->while_agents_are_off(
+			$how,
+			array(
+				'delete' => $this->user_id,
+				'hourly' => true,
+			)
+		);
+
+		$this->assertSame( 'ended', $this->grant_row( $this->grant['id'] )['status'] );
+		$this->assertSame( array(), $this->grant_row( $old['id'] ), 'A log older than 90 days is deleted.' );
 	}
 
 	public function test_a_database_error_while_looking_for_the_support_login_asks_for_a_new_call() {
