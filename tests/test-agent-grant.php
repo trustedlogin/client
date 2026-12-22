@@ -1,0 +1,451 @@
+<?php
+/**
+ * Request links, the customer's controls and who may use them, and removing the agent data.
+ *
+ * @package TrustedLogin\Client
+ */
+
+use TrustedLogin\Agent\Codec;
+use TrustedLogin\Agent\Link;
+use TrustedLogin\Agent\UnavailableDelivery;
+use TrustedLogin\Tests\Helpers\AgentSite;
+use TrustedLogin\Tests\Helpers\AgentTestCase;
+
+require_once __DIR__ . '/Helpers/AgentTestCase.php';
+
+/**
+ * What a customer sees and does on the Grant Support Access page.
+ *
+ * @group agent
+ */
+class TrustedLoginAgentGrantTest extends AgentTestCase {
+
+	/**
+	 * The Grant Support Access page, with a request link when one is given.
+	 *
+	 * @param array|null $link Link.
+	 *
+	 * @return string HTML.
+	 */
+	private function page( ?array $link = null ) {
+		if ( $link ) {
+			$_GET['tl_req'] = $link['req'];
+			$_GET['tl_sig'] = $link['sig'];
+		}
+
+		$form = AgentSite::property( AgentSite::property( $this->client, 'admin' ), 'form' );
+		$html = $form->get_auth_screen();
+		$_GET = array();
+
+		return $html;
+	}
+
+	/**
+	 * Checks a link against the vendor's published keys.
+	 *
+	 * @param array $link Link.
+	 *
+	 * @return array|WP_Error
+	 */
+	private function verify( array $link ) {
+		return Link::verify( $this->agent, $link['req'], $link['sig'], $this->agent->keys()->fetch(), time() );
+	}
+
+	/**
+	 * Creates a user with these capabilities only and logs them in.
+	 *
+	 * @param string[] $capabilities Capabilities.
+	 *
+	 * @return int User ID.
+	 */
+	private function log_in_with( array $capabilities ) {
+		$user = self::factory()->user->create_and_get( array( 'role' => 'subscriber' ) );
+
+		array_map( array( $user, 'add_cap' ), $capabilities );
+		wp_set_current_user( $user->ID );
+
+		return $user->ID;
+	}
+
+	public function test_the_key_list_is_fetched_with_the_sdk_user_agent() {
+		$this->assertIsArray( $this->agent->keys()->fetch() );
+
+		$request = end( AgentSite::$requests );
+
+		$this->assertStringContainsString( '/trustedlogin/v1/signature_keys', $request['url'] );
+		$this->assertStringStartsWith( 'TrustedLogin-SDK/', $request['args']['user-agent'] );
+	}
+
+	public function test_a_signed_link_is_accepted_with_the_vendors_key() {
+		$link = $this->verify( $this->request_link() );
+
+		$this->assertIsArray( $link );
+		$this->assertSame( $this->key['public_key'], $link['key_pub'] );
+	}
+
+	public function test_a_link_for_another_site_is_refused_and_names_that_site() {
+		$refused = $this->verify( $this->request_link( array( 'audience' => 'https://staging.example.com' ) ) );
+
+		$this->assertWPError( $refused );
+		$this->assertStringContainsString( 'https://staging.example.com', $refused->get_error_message() );
+	}
+
+	public function test_a_link_is_refused_when_it_is_old_unknown_or_changed() {
+		$retired = self::new_key();
+		$this->publish_keys( $this->key, $retired );
+
+		$expired = $this->verify( $this->request_link( array( 'expires_at' => time() - 1 ) ) );
+		$unknown = $this->verify( $this->request_link( array( 'operations' => array( 'tl-environment', 'drop-tables' ) ) ) );
+
+		$this->assertWPError( $expired );
+		$this->assertSame( 'link_expired', $expired->get_error_code() );
+		$this->assertWPError( $unknown );
+		$this->assertSame( 'link_operation', $unknown->get_error_code() );
+
+		$this->assertWPError( $this->verify( $this->request_link( array( 'expires_at' => time() + 3 * DAY_IN_SECONDS ) ) ), 'A link works for at most 24 hours.' );
+		$this->assertWPError( $this->verify( $this->request_link( array( 'ns' => 'other-vendor' ) ) ), 'It is for this vendor.' );
+		$this->assertWPError( $this->verify( $this->request_link( array(), $retired ) ), 'Its key is active.' );
+		$this->assertWPError( $this->verify( $this->request_link( array( 'key_id' => $this->key['id'] ), self::new_key() ) ), 'Its key is on the list.' );
+
+		$changed        = $this->request_link();
+		$changed['req'] = Codec::b64url_encode( Codec::canonical_json( array_merge( $changed['payload'], array( 'operations' => array( 'tl-plugins' ) ) ) ) );
+
+		$this->assertWPError( $this->verify( $changed ), 'It is as the vendor signed it.' );
+	}
+
+	public function test_the_page_shows_what_the_link_asks_for() {
+		$html = $this->page( $this->request_link() );
+
+		$this->assertStringContainsString( 'id="tl-agent-request"', $html );
+		$this->assertStringContainsString( 'class="tl-acme-support-auth ', $html );
+		$this->assertLessThan( strpos( $html, 'class="tl-acme-support-auth ' ), strpos( $html, 'id="tl-agent-request"' ), 'The request is above the support login form.' );
+
+		$this->assertStringContainsString( 'button-trustedlogin-acme-support', $html );
+		$this->assertStringContainsString( 'Grant Acme Access', $html, 'The support login button is still there.' );
+
+		$this->assertStringContainsString( 'Read the site environment', $html );
+		$this->assertStringContainsString( 'Read Acme settings', $html );
+		$this->assertMatchesRegularExpression( '/value="tl-environment" checked="checked"/', $html );
+
+		if ( ! is_multisite() ) {
+			$this->assertStringContainsString( 'Read recent PHP errors', $html );
+			$this->assertMatchesRegularExpression( '/value="tl-php-errors"\s*\/>/', $html, 'A sensitive action is not ticked.' );
+			$this->assertStringContainsString( 'cleaning cannot be perfect', $html );
+		}
+
+		$this->assertStringContainsString( 'settings page is blank', $html );
+		$this->assertStringContainsString( 'TICKET-LINK', $html );
+		$this->assertStringContainsString( 'Access lasts 24 hours.', $html );
+		$this->assertStringNotContainsString( 'name="duration"', $html );
+		$this->assertMatchesRegularExpression( '/name="inactivity".*value="86400" selected/s', $html );
+		$this->assertStringContainsString( 'value="3600"', $html );
+		$this->assertStringContainsString( 'value="259200"', $html );
+		$this->assertStringNotContainsString( 'value="604800"', $html );
+	}
+
+	public function test_the_request_promises_only_the_ticked_actions() {
+		$link           = $this->request_link( array( 'actor_type' => 'staff' ) );
+		$_GET['tl_req'] = $link['req'];
+		$_GET['tl_sig'] = $link['sig'];
+		$html           = $this->agent->screen()->request_panel_html();
+
+		$this->assertStringContainsString( 'id="tl-agent-request"', $html );
+		$this->assertStringNotContainsStringIgnoringCase( 'read only', $html );
+		$this->assertStringNotContainsStringIgnoringCase( 'read-only', $html );
+		$this->assertStringContainsStringIgnoringCase( 'only run the actions', $html );
+	}
+
+	public function test_the_page_warns_only_when_the_site_cannot_reach_its_agent_address() {
+		$warning = 'could not reach its own agent address';
+
+		$this->assertTrue( $this->agent->screen()->loopback_ok() );
+		$this->assertStringNotContainsString( $warning, $this->page( $this->request_link() ) );
+
+		$block = static function ( $answer, $args, $url ) {
+			return 0 === strpos( $url, AgentSite::HOME ) ? new WP_Error( 'blocked', 'Blocked.' ) : $answer;
+		};
+		add_filter( 'pre_http_request', $block, PHP_INT_MAX, 3 );
+
+		$this->assertFalse( $this->agent->screen()->loopback_ok() );
+		$this->assertStringContainsString( $warning, $this->page( $this->request_link() ) );
+	}
+
+	public function test_without_a_link_the_page_has_no_request() {
+		$this->assertStringNotContainsString( 'id="tl-agent-request"', $this->page() );
+	}
+
+	public function test_granting_from_a_link_allows_only_ticked_and_requested_actions() {
+		$this->collect_deliveries();
+
+		$link  = $this->verify( $this->request_link() );
+		$grant = $this->agent->grant( $link, array( 'tl-environment', 'get-settings', 'not-requested' ), DAY_IN_SECONDS );
+
+		$this->assertIsArray( $grant );
+		$this->assertSame( 'active', $grant['status'] );
+
+		$operations = json_decode( $grant['operations'], true );
+
+		$this->assertSame( array( 'tl-environment', 'get-settings' ), array_keys( $operations ) );
+		$this->assertSame( $this->agent->registry()->get( 'get-settings' )['hash'], $operations['get-settings'] );
+		$this->assertSame( $this->key['id'], $grant['key_id'] );
+		$this->assertSame( $this->key['public_key'], $grant['key_pub'] );
+		$this->assertSame( 2, $this->count_rows( 'slots', $grant['id'] ) );
+		$this->assertSame( array( 'grant(granted)' ), $this->event_names( $grant['id'] ) );
+		$this->assertSame( 'https://tl-customer.test', $grant['audience'] );
+
+		$this->assertEqualsWithDelta( DAY_IN_SECONDS, $grant['expires_at'] - $grant['created_at'], 2, 'Without support access it lasts 24 hours.' );
+		$this->assertSame( DAY_IN_SECONDS, (int) $grant['inactivity_seconds'] );
+		$this->assertSame( '', (string) $grant['support_id'] );
+	}
+
+	public function test_the_vendor_gets_the_grant_sealed_to_its_key() {
+		$delivery = $this->collect_deliveries();
+		$link     = $this->verify( $this->request_link() );
+		$grant    = $this->agent->grant( $link, array( 'tl-environment', 'get-settings' ), DAY_IN_SECONDS );
+
+		$this->assertCount( 1, $delivery->sent );
+		$this->assertSame( 'acme-support', $delivery->sent[0]['ns'] );
+
+		$text = (string) sodium_crypto_box_seal_open( $delivery->sent[0]['sealed'], AgentSite::box() );
+		$data = json_decode( $text, true );
+
+		$this->assertIsArray( $data );
+		$this->assertSame( Codec::canonical_json( json_decode( $text ) ), $text );
+		$this->assertSame( array( 'audience', 'blog_id', 'expires_at', 'grant_id', 'inactivity_seconds', 'key_id', 'ns', 'operations', 'request_id', 'run_ref', 'v' ), array_keys( $data ) );
+		$this->assertSame( $grant['id'], $data['grant_id'] );
+		$this->assertSame( $link['run_ref'], $data['run_ref'] );
+		$this->assertSame( 1, $data['blog_id'] );
+		$this->assertSame( array( 'description', 'hash', 'input_schema', 'label', 'sensitive' ), array_keys( $data['operations']['tl-environment'] ) );
+		$this->assertStringContainsString( '"input_schema":{}', $text );
+	}
+
+	public function test_a_link_works_once() {
+		$this->collect_deliveries();
+
+		$request = $this->request_link();
+		$link    = $this->verify( $request );
+
+		$this->assertIsArray( $this->agent->grant( $link, array( 'tl-environment' ), DAY_IN_SECONDS ) );
+
+		$again = $this->verify( $request );
+
+		$this->assertWPError( $again );
+		$this->assertSame( 'request_used', $again->get_error_code() );
+		$this->assertWPError( $this->agent->grant( $link, array( 'tl-environment' ), DAY_IN_SECONDS ) );
+	}
+
+	public function test_a_grant_that_did_not_reach_the_vendor_ends() {
+		global $wpdb;
+
+		$this->collect_deliveries( new WP_Error( 'delivery_failed', 'x' ) );
+		$link = $this->verify( $this->request_link() );
+
+		$this->assertWPError( $this->agent->grant( $link, array( 'tl-environment' ), DAY_IN_SECONDS ) );
+
+		$grant = $wpdb->get_row( $wpdb->prepare( "SELECT status, end_reason FROM {$this->agent->storage()->table( 'grants' )} WHERE request_id = %s", $link['request_id'] ), ARRAY_A );
+
+		$this->assertSame(
+			array(
+				'status'     => 'ended',
+				'end_reason' => 'delivery failed',
+			),
+			$grant
+		);
+	}
+
+	public function test_a_production_site_cannot_deliver_a_request_link_grant() {
+		$answer = ( new UnavailableDelivery() )->deliver( 'acme-support', 'x' );
+
+		$this->assertWPError( $answer );
+		$this->assertSame( 'delivery_unavailable', $answer->get_error_code() );
+	}
+
+	public function test_a_customer_can_pause_resume_extend_and_end_a_grant() {
+		$grants = $this->agent->grants();
+		$id     = $this->mint()['id'];
+		$status = function () use ( $id ) {
+			return $this->grant_row( $id )['status'];
+		};
+
+		$this->assertTrue( $grants->pause( $id, 'customer' ) );
+		$this->assertSame( 'paused', $status() );
+		$this->assertFalse( $grants->pause( $id, 'customer' ), 'A paused grant is not paused again.' );
+		$this->assertTrue( $grants->resume( $id ) );
+		$this->assertSame( 'active', $status() );
+
+		$before = (int) $this->grant_row( $id )['expires_at'];
+
+		$this->assertGreaterThan( $before, $grants->extend( $id ) );
+
+		$old_grant = array(
+			'created_at' => time() - 6 * DAY_IN_SECONDS - 12 * HOUR_IN_SECONDS,
+			'expires_at' => time() + HOUR_IN_SECONDS,
+		);
+		$this->change_grant( $id, $old_grant );
+
+		$this->assertNotFalse( $grants->extend( $id ) );
+		$this->assertGreaterThan( $old_grant['created_at'] + 7 * DAY_IN_SECONDS, (int) $this->grant_row( $id )['expires_at'], 'A grant can be a week old.' );
+
+		$this->assertTrue( $grants->end( $id, 'customer' ) );
+		$this->assertSame( 'ended', $status() );
+
+		$this->assertFalse( $grants->resume( $id ) );
+		$this->assertFalse( $grants->pause( $id, 'customer' ) );
+		$this->assertFalse( $grants->extend( $id ) );
+		$this->assertFalse( $grants->end( $id, 'again' ), 'An ended grant stays as it is.' );
+
+		$events = $this->event_names( $id );
+
+		$this->assertContains( 'pause(customer)', $events );
+		$this->assertContains( 'resume(customer)', $events );
+		$this->assertCount( 2, preg_grep( '/^extend/', $events ) );
+		$this->assertContains( 'end(customer)', $events );
+		$this->assertSame( 4, (int) $this->grant_row( $id )['epoch'], 'Pause, resume and end each raise the epoch.' );
+	}
+
+	public function test_only_the_grant_capability_allows_granting() {
+		$capability = $this->agent->grant_capability();
+
+		$this->assertTrue( current_user_can( $capability ) );
+
+		add_filter(
+			'trustedlogin/acme-support/agent/grant_capability',
+			static function () {
+				return 'do_not_allow';
+			}
+		);
+
+		$this->assertFalse( current_user_can( $capability ) );
+		$this->assertTrue( $this->agent->current_user_can_stop(), 'An administrator can still stop access.' );
+
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'editor' ) ) );
+
+		$this->assertFalse( current_user_can( $capability ) );
+		$this->assertFalse( $this->agent->current_user_can_stop() );
+	}
+
+	public function test_an_editor_cannot_grant() {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'editor' ) ) );
+
+		$this->assertFalse( current_user_can( $this->agent->grant_capability() ) );
+	}
+
+	public function test_ending_needs_manage_options_and_resuming_needs_the_grant_capability() {
+		add_filter(
+			'trustedlogin/acme-support/agent/grant_capability',
+			static function () {
+				return 'do_not_allow';
+			}
+		);
+
+		$ended = $this->mint()['id'];
+		$page  = $this->post_agent_form( 'end', $ended );
+
+		$this->assertSame( 'ended', $this->grant_row( $ended )['status'] );
+		$this->assertStringContainsString( 'page=grant-acme-support-access', $page );
+
+		$paused = $this->mint()['id'];
+		$this->agent->grants()->pause( $paused, 'customer' );
+		$this->post_agent_form( 'resume', $paused );
+
+		$this->assertSame( 'paused', $this->grant_row( $paused )['status'] );
+
+		remove_all_filters( 'trustedlogin/acme-support/agent/grant_capability' );
+		$this->post_agent_form( 'resume', $paused );
+
+		$this->assertSame( 'active', $this->grant_row( $paused )['status'] );
+	}
+
+	public function test_the_page_has_one_list_with_the_agent_grants() {
+		$this->mint();
+		$html = $this->page();
+
+		$this->assertSame( 1, substr_count( $html, 'id="tl-agent-access-list"' ) );
+
+		foreach ( array( 'TICKET-1', '>AI agent<', 'name="tl_agent_pause"', '<summary>Call log</summary>', 'tl-agent-revoke-all', 'revoke-tl=acme-support' ) as $part ) {
+			$this->assertStringContainsString( $part, $html );
+		}
+	}
+
+	public function test_a_user_who_cannot_create_users_sees_only_agent_access() {
+		$this->mint();
+		$this->log_in_with( array( 'manage_options' ) );
+		$html = $this->page( $this->request_link() );
+
+		foreach ( array( 'TICKET-1', 'name="tl_agent_end"', 'name="tl_agent_end_all"' ) as $part ) {
+			$this->assertStringContainsString( $part, $html );
+		}
+
+		foreach ( array( 'button-trustedlogin-acme-support', 'tl-acme-support-auth__body', 'revoke-tl=' ) as $part ) {
+			$this->assertStringNotContainsString( $part, $html );
+		}
+	}
+
+	public function test_a_user_who_cannot_manage_options_sees_and_changes_no_agent_access() {
+		update_site_option( 'add_new_users', 1 );
+
+		$grant = $this->mint();
+		$this->log_in_with( array( 'create_users', 'delete_users', 'list_users' ) );
+		$html = $this->page( $this->request_link() );
+
+		$this->assertStringContainsString( 'button-trustedlogin-acme-support', $html );
+		$this->assertStringContainsString( 'You do not have permission to grant agent access', $html );
+		$this->assertStringNotContainsString( 'TICKET-1', $html );
+		$this->assertStringNotContainsString( 'id="tl-agent-request"', $html );
+
+		$this->post_agent_form( 'end', $grant['id'] );
+
+		$this->assertSame( 'active', $this->grant_row( $grant['id'] )['status'] );
+
+		do_action( 'trustedlogin/acme-support/access/revoke', 'all' );
+
+		$this->assertSame( 'active', $this->grant_row( $grant['id'] )['status'], 'Revoke all leaves what this user cannot stop.' );
+	}
+
+	public function test_revoke_all_ends_active_and_paused_agent_grants() {
+		$active = $this->mint()['id'];
+		$paused = $this->mint()['id'];
+		$this->agent->grants()->pause( $paused, 'customer' );
+
+		do_action( 'trustedlogin/acme-support/access/revoke', 'all' );
+
+		$this->assertSame( 'ended', $this->grant_row( $active )['status'] );
+		$this->assertSame( 'ended', $this->grant_row( $paused )['status'] );
+		$this->assertContains( 'end(customer)', $this->event_names( $paused ) );
+	}
+
+	public function test_end_all_agent_access_works_without_create_users() {
+		$grant = $this->mint();
+		$this->log_in_with( array( 'manage_options' ) );
+		$this->post_agent_form( 'end_all' );
+
+		$this->assertSame( 'ended', $this->grant_row( $grant['id'] )['status'] );
+	}
+
+	public function test_the_old_page_address_redirects_with_its_link() {
+		$_GET = array(
+			'page'   => 'trustedlogin-agent-acme-support',
+			'tl_req' => 'abc',
+			'tl_sig' => 'def',
+		);
+
+		$this->assertSame(
+			'https://tl-customer.test/wp-admin/admin.php?page=grant-acme-support-access&tl_req=abc&tl_sig=def',
+			$this->redirect_of( array( $this->agent->screen(), 'redirect_legacy_page' ) )
+		);
+	}
+
+	public function test_uninstall_removes_the_tables_and_options() {
+		global $wpdb;
+
+		$storage = $this->agent->storage();
+		$removed = $this->agent->uninstall();
+
+		$this->assertSame( 4, $removed['tables'] );
+		$this->assertNull( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $storage->table( 'grants' ) ) ) ) );
+		$this->assertSame( 0, (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->options} WHERE option_name LIKE %s", $wpdb->esc_like( $storage->option( '' ) ) . '%' ) ) );
+		$this->assertFalse( $storage->ready() );
+		$this->assertSame( '', $storage->install() );
+		$this->assertTrue( $storage->ready(), 'The tables can be created again.' );
+	}
+}

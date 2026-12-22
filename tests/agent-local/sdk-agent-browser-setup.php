@@ -10,8 +10,9 @@ use TrustedLogin\Agent\Codec;
 
 global $wpdb;
 $agent = sdk_agent();
-$agent->storage()->install( true );
 sdk_agent_cleanup();
+$agent->uninstall();
+$agent->storage()->install( true );
 delete_option( 'tl_local_saas_stub_calls' );
 
 $_SERVER['HTTPS'] = 'on';

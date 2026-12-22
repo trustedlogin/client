@@ -1,0 +1,71 @@
+<?php
+/**
+ * A PHP process of its own that a test starts, on the test's database.
+ *
+ * Usage: php agent-process.php <call|load>
+ *
+ * Prints READY once WordPress runs, waits for a line of JSON, and prints RESULT with its answer as JSON.
+ *
+ * - call: sends the signed call it gets. Lets a test send calls at the same time.
+ * - load: starts the vendor's plugin with the settings it gets. Answers with the files of src/Agent that PHP loaded,
+ *   what the REST API answers to a visitor, and what the site adds to its public pages.
+ *
+ * @package TrustedLogin\Client
+ */
+
+use TrustedLogin\Tests\Helpers\AgentSite;
+
+// The test's own process has installed WordPress.
+putenv( 'WP_TESTS_SKIP_INSTALL=1' );
+
+// A real site has its own salts. The test settings only have a placeholder, and PHP warns that this one stays.
+define( 'AUTH_KEY', bin2hex( random_bytes( 32 ) ) );
+
+require dirname( __DIR__ ) . '/bootstrap.php';
+require __DIR__ . '/AgentSite.php';
+
+if ( 'call' === $argv[1] ) {
+	AgentSite::start();
+}
+
+echo "READY\n";
+
+$given = json_decode( (string) fgets( STDIN ), true );
+
+if ( 'call' === $argv[1] ) {
+	$answer = AgentSite::call( $given );
+} else {
+	$GLOBALS['wp_version'] = $given['wp_version'];
+
+	$client = new TrustedLogin\Client( AgentSite::config( $given['agent'] ) );
+	do_action( 'admin_menu' );
+	do_action( 'admin_init' );
+	rest_get_server();
+
+	$folder = dirname( __DIR__, 2 ) . '/src/Agent/';
+	$answer = array(
+		'files' => array(),
+		'rest'  => array(),
+	);
+
+	foreach ( get_included_files() as $file ) {
+		if ( 0 === strpos( $file, $folder ) ) {
+			$answer['files'][] = substr( $file, strlen( $folder ) );
+		}
+	}
+
+	foreach ( array( 'GET /', 'GET /wp/v2/posts', 'POST /wp/v2/posts', 'GET /wp/v2/users/me', 'POST ' . AgentSite::ROUTE ) as $line ) {
+		list( $method, $route ) = explode( ' ', $line );
+
+		$response = rest_do_request( new WP_REST_Request( $method, $route ) );
+
+		$answer['rest'][ $line ] = array( $response->get_status(), $response->get_data() );
+	}
+
+	ob_start();
+	wp_head();
+	wp_footer();
+	$answer['page'] = ob_get_clean();
+}
+
+echo 'RESULT ' . wp_json_encode( $answer ) . "\n";

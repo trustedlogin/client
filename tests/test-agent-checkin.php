@@ -1,0 +1,173 @@
+<?php
+/**
+ * Each agent run counts as one support login at the TrustedLogin service.
+ *
+ * @package TrustedLogin\Client
+ */
+
+use TrustedLogin\Agent\Codec;
+use TrustedLogin\Tests\Helpers\AgentSite;
+use TrustedLogin\Tests\Helpers\AgentTestCase;
+
+require_once __DIR__ . '/Helpers/AgentTestCase.php';
+
+/**
+ * The service holds a login when the vendor reads the site's envelope, and counts it when the site checks the run in.
+ *
+ * @group agent
+ */
+class TrustedLoginAgentCheckInTest extends AgentTestCase {
+
+	/**
+	 * The agent grant made with support access.
+	 *
+	 * @var array
+	 */
+	private $grant;
+
+	/**
+	 * Secret ID of the support login.
+	 *
+	 * @var string
+	 */
+	private $secret_id;
+
+	public function setUp(): void {
+		parent::setUp();
+
+		$this->grant     = $this->grant_with_agent();
+		$this->secret_id = $this->support()->get_secret_id( $this->support_id() );
+
+		$this->assertNotEmpty( $this->secret_id );
+	}
+
+	/**
+	 * Starts a run: the vendor reads the envelope, so the service holds one login.
+	 *
+	 * @return string Run ID.
+	 */
+	private function start_run() {
+		AgentSite::write( AgentSite::HOLDS, array_merge( AgentSite::read_list( AgentSite::HOLDS ), array( $this->secret_id ) ) );
+
+		return Codec::random_id();
+	}
+
+	/**
+	 * Signs a call of a run.
+	 *
+	 * @param string $run       Run ID.
+	 * @param string $operation Operation.
+	 *
+	 * @return array
+	 */
+	private function sign_for_run( $run, $operation = 'tl-environment' ) {
+		$actor = array(
+			'approved_by'    => 'Vendor Admin',
+			'connector_user' => 12,
+			'id'             => 'bot-1',
+			'run'            => $run,
+			'type'           => 'bot',
+		);
+
+		return $this->sign( $this->grant, $operation, array(), array( 'actor' => $actor ) );
+	}
+
+	/**
+	 * Fails unless the service received this many check-ins and counted this many logins.
+	 *
+	 * @param int $checkins Check-ins.
+	 * @param int $logins   Logins.
+	 */
+	private function assert_counted( $checkins, $logins ) {
+		$this->assertCount( $checkins, AgentSite::read_list( AgentSite::CHECKINS ), 'Check-ins received.' );
+		$this->assertCount( $logins, AgentSite::read_list( AgentSite::LOGINS ), 'Logins counted.' );
+	}
+
+	public function test_a_run_checks_in_once() {
+		$run = $this->start_run();
+
+		for ( $i = 0; $i < 3; $i++ ) {
+			$this->assertSame( 200, AgentSite::call( $this->sign_for_run( $run ) )[0] );
+		}
+
+		$this->assert_counted( 1, 1 );
+		$this->assertSame( array(), AgentSite::read_list( AgentSite::HOLDS ), 'The held login is used.' );
+
+		$checkin = AgentSite::read_list( AgentSite::CHECKINS )[0];
+		$body    = $checkin['body'];
+
+		$this->assertSame( $this->secret_id, $checkin['secret_id'] );
+		$this->assertSame( array(), $checkin['errors'], 'The service takes the body.' );
+		$this->assertSame( 204, $checkin['status'] );
+		$this->assertEqualsWithDelta( time(), $body['timestamp'], 120 );
+		$this->assertNotSame( '', $body['user_agent'] );
+		$this->assertArrayHasKey( 'user_ip', $body );
+		$this->assertSame( get_site_url(), $body['site_url'] );
+
+		$events = $this->events( $this->grant['id'], 'checkin' );
+
+		$this->assertCount( 1, $events );
+		$this->assertSame( $run, $events[0]['run_id'] );
+		$this->assertSame( 'Vendor Admin', $events[0]['actor_approved_by'] );
+	}
+
+	public function test_a_later_run_checks_in_again() {
+		foreach ( array( $this->start_run(), $this->start_run() ) as $run ) {
+			$this->assertSame( 200, AgentSite::call( $this->sign_for_run( $run ) )[0] );
+			$this->assertSame( 200, AgentSite::call( $this->sign_for_run( $run ) )[0] );
+		}
+
+		$this->assert_counted( 2, 2 );
+	}
+
+	public function test_first_calls_at_the_same_time_check_in_once() {
+		$run     = $this->start_run();
+		$answers = $this->call_at_once( array( $this->sign_for_run( $run ), $this->sign_for_run( $run ), $this->sign_for_run( $run ) ) );
+		$worked  = 0;
+
+		foreach ( $answers as $answer ) {
+			if ( 200 === $answer[0] ) {
+				++$worked;
+			} else {
+				$this->assertSame( array( 429, 'busy' ), array( $answer[0], $answer[1]['code'] ) );
+			}
+		}
+
+		$this->assertGreaterThanOrEqual( 1, $worked );
+		$this->assert_counted( 1, 1 );
+	}
+
+	public function test_nothing_runs_until_the_service_answers() {
+		$run = $this->start_run();
+
+		AgentSite::write( AgentSite::CHECKIN_FAILS, 503 );
+		$refused = AgentSite::call( $this->sign_for_run( $run ) );
+
+		$this->assertSame( array( 503, 'checkin_failed' ), array( $refused[0], $refused[1]['code'] ) );
+		$this->assertCount( 0, $this->events( $this->grant['id'], 'intent' ) );
+		$this->assertCount( 0, $this->events( $this->grant['id'], 'outcome' ) );
+		$this->assert_counted( 1, 0 );
+		$this->assertCount( 1, AgentSite::read_list( AgentSite::HOLDS ), 'The held login waits.' );
+
+		AgentSite::write( AgentSite::CHECKIN_FAILS, null );
+
+		$this->assertSame( 200, AgentSite::call( $this->sign_for_run( $run ) )[0] );
+		$this->assertSame( 200, AgentSite::call( $this->sign_for_run( $run ) )[0] );
+		$this->assert_counted( 2, 1 );
+	}
+
+	public function test_a_request_link_grant_does_not_check_in() {
+		$this->collect_deliveries();
+		$grant = $this->grant_from_link();
+
+		$this->assertIsArray( $grant );
+		$this->assertNotSame( '', (string) $grant['support_id'], 'It lives with support access.' );
+		$this->assertSame( 200, $this->call( $grant )[0] );
+		$this->assert_counted( 0, 0 );
+	}
+
+	public function test_ending_the_grant_does_not_check_in() {
+		$this->assertSame( 200, AgentSite::call( $this->sign_for_run( Codec::random_id(), 'end' ) )[0] );
+		$this->assert_counted( 0, 0 );
+	}
+}

@@ -1,0 +1,515 @@
+<?php
+/**
+ * Signed calls to the agent address of a site.
+ *
+ * @package TrustedLogin\Client
+ */
+
+use TrustedLogin\Agent\Codec;
+use TrustedLogin\Tests\Helpers\AgentSite;
+use TrustedLogin\Tests\Helpers\AgentTestCase;
+
+require_once __DIR__ . '/Helpers/AgentTestCase.php';
+
+/**
+ * Calls go through the site's REST server with their headers, body and signature.
+ * Calls that must overlap come from PHP processes of their own.
+ *
+ * @group agent
+ */
+class TrustedLoginAgentRouteTest extends AgentTestCase {
+
+	/**
+	 * Fails unless a call was refused with this status and code.
+	 *
+	 * @param int    $status Expected HTTP status.
+	 * @param string $code   Expected code.
+	 * @param array  $answer Answer of the call.
+	 */
+	private function assert_refused( $status, $code, array $answer ) {
+		$this->assertSame( array( $status, $code ), array( $answer[0], isset( $answer[1]['code'] ) ? $answer[1]['code'] : 'answered' ) );
+		$this->assertFalse( $answer[1]['ok'] );
+	}
+
+	/**
+	 * Fails unless a call was answered.
+	 *
+	 * @param array $answer Answer of the call.
+	 */
+	private function assert_answered( array $answer ) {
+		$this->assertSame( 200, $answer[0], $answer[2] );
+		$this->assertTrue( $answer[1]['ok'] );
+	}
+
+	public function test_an_unsigned_request_is_refused_and_leaves_no_trace() {
+		$grant  = $this->mint();
+		$events = $this->events( $grant['id'] );
+
+		$unsigned = array(
+			'headers' => array( 'Content-Type' => 'application/json' ),
+			'body'    => '{}',
+		);
+
+		$this->assert_refused( 400, 'bad_request', AgentSite::call( $unsigned ) );
+		$this->assertSame( $events, $this->events( $grant['id'] ) );
+	}
+
+	public function test_a_signed_call_is_answered_counted_and_recorded() {
+		global $wpdb;
+
+		$grant  = $this->mint();
+		$answer = $this->call( $grant );
+
+		$this->assert_answered( $answer );
+		$this->assertSame( $GLOBALS['wp_version'], $answer[1]['result']['wordpress_version'] );
+
+		$row = $this->grant_row( $grant['id'] );
+
+		$this->assertSame( 1, (int) $row['call_count'] );
+		$this->assertSame( 1, (int) $row['adm_count'] );
+		$this->assertContains( 'intent', $this->event_names( $grant['id'] ) );
+		$this->assertContains( 'outcome(released)', $this->event_names( $grant['id'] ) );
+
+		$outcome = $this->events( $grant['id'], 'outcome' )[0];
+
+		$this->assertSame( 64, strlen( $outcome['output_hash'] ) );
+		$this->assertGreaterThan( 0, (int) $outcome['output_bytes'] );
+
+		$intent = $this->events( $grant['id'], 'intent' )[0];
+
+		$this->assertStringStartsWith( "TL-AGENT-1\nPOST\nhttps://tl-customer.test\n", $intent['canonical'] );
+		$this->assertNotSame( '', $intent['signature'] );
+		$this->assertStringContainsString( 'tl-environment', $intent['body'] );
+		$this->assertSame( 0, $this->count_rows( 'slots', $grant['id'], "holder <> ''" ), 'The slot is free again.' );
+	}
+
+	public function test_both_forms_of_the_address_sign_the_same_route() {
+		$this->set_permalink_structure( '/%postname%/' );
+
+		$grant  = $this->mint();
+		$pretty = rest_url( ltrim( AgentSite::ROUTE, '/' ) );
+
+		$this->assertSame( 'https://tl-customer.test/wp-json' . AgentSite::ROUTE, $pretty );
+		$this->assert_answered( $this->call( $grant ) );
+		$this->assert_answered( AgentSite::call( $this->sign( $grant, 'tl-environment' ), $pretty ) );
+
+		$routes = array();
+		foreach ( $this->events( $grant['id'], 'intent' ) as $event ) {
+			$routes[] = explode( "\n", $event['canonical'] )[3];
+		}
+
+		$this->assertSame( array( AgentSite::ROUTE, AgentSite::ROUTE ), $routes );
+	}
+
+	public function test_an_old_key_list_is_fetched_again() {
+		$grant = $this->mint();
+
+		$this->cache_keys( $this->key, 'active', time() - 600 );
+		$this->assertSame( 0, (int) AgentSite::read( AgentSite::KEY_LIST_SERVED ) );
+		$this->assert_answered( $this->call( $grant ) );
+
+		$cached = $this->agent->keys()->cached();
+
+		$this->assertSame( 1, (int) AgentSite::read( AgentSite::KEY_LIST_SERVED ) );
+		$this->assertLessThan( 30, time() - (int) $cached['generated_at'] );
+		$this->assertSame( array( $this->key['id'] ), array_keys( $cached['keys'] ) );
+		$this->assertSame( 'active', $this->grant_row( $grant['id'] )['status'] );
+	}
+
+	public function test_the_call_log_names_who_approved_the_bot() {
+		$grant    = $this->mint();
+		$approver = 'Dana <script>alert(1)</script> ' . str_repeat( 'x', 120 );
+		$actor    = array(
+			'approved_by'    => $approver,
+			'approved_until' => time() + HOUR_IN_SECONDS,
+			'connector_user' => 12,
+			'id'             => 'bot-1',
+			'run'            => $grant['run_ref'],
+			'type'           => 'bot',
+		);
+
+		$this->assert_answered( $this->call( $grant ) );
+		$this->assert_answered( $this->call( $grant, 'tl-environment', array(), array( 'actor' => $actor ) ) );
+
+		$approved = array_values( array_filter( wp_list_pluck( $this->events( $grant['id'], 'intent' ), 'actor_approved_by' ) ) );
+
+		$this->assertSame( array( mb_substr( $approver, 0, 100 ) ), $approved, 'The name is cut to 100 characters.' );
+
+		$claims = implode( '', wp_list_pluck( $this->events( $grant['id'], 'intent' ), 'canonical' ) );
+
+		$this->assertStringContainsString( Codec::b64url_encode( Codec::canonical_json( $actor ) ), $claims, 'The signed text keeps the whole claim.' );
+
+		$html = $this->agent->screen()->access_list_html( array(), '' );
+
+		$this->assertStringContainsString( 'Bot · approved by Dana &lt;script&gt;alert(1)&lt;/script&gt;', $html );
+		$this->assertStringNotContainsString( '<script>alert(1)', $html );
+		$this->assertStringContainsString( '<td>bot bot-1</td>', $html, 'A call without an approver shows the bot.' );
+	}
+
+	public function test_a_vendor_operation_returns_its_fields() {
+		$answer = $this->call( $this->mint( array( 'get-settings' ) ), 'get-settings' );
+
+		$this->assert_answered( $answer );
+		$this->assertSame( array( 'blogname', 'timezone_string' ), array_keys( $answer[1]['result'] ) );
+	}
+
+	public function test_php_errors_answers() {
+		if ( is_multisite() ) {
+			$this->markTestSkipped( 'tl-php-errors is offered only on a single site.' );
+		}
+
+		$answer = $this->call( $this->mint( array( 'tl-php-errors' ) ), 'tl-php-errors', array( 'since_minutes' => 1440 ) );
+
+		$this->assert_answered( $answer );
+		$this->assertArrayHasKey( 'available', $answer[1]['result'] );
+	}
+
+	public function test_a_call_that_is_not_signed_for_this_grant_and_site_is_refused_and_leaves_no_trace() {
+		$grant  = $this->mint();
+		$before = array( $this->grant_row( $grant['id'] ), $this->events( $grant['id'] ) );
+
+		$other_body         = $this->sign( $grant, 'tl-environment' );
+		$other_body['body'] = '{"operation":"tl-environment","input":{"x":1}}';
+
+		$unknown = array(
+			'id'      => Codec::random_id(),
+			'run_ref' => Codec::random_id(),
+		);
+
+		$this->assert_refused( 401, 'unauthorized', $this->call( $grant, 'tl-environment', array(), array( 'sign_with' => self::new_key()['secret'] ) ) );
+		$this->assert_refused( 401, 'unauthorized', AgentSite::call( $other_body ) );
+		$this->assert_refused( 401, 'unauthorized', $this->call( $grant, 'tl-environment', array(), array( 'ts' => time() - 120 ) ) );
+		$this->assert_refused( 401, 'unauthorized', $this->call( $grant, 'tl-environment', array(), array( 'audience' => 'https://staging.example.com' ) ) );
+		$this->assert_refused( 401, 'unauthorized', $this->call( $unknown ) );
+
+		$this->assertSame( $before, array( $this->grant_row( $grant['id'] ), $this->events( $grant['id'] ) ) );
+		$this->assertSame( 0, $this->count_rows( 'admissions', $grant['id'] ) );
+	}
+
+	public function test_a_grant_made_for_another_address_is_refused() {
+		$grant = $this->mint();
+		$this->change_grant( $grant['id'], array( 'audience' => 'https://staging.example.com' ) );
+		$before = $this->grant_row( $grant['id'] );
+
+		$this->assert_refused( 401, 'unauthorized', $this->call( $grant, 'tl-environment', array(), array( 'audience' => 'https://staging.example.com' ) ) );
+		$this->assertSame( $before, $this->grant_row( $grant['id'] ) );
+		$this->assertSame( 0, $this->count_rows( 'admissions', $grant['id'] ) );
+	}
+
+	public function test_a_request_works_once() {
+		$grant  = $this->mint();
+		$signed = $this->sign( $grant, 'tl-environment' );
+
+		$this->assert_answered( AgentSite::call( $signed ) );
+		$this->assert_refused( 409, 'replay', AgentSite::call( $signed ) );
+		$this->assertSame( 1, (int) $this->grant_row( $grant['id'] )['call_count'], 'The second one is not counted.' );
+		$this->assertContains( 'denied(replay)', $this->event_names( $grant['id'] ) );
+	}
+
+	public function test_only_granted_operations_run_with_valid_input() {
+		$grant = $this->mint( array( 'tl-environment', 'sdk-test-slow' ) );
+		$staff = array(
+			'connector_user' => 3,
+			'id'             => '3',
+			'run'            => $grant['run_ref'],
+			'type'           => 'staff',
+		);
+
+		$this->assert_refused( 403, 'not_granted', $this->call( $grant, 'get-settings' ) );
+		$this->assert_refused( 400, 'unknown_operation', $this->call( $grant, 'no-such-op' ) );
+		$this->assert_refused( 400, 'invalid_input', $this->call( $grant, 'sdk-test-slow', array( 'seconds' => 5000 ) ) );
+		$this->assert_refused( 403, 'actor_not_allowed', $this->call( $grant, 'tl-environment', array(), array( 'actor' => $staff ) ) );
+
+		$this->change_grant( $grant['id'], array( 'operations' => wp_json_encode( array( 'tl-environment' => str_repeat( 'a', 64 ) ) ) ) );
+		$this->assert_refused( 400, 'operation_changed', $this->call( $grant ) );
+
+		$this->assertSame( 5, $this->count_rows( 'admissions', $grant['id'], "state = 'aborted' AND charged = 0" ) );
+		$this->assertSame( 0, (int) $this->grant_row( $grant['id'] )['call_count'] );
+		$this->assertCount( 5, $this->events( $grant['id'], 'denied' ), 'Each refusal is recorded.' );
+	}
+
+	public function test_an_operation_that_writes_changes_nothing_and_returns_nothing() {
+		$grant = $this->mint( array( 'sdk-test-write' ) );
+		AgentSite::write( AgentSite::CANARY, 'untouched' );
+
+		$this->assert_refused( 503, 'withheld', $this->call( $grant, 'sdk-test-write' ) );
+		$this->assertSame( 'untouched', AgentSite::read( AgentSite::CANARY ) );
+		$this->assertContains( 'outcome(withheld:guard:sql)', $this->event_names( $grant['id'] ) );
+	}
+
+	public function test_an_operation_sends_no_mail_and_no_requests() {
+		$answer = $this->call( $this->mint( array( 'sdk-test-mail' ) ), 'sdk-test-mail' );
+
+		$this->assert_answered( $answer );
+		$this->assertFalse( $answer[1]['result']['mail'] );
+		$this->assertTrue( $answer[1]['result']['http_blocked'] );
+	}
+
+	public function test_ending_the_grant_while_an_operation_runs_withholds_its_result() {
+		$grant = $this->mint( array( 'sdk-test-slow' ) );
+
+		$answers = $this->call_at_once(
+			array( $this->sign( $grant, 'sdk-test-slow', array( 'seconds' => 1 ) ) ),
+			function () use ( $grant ) {
+				$this->agent->grants()->end( $grant['id'], 'customer' );
+			}
+		);
+
+		$this->assert_refused( 409, 'ended', $answers[0] );
+		$this->assertContains( 'outcome(withheld:ended)', $this->event_names( $grant['id'] ) );
+		$this->assertContains( 'end(customer)', $this->event_names( $grant['id'] ) );
+		$this->assertSame( 1, $this->count_rows( 'admissions', $grant['id'], "state = 'withheld'" ) );
+	}
+
+	public function test_pausing_while_an_operation_runs_withholds_its_result_also_after_resume() {
+		$grant = $this->mint( array( 'sdk-test-slow' ) );
+
+		$answers = $this->call_at_once(
+			array( $this->sign( $grant, 'sdk-test-slow', array( 'seconds' => 1 ) ) ),
+			function () use ( $grant ) {
+				$this->assertTrue( $this->agent->grants()->pause( $grant['id'], 'customer' ) );
+				$this->assertTrue( $this->agent->grants()->resume( $grant['id'] ) );
+			}
+		);
+
+		$this->assert_refused( 503, 'withheld', $answers[0] );
+		$this->assertSame( 'active', $this->grant_row( $grant['id'] )['status'] );
+	}
+
+	public function test_one_call_left_lets_one_of_two_calls_run() {
+		$grant = $this->mint( array( 'sdk-test-slow' ), array( 'call_cap' => 3 ) );
+		$this->change_grant( $grant['id'], array( 'call_count' => 2 ) );
+
+		$answers = $this->call_at_once(
+			array(
+				$this->sign( $grant, 'sdk-test-slow', array( 'seconds' => 2 ) ),
+				$this->sign( $grant, 'sdk-test-slow', array( 'seconds' => 2 ) ),
+			)
+		);
+
+		usort(
+			$answers,
+			static function ( $a, $b ) {
+				return $a[0] - $b[0];
+			}
+		);
+
+		$this->assert_answered( $answers[0] );
+		$this->assertSame( 2, $answers[0][1]['result']['slept'] );
+		$this->assert_refused( 429, 'cap_reached', $answers[1] );
+
+		$row = $this->grant_row( $grant['id'] );
+
+		$this->assertSame( 1, $this->count_rows( 'admissions', $grant['id'], 'charged = 1' ) );
+		$this->assertCount( 1, $this->events( $grant['id'], 'intent' ) );
+		$this->assertSame( 3, (int) $row['call_count'] );
+		$this->assertSame( 'ended', $row['status'] );
+		$this->assertSame( 'call cap', $row['end_reason'] );
+
+		foreach ( array( 'outcome(released)', 'end(call cap)', 'denied(cap_reached)' ) as $event ) {
+			$this->assertContains( $event, $this->event_names( $grant['id'] ) );
+		}
+	}
+
+	public function test_a_process_that_died_during_the_last_call_does_not_keep_the_grant_open() {
+		global $wpdb;
+
+		$grant      = $this->mint( array( 'sdk-test-slow' ), array( 'call_cap' => 1 ) );
+		$admissions = $this->agent->storage()->table( 'admissions' );
+		$dead       = Codec::random_id();
+
+		$this->change_grant( $grant['id'], array( 'call_count' => 1 ) );
+		$wpdb->insert(
+			$admissions,
+			array(
+				'id'          => $dead,
+				'grant_id'    => $grant['id'],
+				'nonce_key'   => 'test:' . $dead,
+				'epoch'       => 1,
+				'operation'   => 'sdk-test-slow',
+				'admitted_at' => time() - 60,
+				'deadline_at' => time() - 45,
+				'slot'        => 1,
+				'charged'     => 1,
+				'state'       => 'running',
+			)
+		);
+
+		$this->agent->grants()->reconcile();
+		$this->assertSame( 'active', $this->grant_row( $grant['id'] )['status'], 'The call may still finish.' );
+
+		$long_ago = array(
+			'admitted_at' => time() - 720,
+			'deadline_at' => time() - 705,
+		);
+		$wpdb->update( $admissions, $long_ago, array( 'id' => $dead ) );
+		$this->agent->cron();
+
+		$this->assertSame( 'ended', $this->grant_row( $grant['id'] )['status'] );
+		$this->assertSame( 'call cap', $this->grant_row( $grant['id'] )['end_reason'] );
+		$this->assertSame( 1, $this->count_rows( 'admissions', $grant['id'], "state = 'aborted'" ) );
+	}
+
+	public function test_two_calls_run_at_once_and_a_third_is_told_to_wait() {
+		$grant   = $this->mint( array( 'sdk-test-slow' ) );
+		$answers = $this->call_at_once(
+			array(
+				$this->sign( $grant, 'sdk-test-slow', array( 'seconds' => 2 ) ),
+				$this->sign( $grant, 'sdk-test-slow', array( 'seconds' => 2 ) ),
+				$this->sign( $grant, 'sdk-test-slow', array( 'seconds' => 2 ) ),
+			)
+		);
+
+		usort(
+			$answers,
+			static function ( $a, $b ) {
+				return $a[0] - $b[0];
+			}
+		);
+
+		$this->assert_answered( $answers[0] );
+		$this->assert_answered( $answers[1] );
+		$this->assert_refused( 429, 'busy', $answers[2] );
+		$this->assertSame( 2, (int) $this->grant_row( $grant['id'] )['call_count'], 'The third is not counted.' );
+	}
+
+	public function test_a_grant_pauses_when_it_was_not_used_and_works_again_after_resume() {
+		$grant = $this->mint();
+		$this->change_grant( $grant['id'], array( 'last_activity_at' => time() - HOUR_IN_SECONDS - 1 ) );
+
+		$this->assert_refused( 409, 'paused', $this->call( $grant ) );
+
+		$row = $this->grant_row( $grant['id'] );
+
+		$this->assertSame( 'paused', $row['status'] );
+		$this->assertSame( 2, (int) $row['epoch'] );
+		$this->assertContains( 'pause(inactivity)', $this->event_names( $grant['id'] ) );
+		$this->assertContains( 'denied(paused)', $this->event_names( $grant['id'] ) );
+
+		$this->assertTrue( $this->agent->grants()->resume( $grant['id'] ) );
+		$this->assert_answered( $this->call( $grant ) );
+	}
+
+	public function test_an_expired_grant_ends() {
+		$grant = $this->mint();
+		$this->change_grant( $grant['id'], array( 'expires_at' => time() - 1 ) );
+
+		$this->assert_refused( 409, 'ended', $this->call( $grant ) );
+		$this->assertSame( 'expired', $this->grant_row( $grant['id'] )['end_reason'] );
+	}
+
+	public function test_too_many_requests_in_a_minute_are_refused() {
+		$grant = $this->mint();
+
+		// The limit is per clock minute, so the call must be in the same one.
+		if ( 59 === time() % 60 ) {
+			sleep( 1 );
+		}
+
+		$this->change_grant( $grant['id'], array( 'adm_slot' => (int) floor( time() / 60 ) * 1000 + 60 ) );
+		$this->assert_refused( 429, 'rate_limited', $this->call( $grant ) );
+	}
+
+	public function test_a_grant_ends_after_too_many_requests() {
+		$grant = $this->mint();
+		$limit = array(
+			'adm_count' => 6000,
+			'adm_cap'   => 6000,
+		);
+		$this->change_grant( $grant['id'], $limit );
+
+		$this->assert_refused( 429, 'admission_limit', $this->call( $grant ) );
+		$this->assertSame( 'admission limit', $this->grant_row( $grant['id'] )['end_reason'] );
+	}
+
+	public function test_after_500_refusals_the_log_only_counts_them() {
+		$grant = $this->mint();
+		$this->change_grant( $grant['id'], array( 'denied_logged' => 500 ) );
+
+		$this->assert_refused( 400, 'unknown_operation', $this->call( $grant, 'no-such-op' ) );
+		$this->assertSame( 1, (int) $this->grant_row( $grant['id'] )['denied_count'] );
+		$this->assertCount( 0, $this->events( $grant['id'], 'denied' ) );
+	}
+
+	public function test_the_vendor_can_end_the_grant() {
+		$grant  = $this->mint();
+		$answer = $this->call( $grant, 'end', array( 'reason' => 'ticket closed' ) );
+
+		$this->assert_answered( $answer );
+		$this->assertTrue( $answer[1]['result']['ended'] );
+		$this->assertSame( 'ended', $this->grant_row( $grant['id'] )['status'] );
+		$this->assertSame( 'vendor end', $this->grant_row( $grant['id'] )['end_reason'] );
+		$this->assertContains( 'intent', $this->event_names( $grant['id'] ) );
+		$this->assertContains( 'end(vendor end)', $this->event_names( $grant['id'] ) );
+
+		$this->assert_refused( 409, 'ended', $this->call( $grant ) );
+		$this->assertContains( 'denied(ended)', $this->event_names( $grant['id'] ) );
+		$this->assert_refused( 409, 'ended', $this->call( $grant, 'end', array( 'reason' => 'again' ) ) );
+	}
+
+	public function test_a_retired_key_works_and_a_revoked_one_ends_the_grant() {
+		$grant = $this->mint();
+
+		$this->cache_keys( $this->key, 'retired' );
+		$this->assert_answered( $this->call( $grant ) );
+
+		$this->cache_keys( $this->key, 'revoked' );
+		$this->assert_refused( 401, 'unauthorized', $this->call( $grant ) );
+		$this->assertSame( 'vendor key revoked', $this->grant_row( $grant['id'] )['end_reason'] );
+	}
+
+	public function test_a_key_that_is_no_longer_listed_counts_as_revoked() {
+		$grant = $this->mint();
+		$this->cache_keys( self::new_key() );
+
+		$this->assert_refused( 401, 'unauthorized', $this->call( $grant ) );
+		$this->assertSame( 'vendor key revoked', $this->grant_row( $grant['id'] )['end_reason'] );
+	}
+
+	public function test_without_a_fresh_key_list_a_call_is_refused_and_the_grant_stays() {
+		$grant = $this->mint();
+
+		$this->cache_keys( $this->key, 'active', time() - 700 );
+		AgentSite::write( $this->agent->storage()->option( 'keyfetch' ), time() );
+
+		$this->assert_refused( 401, 'unauthorized', $this->call( $grant ) );
+		$this->assertSame( 'active', $this->grant_row( $grant['id'] )['status'] );
+	}
+
+	public function test_the_hourly_job_ends_expired_grants_and_completes_the_log() {
+		$expired = $this->mint( array( 'tl-environment' ), array( 'reference' => 'TICKET-EXPIRED' ) );
+		$ended   = $this->mint( array( 'tl-environment' ), array( 'reference' => 'TICKET-ENDED' ) );
+
+		$this->change_grant( $expired['id'], array( 'expires_at' => time() - 5 ) );
+		$this->change_grant(
+			$ended['id'],
+			array(
+				'status'     => 'ended',
+				'end_reason' => 'customer',
+				'ended_at'   => time(),
+			)
+		);
+
+		$this->agent->cron();
+
+		$this->assertSame( 'expired', $this->grant_row( $expired['id'] )['end_reason'] );
+		$this->assertContains( 'end(expired)', $this->event_names( $expired['id'] ) );
+		$this->assertContains( 'end(customer)', $this->event_names( $ended['id'] ), 'A missing end event is written.' );
+
+		$this->assertSame( 1, (int) $this->grant_row( $expired['id'] )['end_emailed'] );
+		$this->assertSame( 1, (int) $this->grant_row( $ended['id'] )['end_emailed'] );
+		$this->assertSame( 0, (int) $this->grant_row( $expired['id'] )['end_reported'] );
+		$this->assertStringContainsString( 'TICKET-EXPIRED', implode( ' ', wp_list_pluck( $this->mails, 'message' ) ) );
+	}
+
+	public function test_no_call_leaves_a_slot_taken() {
+		$grant = $this->mint( array( 'tl-environment', 'sdk-test-write' ) );
+
+		$this->assert_answered( $this->call( $grant ) );
+		$this->assert_refused( 503, 'withheld', $this->call( $grant, 'sdk-test-write' ) );
+		$this->assert_refused( 400, 'unknown_operation', $this->call( $grant, 'no-such-op' ) );
+
+		$this->assertSame( 0, $this->count_rows( 'admissions', $grant['id'], "state = 'running'" ) );
+		$this->assertSame( 0, $this->count_rows( 'slots', $grant['id'], "holder <> ''" ) );
+	}
+}
