@@ -199,6 +199,11 @@ class TrustedLoginAgentErrorCleaningTest extends WP_UnitTestCase {
 			'ASIA' . 'ABCDEFGHIJKLMNOP',
 			'wJalrXUtnFEMI' . '/K7MDENG+bPxRfiCYzEXAMPLEKEY12',
 			'-----BEGIN RSA PRIVATE KEY----- MIIEpAIBAAKCAQEA7/bq+x -----END RSA PRIVATE KEY-----',
+			// Hashes of passwords, as WordPress and PHP store them.
+			'$P$BWcT0xk9DZoJWqRxTbkS3sLRjRRL7e.',
+			'$wp$2y$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy',
+			'$2y$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy',
+			'$argon2id$v=19$m=65536,t=4,p=1$c29tZXNhbHQxMjM0NTY$RdescudvJCsgt3ub+b+dWRWJTmaaJObG',
 		) as $key ) {
 			$lines[ 'key ' . substr( $key, 0, 12 ) ] = array( "PHP Warning:  Got {$key} back{$in}", array( 'Got [redacted] back', $at ), array( $key ) );
 		}

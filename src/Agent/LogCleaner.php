@@ -92,6 +92,10 @@ final class LogCleaner {
 		. '|sq0[a-z]{3}-[\w-]++'
 		. '|npm_[A-Za-z0-9]{30,}+'
 		. '|(?:c[ks]_)?+[0-9a-fA-F]{32,}+(?![A-Za-z0-9])'
+		// Hashes of passwords: phpass, bcrypt as PHP and WordPress write it, and Argon2.
+		. '|\$[PH]\$[.\/0-9A-Za-z]{31}'
+		. '|\$(?:wp\$)?+2[abxy]\$\d\d\$[.\/0-9A-Za-z]{53}'
+		. '|\$argon2(?:id|i|d)\$[\w=,+\/$.-]++'
 		. ')|(?<!\d)\d{8,10}+:[\w-]{35}(?![\w-])/';
 
 	/**
