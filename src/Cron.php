@@ -266,6 +266,7 @@ final class Cron {
 			if ( ! $ran ) {
 				Utils::set_transient( $transient, time(), HOUR_IN_SECONDS );
 				$this->reconcile( true );
+				$this->maintain_agent_access();
 			}
 		}
 

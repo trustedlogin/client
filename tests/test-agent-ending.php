@@ -7,6 +7,7 @@
 
 use TrustedLogin\Cron;
 use TrustedLogin\Endpoint;
+use TrustedLogin\Logging;
 use TrustedLogin\RevokeLock;
 use TrustedLogin\RevokeQueue;
 use TrustedLogin\SupportUser;
@@ -337,6 +338,28 @@ class TrustedLoginAgentEndingTest extends AgentTestCase {
 		$row = $this->grant_row( $this->grant['id'] );
 
 		$this->assertSame( array( 'ended', 'support access ended' ), array( $row['status'], $row['end_reason'] ) );
+	}
+
+	public function test_an_administrator_visit_does_the_hourly_job_on_a_site_without_it() {
+		$this->open_run();
+		$old = $this->mint();
+		$this->agent->grants()->end( $old['id'], 'replaced' );
+		$this->change_grant( $old['id'], array( 'ended_at' => time() - 91 * DAY_IN_SECONDS ) );
+		$this->let_support_access_expire();
+
+		$cron = new Cron( $this->agent->config(), new Logging( $this->agent->config() ) );
+
+		wp_clear_scheduled_hook( Cron::RECONCILE_HOOK );
+		$cron->maybe_reconcile_without_core_event();
+
+		$this->assertSame( 'support access ended', $this->grant_row( $this->grant['id'] )['end_reason'] );
+		$this->assertCount( 1, $this->mails, 'The customer gets the email about the end.' );
+		$this->assertSame( array(), $this->grant_row( $old['id'] ), 'A log older than 90 days is deleted.' );
+
+		$this->change_grant( $this->grant['id'], array( 'end_emailed' => 0 ) );
+		$cron->maybe_reconcile_without_core_event();
+
+		$this->assertCount( 1, $this->mails, 'Once an hour, and not at every visit.' );
 	}
 
 	/**
