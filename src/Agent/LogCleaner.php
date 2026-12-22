@@ -95,6 +95,21 @@ final class LogCleaner {
 		. ')|(?<!\d)\d{8,10}+:[\w-]{35}(?![\w-])/';
 
 	/**
+	 * Words that show where an SQL statement starts, in their order. Text for
+	 * people can have the same words in small letters, so those need more of them.
+	 */
+	const QUERY_WORDS = array(
+		array( '/\bSELECT\b/', '/\bFROM\b/' ),
+		array( '/\b(?:INSERT|REPLACE)(?:\s++(?!INTO\b)[A-Z_]++)*+\s++INTO\b/' ),
+		array( '/\bUPDATE\b/', '/\bSET\b/' ),
+		array( '/\bDELETE\b/', '/\bFROM\b/' ),
+		array( '/\bselect\b/i', '/\bfrom\b/i', '/\b(?:where|join|limit|(?:group|order)\s++by)\b/i' ),
+		array( '/\b(?:insert|replace)(?:\s++ignore)?+\s++into\b/i', '/\bvalues?\b|\bset\b|\(/i' ),
+		array( '/\bupdate\b/i', '/\bset\b/i', '/=/' ),
+		array( '/\bdelete\b/i', '/\bfrom\b/i', '/\bwhere\b/i' ),
+	);
+
+	/**
 	 * Folders of the site, as patterns, and what is shown for each.
 	 *
 	 * @var array<string, string>
@@ -396,12 +411,15 @@ final class LogCleaner {
 		$before = '';
 
 		if ( ! $is_database ) {
-			if ( ! preg_match( '/SQLSTATE\[|SQL syntax|mysqli_sql_exception|WordPress database error|Duplicate entry [\'"]/', $text, $m, PREG_OFFSET_CAPTURE ) ) {
-				return $text;
+			$start  = preg_match( '/SQLSTATE\[|SQL syntax|mysqli_sql_exception|WordPress database error|Duplicate entry [\'"]|Unknown column [\'"]|[Ii]ncorrect [\w ]{0,40}value: [\'"]/', $text, $m, PREG_OFFSET_CAPTURE ) ? $m[0][1] : strlen( $text );
+			$before = substr( $text, 0, $start );
+			$cut    = self::without_statement( $before );
+
+			if ( $cut !== $before || strlen( $text ) === $start ) {
+				return $cut;
 			}
 
-			$before = substr( $text, 0, $m[0][1] );
-			$text   = substr( $text, $m[0][1] );
+			$text = substr( $text, $start );
 		}
 
 		$callers = '';
@@ -425,6 +443,7 @@ final class LogCleaner {
 			return $before . substr( $text, 0, $near ) . ' near [value]' . $line . $callers;
 		}
 
+		$text = self::without_statement( $text );
 		$keep = function ( $m ) {
 			return $this->set_aside( str_replace( $this->secrets, '[secret]', $this->without_names( $m[0] ) ) );
 		};
@@ -441,6 +460,43 @@ final class LogCleaner {
 		$is_whole = $last > $first && ! $is_cut && ! preg_match( '/^\w/u', $after );
 
 		return $before . substr( $text, 0, $first ) . '[value]' . ( $is_whole ? $after : '' ) . $callers;
+	}
+
+	/**
+	 * Removes everything from the start of an SQL statement, because nothing
+	 * says where a value in it ends.
+	 *
+	 * @param string $text Text.
+	 *
+	 * @return string
+	 */
+	private static function without_statement( string $text ): string {
+		$starts   = array( strlen( $text ) );
+		$position = strpos( $text, ' for query ' );
+
+		if ( false !== $position ) {
+			$starts[] = $position + strlen( ' for query ' );
+		}
+
+		foreach ( self::QUERY_WORDS as $words ) {
+			$start = null;
+			$from  = 0;
+
+			foreach ( $words as $word ) {
+				if ( ! preg_match( $word, $text, $m, PREG_OFFSET_CAPTURE, $from ) ) {
+					continue 2;
+				}
+
+				$start = $start ?? $m[0][1];
+				$from  = $m[0][1] + strlen( $m[0][0] );
+			}
+
+			$starts[] = $start;
+		}
+
+		$start = min( $starts );
+
+		return strlen( $text ) === $start ? $text : substr( $text, 0, $start ) . '[query]';
 	}
 
 	/**
