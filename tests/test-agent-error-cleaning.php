@@ -233,6 +233,18 @@ class TrustedLoginAgentErrorCleaningTest extends WP_UnitTestCase {
 	}
 
 	/**
+	 * A short secret is not caught by the rule for long keys, so its Base64 form has to be on the list of secrets.
+	 */
+	public function test_removes_a_secret_written_in_base64() {
+		$secret  = 'horse-7-stable';
+		$encoded = base64_encode( $secret ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode -- The form under test.
+		$line    = "{time} PHP Warning:  sent {$encoded} to the server in " . self::ROOT . 'wp-content/plugins/acme/acme.php on line 7';
+
+		$this->assertStringContainsString( $encoded, $this->message( $line ), 'Nothing else removes it.' );
+		$this->assertStringNotContainsString( rtrim( $encoded, '=' ), $this->message( $line, array( 'secrets' => array( $secret ) ) ) );
+	}
+
+	/**
 	 * Lines that hold nothing private, and what an agent has to see of them.
 	 *
 	 * @return array[]

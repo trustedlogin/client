@@ -88,8 +88,8 @@ final class Secrets {
 	}
 
 	/**
-	 * Every way a value can be written in JSON, PHP code, HTML or an address,
-	 * the longest first.
+	 * Every way a value can be written in JSON, PHP code, HTML, an address or
+	 * Base64, the longest first.
 	 *
 	 * @param string[] $values Values.
 	 *
@@ -109,7 +109,8 @@ final class Secrets {
 				htmlspecialchars( $value, ENT_COMPAT ),
 				htmlspecialchars( $value, ENT_QUOTES ),
 				rawurlencode( $value ),
-				urlencode( $value ) // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.urlencode_urlencode -- Forms encode a space as a plus sign.
+				urlencode( $value ), // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.urlencode_urlencode -- Forms encode a space as a plus sign.
+				rtrim( base64_encode( $value ), '=' ) // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode -- Finds a secret that was written this way.
 			);
 		}
 
