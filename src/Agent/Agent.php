@@ -360,6 +360,8 @@ final class Agent {
 			return new WP_Error( 'not_configured', '' !== $reason ? $reason : $this->storage->unavailable_reason() );
 		}
 
+		$this->storage->remember_copy();
+
 		return true;
 	}
 
@@ -441,6 +443,7 @@ final class Agent {
 		}
 
 		$this->storage->install();
+		$this->storage->remember_copy();
 
 		foreach ( $this->grants->open_support_ids() as $support_id ) {
 			$this->check_support_login( $support_id );
@@ -1280,12 +1283,17 @@ final class Agent {
 	}
 
 	/**
-	 * Drops this namespace's agent tables and options. Call it from the
-	 * vendor plugin's `uninstall.php`.
+	 * Ends agent access on the current site and removes its tables and
+	 * options, unless another installed plugin of the vendor uses them.
+	 * {@see \TrustedLogin\Client::uninstall()} does this on every site.
 	 *
 	 * @return array{tables: int, options: int}
 	 */
 	public function uninstall(): array {
+		if ( $this->storage->installed() ) {
+			$this->grants->end_all( 'support access ended' );
+		}
+
 		return $this->storage->uninstall();
 	}
 }

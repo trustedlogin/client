@@ -305,9 +305,8 @@ final class Client {
 	}
 
 	/**
-	 * The agent access module, also when the vendor has it turned off. Its
-	 * `uninstall()` drops the agent tables; call it from the vendor plugin's
-	 * `uninstall.php`.
+	 * The agent access module, also when the vendor has it turned off.
+	 * {@see Client::uninstall()} removes what it stored.
 	 *
 	 * Its files need PHP 7.2 and WordPress 5.7, and load at the first call.
 	 *
@@ -331,6 +330,9 @@ final class Client {
 	 * Needs no Client, so it runs when TrustedLogin is disabled by constant
 	 * or the site lacks sodium.
 	 *
+	 * Ends agent access and drops the agent tables with the call log. They stay on
+	 * a site while another installed plugin with the same namespace uses them.
+	 *
 	 * @since 1.11.0
 	 *
 	 * @param Config|string $config_or_namespace The Config the plugin boots with, or its `vendor/namespace` value.
@@ -346,7 +348,7 @@ final class Client {
 	 *     @type bool      $delete_logs Whether to delete this namespace's log files. Default true.
 	 * }
 	 *
-	 * @return array{support_users: int, role: bool, endpoint: bool, options: string[], cron_events: int, log_files: int, sites: int, network_skipped: bool, saas_revokes: int, saas_revokes_failed: string[]}
+	 * @return array{agent_tables: int, support_users: int, role: bool, endpoint: bool, options: string[], cron_events: int, log_files: int, sites: int, network_skipped: bool, saas_revokes: int, saas_revokes_failed: string[]}
 	 *               What was deleted. See {@see Uninstaller::run()}.
 	 *
 	 * @throws Exception When the namespace is empty.

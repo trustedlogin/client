@@ -614,12 +614,81 @@ final class Storage {
 	}
 
 	/**
-	 * Drops this namespace's agent tables and options.
+	 * The file by which this copy of the SDK is known, relative to the plugins
+	 * folder when it is part of a plugin.
+	 *
+	 * @return string
+	 */
+	private static function this_copy(): string {
+		$file = plugin_basename( __FILE__ );
+
+		return is_file( WP_PLUGIN_DIR . '/' . $file ) ? $file : wp_normalize_path( __FILE__ );
+	}
+
+	/**
+	 * Records that this copy of the SDK uses the tables. Plugins of one vendor
+	 * can share them.
+	 *
+	 * @return void
+	 */
+	public function remember_copy(): void {
+		$copies = (array) get_option( $this->option( 'agent_copies' ), array() );
+		$copy   = self::this_copy();
+
+		if ( ! in_array( $copy, $copies, true ) ) {
+			$copies[] = $copy;
+			update_option( $this->option( 'agent_copies' ), $copies, false );
+		}
+	}
+
+	/**
+	 * Copies of the SDK that use the tables and stay installed when the plugin
+	 * that is being deleted is gone.
+	 *
+	 * @return string[]
+	 */
+	private function other_copies(): array {
+		$copies   = array_unique( array_merge( (array) get_option( $this->option( 'agent_copies' ), array() ), array( self::this_copy() ) ) );
+		$deleted  = defined( 'WP_UNINSTALL_PLUGIN' ) ? dirname( (string) constant( 'WP_UNINSTALL_PLUGIN' ) ) : '';
+		$active   = array_merge( (array) get_option( 'active_plugins', array() ), array_keys( (array) get_site_option( 'active_sitewide_plugins', array() ) ) );
+		$active   = array_map( 'dirname', $active );
+		$is_other = static function ( $copy ) use ( $deleted, $active ) {
+			$folder = path_is_absolute( $copy ) ? '' : strtok( $copy, '/' );
+			$file   = '' === $folder ? $copy : WP_PLUGIN_DIR . '/' . $copy;
+
+			if ( '' !== $folder && $folder === $deleted ) {
+				return false;
+			}
+
+			// This code runs from the plugin that is being deleted, or from an active plugin with the same PHP prefix.
+			$is_deleted = self::this_copy() === $copy && ! in_array( $folder, $active, true );
+
+			return ! $is_deleted && is_file( $file );
+		};
+
+		return array_values( array_filter( $copies, $is_other ) );
+	}
+
+	/**
+	 * Drops this namespace's agent tables and options on the current site.
+	 * Keeps them while another installed plugin uses them. End the open grants
+	 * first.
 	 *
 	 * @return array{tables: int, options: int}
 	 */
 	public function uninstall(): array {
 		global $wpdb;
+
+		$other_copies = $this->other_copies();
+
+		if ( $other_copies ) {
+			update_option( $this->option( 'agent_copies' ), $other_copies, false );
+
+			return array(
+				'tables'  => 0,
+				'options' => 0,
+			);
+		}
 
 		$tables = 0;
 		foreach ( self::suffixes() as $suffix ) {
@@ -628,7 +697,7 @@ final class Storage {
 			}
 		}
 
-		foreach ( array( 'agent_schema', 'agent_status', 'end_notices', 'keys', 'keyfetch' ) as $suffix ) {
+		foreach ( array( 'agent_schema', 'agent_status', 'agent_copies', 'keys', 'keyfetch' ) as $suffix ) {
 			delete_option( $this->option( $suffix ) );
 		}
 

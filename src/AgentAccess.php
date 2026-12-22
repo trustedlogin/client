@@ -15,7 +15,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
- * Ends agent access from code that runs without the agent module.
+ * Ends and removes agent access from code that runs without the agent module.
  *
  * Support access also ends on sites where TrustedLogin or agent access is turned off. This class needs no
  * {@see Client}, and loads agent code only on sites that can run it.
@@ -53,7 +53,10 @@ final class AgentAccess {
 	 */
 	private function get_storage() {
 
-		if ( ! Client::agent_supported() ) {
+		// An older Client can be loaded when two plugins share a PHP prefix.
+		$is_supported = method_exists( __NAMESPACE__ . '\Client', 'agent_supported' ) && Client::agent_supported();
+
+		if ( ! $is_supported ) {
 			return null;
 		}
 
@@ -83,5 +86,28 @@ final class AgentAccess {
 			$grants = new Agent\Grants( $storage, new Agent\Ledger( $storage ) );
 			$grants->end_with_support( $support_id );
 		}
+	}
+
+	/**
+	 * Ends all agent access on the current site and removes what it stored, unless another installed plugin uses it.
+	 *
+	 * @since 1.13.0
+	 *
+	 * @return int Tables dropped.
+	 */
+	public function uninstall() {
+
+		$storage = $this->get_storage();
+
+		if ( ! $storage ) {
+			return 0;
+		}
+
+		$grants = new Agent\Grants( $storage, new Agent\Ledger( $storage ) );
+		$grants->end_all( 'support access ended' );
+
+		$removed = $storage->uninstall();
+
+		return $removed['tables'];
 	}
 }

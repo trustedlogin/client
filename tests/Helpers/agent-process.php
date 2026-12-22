@@ -2,7 +2,7 @@
 /**
  * A PHP process of its own that a test starts, on the test's database.
  *
- * Usage: php agent-process.php <call|calls|load|disabled>
+ * Usage: php agent-process.php <call|calls|load|disabled|uninstall>
  *
  * Prints READY once WordPress runs, waits for a line of JSON, and prints RESULT with its answer as JSON.
  *
@@ -10,6 +10,8 @@
  * - calls: sends the signed calls it gets, one after the other. Answers with the code of each refusal and the
  *   database errors.
  * - disabled: turns TrustedLogin off with its constant, then deletes a user (`delete`) or runs the hourly job (`hourly`).
+ * - uninstall: deletes a plugin (`plugin`) as WordPress does, with the SDK of a plugin folder (`runs_from`). Answers
+ *   with the report of Client::uninstall().
  * - load: starts the vendor's plugin with the settings it gets. Answers with the files of src/Agent that PHP loaded,
  *   what the REST API answers to a visitor, and what the site adds to its public pages.
  *
@@ -35,7 +37,7 @@ if ( 'disabled' === $argv[1] ) {
 	} catch ( Exception $exception ) {
 		echo $exception->getMessage() . "\n";
 	}
-} elseif ( 'load' !== $argv[1] ) {
+} elseif ( ! in_array( $argv[1], array( 'load', 'uninstall' ), true ) ) {
 	AgentSite::start();
 }
 
@@ -75,6 +77,11 @@ if ( 'call' === $argv[1] ) {
 	}
 
 	$answer = TrustedLogin\Client::is_available( AgentSite::config() ) ? 'TrustedLogin is not turned off' : 'ok';
+} elseif ( 'uninstall' === $argv[1] ) {
+	define( 'WP_UNINSTALL_PLUGIN', $given['plugin'] );
+	wp_register_plugin_realpath( WP_PLUGIN_DIR . '/' . $given['runs_from'] . '/client.php' );
+
+	$answer = TrustedLogin\Client::uninstall( AgentSite::NS );
 } else {
 	$GLOBALS['wp_version'] = $given['wp_version'];
 

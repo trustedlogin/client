@@ -17,7 +17,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 /**
  * Deletes everything the SDK stores for one vendor namespace on the sites
  * it visits: support users, the cloned role, the login endpoint, cron events,
- * the namespace's options and its default-named log files. Stock roles, the
+ * the namespace's options, its default-named log files and the agent tables,
+ * unless another installed plugin uses those. Stock roles, the
  * shared `tl_permalinks_flushed` flag and other namespaces' rows are left.
  * Entry point: {@see Client::uninstall()}.
  *
@@ -162,6 +163,7 @@ final class Uninstaller {
 	 * @since 1.11.0
 	 *
 	 * @return array{
+	 *   agent_tables: int,
 	 *   support_users: int,
 	 *   role: bool,
 	 *   endpoint: bool,
@@ -189,6 +191,7 @@ final class Uninstaller {
 		}
 
 		$this->report = array(
+			'agent_tables'        => 0,
 			'support_users'       => 0,
 			'role'                => false,
 			'endpoint'            => false,
@@ -212,6 +215,9 @@ final class Uninstaller {
 			$endpoint       = new Endpoint( $this->config, $this->logging );
 			$endpoint_value = $endpoint->get();
 			$site_ids       = $this->site_ids();
+
+			// Before the first request to TrustedLogin, on every site.
+			$this->remove_agent_access( $site_ids );
 
 			// When every site is visited, every support user goes, so the
 			// endpoint can go first and a run cut short still removes it.
@@ -310,6 +316,32 @@ final class Uninstaller {
 	}
 
 	/**
+	 * Ends agent access and removes what it stored.
+	 *
+	 * @since 1.13.0
+	 *
+	 * @param int[] $site_ids Sites to visit.
+	 */
+	private function remove_agent_access( array $site_ids ) {
+
+		$agent_access = new AgentAccess( $this->ns );
+
+		foreach ( $site_ids as $site_id ) {
+			$switched = is_multisite() && get_current_blog_id() !== (int) $site_id;
+
+			if ( $switched ) {
+				switch_to_blog( $site_id );
+			}
+
+			$this->report['agent_tables'] += $agent_access->uninstall();
+
+			if ( $switched ) {
+				restore_current_blog();
+			}
+		}
+	}
+
+	/**
 	 * Cleans one site's rows, switching to it when it isn't the current one.
 	 *
 	 * @since 1.11.0
@@ -389,11 +421,15 @@ final class Uninstaller {
 		foreach ( $user_ids as $user_id ) {
 			$secret_id = $revoker->get_revoke_id( $user_id );
 			$has_id    = is_string( $secret_id );
+			$lock      = null;
 			if ( $has_id ) {
+				// The SDK of an active plugin leaves telling TrustedLogin to whoever holds this lock.
+				$lock = RevokeLock::acquire( $this->ns, $secret_id );
 				$this->revoke_at_saas( $secret_id );
 			}
 
 			$removed = $this->delete_support_user( $support_user, $user_id );
+			unset( $lock );
 			if ( $removed ) {
 				++$this->report['support_users'];
 			}
