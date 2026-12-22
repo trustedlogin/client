@@ -551,4 +551,45 @@ class TrustedLoginAgentEndingTest extends AgentTestCase {
 		$this->assertCount( 1, $deletes );
 		$this->assertSame( array(), ( new RevokeQueue( AgentSite::NS ) )->read( true ) );
 	}
+
+	/**
+	 * Refuses the next Grant or extension at the service.
+	 *
+	 * @return array The newest agent grant, after the hourly job.
+	 */
+	private function fail_to_grant() {
+		AgentSite::$refuse_envelopes = 500;
+		$this->assertWPError( $this->grant_support_access( array( 'tl-environment' ) ) );
+		$this->assertNull( $this->support()->get_first(), 'The support login is taken back.' );
+
+		do_action( Cron::RECONCILE_HOOK );
+
+		return $this->agent->grants()->all()[0];
+	}
+
+	public function test_a_grant_that_fails_sends_no_email() {
+		$grant = $this->fail_to_grant();
+
+		$this->assertSame( array( 'ended', 'delivery failed' ), array( $grant['status'], $grant['end_reason'] ) );
+		$this->assertSame( array(), $this->mails );
+
+		$this->grant = $grant;
+		$this->assertSame( array( 409, 'ended' ), $this->code_of( $this->call_from( 'first-run' ) ) );
+	}
+
+	public function test_agent_access_added_with_an_extension_that_fails_sends_no_email() {
+		$this->assertIsArray( $this->grant_support_access() );
+
+		$this->assertSame( 'delivery failed', $this->fail_to_grant()['end_reason'] );
+		$this->assertSame( array(), $this->mails );
+	}
+
+	public function test_agent_access_that_a_failed_extension_ends_sends_one_email() {
+		$this->open_run();
+		$this->change_grant( $this->grant['id'], array( 'created_at' => time() - HOUR_IN_SECONDS ) );
+
+		$this->assertSame( 'support access ended', $this->fail_to_grant()['end_reason'] );
+		$this->assertSame( 'replaced', $this->grant_row( $this->grant['id'] )['end_reason'] );
+		$this->assertCount( 1, $this->mails );
+	}
 }

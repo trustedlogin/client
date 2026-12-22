@@ -137,6 +137,13 @@ final class Agent {
 	private $maintained = false;
 
 	/**
+	 * Grant made for the envelope this request sends, when it replaced none.
+	 *
+	 * @var string
+	 */
+	private $undelivered = '';
+
+	/**
 	 * Constructor.
 	 *
 	 * @param Config  $config  Config.
@@ -944,9 +951,25 @@ final class Agent {
 			return $sealed;
 		}
 
-		$this->grants->replace_for_support( $support['id'], $row['id'] );
+		$replaced = $this->grants->replace_for_support( $support['id'], $row['id'] );
+
+		// The customer hears about the end of access the vendor had.
+		$this->undelivered = $replaced ? '' : (string) $row['id'];
 
 		return $row;
+	}
+
+	/**
+	 * Ends the grant this request made, because the TrustedLogin service did
+	 * not take the envelope that carries it.
+	 *
+	 * @return void
+	 */
+	public function on_envelope_refused(): void {
+		if ( '' !== $this->undelivered ) {
+			$this->grants->end( $this->undelivered, 'delivery failed' );
+			$this->undelivered = '';
+		}
 	}
 
 	/**
@@ -960,6 +983,8 @@ final class Agent {
 	 * @return mixed
 	 */
 	public function envelope_meta( $metadata ) {
+		$this->undelivered = '';
+
 		if ( ! is_array( $metadata ) ) {
 			return $metadata;
 		}

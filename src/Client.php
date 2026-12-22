@@ -776,6 +776,10 @@ final class Client {
 		if ( is_wp_error( $updated ) ) {
 			$this->logging->log( sprintf( 'There was an issue extending access (%s): %s', $updated->get_error_code(), $updated->get_error_message() ), __METHOD__, 'error' );
 
+			if ( $this->agent ) {
+				$this->agent->on_envelope_refused();
+			}
+
 			// Remove the user the way a revoke does: content goes to an administrator and the timers are cleared.
 			$this->support_user->delete( $this->support_user->get_user_identifier( $user_id ), true, true );
 
@@ -922,6 +926,10 @@ final class Client {
 		// admin_init / template_redirect.
 		if ( is_multisite() ) {
 			require_once ABSPATH . 'wp-admin/includes/ms.php';
+		}
+
+		if ( $this->agent ) {
+			$this->agent->on_envelope_refused();
 		}
 
 		$deleted = wp_delete_user( $support_user_id );
