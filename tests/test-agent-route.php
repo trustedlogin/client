@@ -6,6 +6,7 @@
  */
 
 use TrustedLogin\Agent\Codec;
+use TrustedLogin\Agent\Keys;
 use TrustedLogin\Tests\Helpers\AgentSite;
 use TrustedLogin\Tests\Helpers\AgentTestCase;
 
@@ -474,6 +475,26 @@ class TrustedLoginAgentRouteTest extends AgentTestCase {
 
 		$this->assert_refused( 401, 'unauthorized', $this->call( $grant ) );
 		$this->assertSame( 'active', $this->grant_row( $grant['id'] )['status'] );
+	}
+
+	public function test_a_key_list_is_trusted_for_ten_minutes() {
+		$now  = time();
+		$list = static function ( $generated_at ) use ( $now ) {
+			$list = Keys::parse(
+				wp_json_encode(
+					array(
+						'generated_at' => $generated_at,
+						'keys'         => array(),
+					)
+				),
+				$now
+			);
+
+			return array( Keys::trusted( $list, $now + 600 ), Keys::trusted( $list, $now + 601 ) );
+		};
+
+		$this->assertSame( array( true, false ), $list( $now ) );
+		$this->assertSame( array( true, false ), $list( $now + 60 ), 'Also when the vendor\'s clock is a minute fast.' );
 	}
 
 	public function test_the_hourly_job_ends_expired_grants_and_completes_the_log() {

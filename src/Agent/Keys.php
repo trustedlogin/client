@@ -28,7 +28,7 @@ final class Keys {
 	/** Key status is trusted until the list's `generated_at` plus this many seconds. */
 	const TRUST_SECONDS = 600;
 
-	/** Clock tolerance on `generated_at`. */
+	/** How far in the future a new list's `generated_at` may be, for a vendor whose clock is fast. */
 	const CLOCK_TOLERANCE = 60;
 
 	/** A cached list this old is refreshed during calls. */
@@ -212,7 +212,8 @@ final class Keys {
 		}
 
 		return array(
-			'generated_at' => $generated_at,
+			// A fast clock at the vendor does not make this site trust the list for longer.
+			'generated_at' => min( $generated_at, $now ),
 			'keys'         => $keys,
 		);
 	}
@@ -270,7 +271,7 @@ final class Keys {
 	 * @return bool
 	 */
 	public static function trusted( ?array $key_list, int $now ): bool {
-		return is_array( $key_list ) && $now <= (int) $key_list['generated_at'] + self::TRUST_SECONDS + self::CLOCK_TOLERANCE;
+		return is_array( $key_list ) && $now <= (int) $key_list['generated_at'] + self::TRUST_SECONDS;
 	}
 
 	/**
