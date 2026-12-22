@@ -198,9 +198,11 @@ class TrustedLoginAgentAddLaterTest extends AgentTestCase {
 	}
 
 	/**
-	 * A plugin with an SDK from before agent access answers the Grant action when it loads first.
+	 * Starts another plugin of the vendor, with an SDK from before agent access. It answers the Grant action when it loads first.
+	 *
+	 * @return object Its Client.
 	 */
-	public function test_an_older_plugin_that_loads_first_does_not_extend_support_access() {
+	private function start_earlier_plugin() {
 		if ( ! class_exists( 'EarlierCopy\TrustedLogin\Client' ) ) {
 			AgentCopy::load(
 				'EarlierCopy',
@@ -214,10 +216,15 @@ class TrustedLoginAgentAddLaterTest extends AgentTestCase {
 		remove_all_actions( 'wp_ajax_tl_acme-support_gen_support' );
 		remove_all_actions( 'wp_ajax_tl_acme-support_allow_agent' );
 
-		new EarlierCopy\TrustedLogin\Client( new EarlierCopy\TrustedLogin\Config( AgentSite::settings() ) );
+		$earlier      = new EarlierCopy\TrustedLogin\Client( new EarlierCopy\TrustedLogin\Config( AgentSite::settings() ) );
 		$this->client = AgentSite::start();
 		$this->agent  = AgentSite::agent();
 
+		return $earlier;
+	}
+
+	public function test_an_older_plugin_that_loads_first_does_not_extend_support_access() {
+		$this->start_earlier_plugin();
 		$this->test_allowing_the_agent_leaves_support_access_as_it_is();
 		$this->assertCount( 1, $this->agent->grants()->all() );
 	}
@@ -271,6 +278,37 @@ class TrustedLoginAgentAddLaterTest extends AgentTestCase {
 		$this->assertSame( array( 'delivery failed' ), array_values( array_unique( wp_list_pluck( $this->agent->grants()->all(), 'end_reason' ) ) ) );
 		$this->assertNotNull( $this->support()->get_first(), 'Support access works.' );
 		$this->assertCount( $emails, $this->mails );
+	}
+
+	/**
+	 * @dataProvider grants_by_the_earlier_plugin
+	 */
+	public function test_agent_access_that_the_service_could_not_store_ends_when_an_earlier_plugin_sent_it( $has_support ) {
+		$earlier = $this->start_earlier_plugin();
+
+		if ( $has_support ) {
+			$this->grant_with_agent();
+		}
+
+		// The earlier plugin answers the Grant button. The page is of the plugin with agent access.
+		$newer                     = $this->client;
+		$this->client              = $earlier;
+		AgentSite::$keeps_metadata = array();
+
+		$this->assertIsArray( $this->grant_support_access( array( 'tl-environment' ) ) );
+		$this->client = $newer;
+
+		$this->assertArrayHasKey( 'tl_agent', end( AgentSite::$envelopes )['metaData'] );
+		$this->assertSame( 0, $this->agent->grants()->count_open() );
+		$this->assertStringContainsString( 'TrustedLogin could not store the AI agent access', $this->page() );
+		$this->assertNotNull( $this->support()->get_first(), 'Support access works.' );
+	}
+
+	public function grants_by_the_earlier_plugin() {
+		return array(
+			'a new grant'  => array( false ),
+			'an extension' => array( true ),
+		);
 	}
 
 	public function ways_to_send_agent_access() {

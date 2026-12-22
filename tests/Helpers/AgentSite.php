@@ -534,7 +534,8 @@ final class AgentSite {
 		}
 
 		if ( 'app.trustedlogin.com' === $host && 0 === strpos( $path, '/api/v1/' ) ) {
-			return self::answer_service( strtoupper( (string) $args['method'] ), substr( $path, strlen( '/api/v1/' ) ), $args );
+			// WordPress runs this filter for each response, but not for one that comes from a plugin, as here.
+			return apply_filters( 'http_response', self::answer_service( strtoupper( (string) $args['method'] ), substr( $path, strlen( '/api/v1/' ) ), $args ), $args, $url );
 		}
 
 		return new \WP_Error( 'tl_test_blocked', "The tests send no request to {$host}." );

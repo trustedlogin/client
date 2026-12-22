@@ -152,6 +152,13 @@ final class Agent {
 	private $undelivered = null;
 
 	/**
+	 * Sealed handle in the envelope this request sends.
+	 *
+	 * @var string
+	 */
+	private $sent_handle = '';
+
+	/**
 	 * Constructor.
 	 *
 	 * @param Config  $config  Config.
@@ -1169,13 +1176,36 @@ final class Agent {
 	}
 
 	/**
+	 * Reads the answer to the envelope. The TrustedLogin service leaves out
+	 * metadata that is too large, and then names the fields it kept in
+	 * `metaDataKept`. A copy of the SDK from before agent access can be the one
+	 * that sends the envelope, and it does not know that field.
+	 *
+	 * @param array $response Response.
+	 * @param array $args     Request.
+	 *
+	 * @return array The response as it came.
+	 */
+	public function on_service_answer( $response, $args ) {
+		$is_envelope = isset( $args['body'] ) && is_string( $args['body'] ) && false !== strpos( $args['body'], $this->sent_handle );
+		$answer      = $is_envelope ? json_decode( wp_remote_retrieve_body( $response ), true ) : null;
+		$kept        = is_array( $answer ) && isset( $answer['metaDataKept'] ) ? $answer['metaDataKept'] : null;
+
+		if ( is_array( $kept ) && ! in_array( self::ENVELOPE_META_KEY, $kept, true ) ) {
+			$this->on_handle_lost();
+		}
+
+		return $response;
+	}
+
+	/**
 	 * Ends the agent access of the support login, because the TrustedLogin
 	 * service stored its envelope without the handle. The vendor can't start
 	 * a run on this site then, also not with an earlier grant.
 	 *
 	 * @return void
 	 */
-	public function on_handle_lost(): void {
+	private function on_handle_lost(): void {
 		$this->on_envelope_refused();
 
 		$support = $this->active_support();
@@ -1268,6 +1298,9 @@ final class Agent {
 		}
 
 		$metadata[ self::ENVELOPE_META_KEY ] = $sealed;
+
+		$this->sent_handle = $sealed;
+		add_filter( 'http_response', array( $this, 'on_service_answer' ), 10, 2 );
 
 		return $metadata;
 	}
