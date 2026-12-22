@@ -5,4 +5,7 @@
  * @package TrustedLogin
  */
 
-define( 'WPINC', 'wp-includes' ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedConstantFound -- WordPress's own constant.
+// phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedConstantFound -- WordPress's own constants.
+define( 'WPINC', 'wp-includes' );
+define( 'WP_CONTENT_DIR', '/wp-content' );
+// phpcs:enable

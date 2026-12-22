@@ -331,7 +331,7 @@ final class Builtins {
 		$auto    = (array) get_site_option( 'auto_update_plugins', array() );
 
 		// The stored update data, read as it is: no expiry check and no refresh.
-		$updates = is_multisite() ? get_network_option( null, '_site_transient_update_plugins' ) : get_option( '_site_transient_update_plugins' );
+		$updates = get_site_option( '_site_transient_update_plugins' );
 		$pending = ( is_object( $updates ) && isset( $updates->response ) && is_array( $updates->response ) ) ? $updates->response : array();
 
 		$plugins = array();

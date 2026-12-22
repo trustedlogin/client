@@ -177,6 +177,7 @@ final class Route {
 		$this->ctx = array(
 			'request_id'   => Codec::random_id(),
 			'admission_id' => '',
+			'epoch'        => 0,
 			'slot'         => 0,
 		);
 

@@ -122,7 +122,7 @@ final class ErrorLog {
 		// phpcs:disable WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Reads stored salts without the side effects of wp_salt().
 		$stored = $wpdb->get_col( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name IN ({$in})", $option_names ) );
 
-		if ( is_multisite() && ! empty( $wpdb->sitemeta ) ) {
+		if ( is_multisite() ) {
 			$stored = array_merge( $stored, $wpdb->get_col( $wpdb->prepare( "SELECT meta_value FROM {$wpdb->sitemeta} WHERE meta_key IN ({$in})", $option_names ) ) );
 		}
 		// phpcs:enable
@@ -131,7 +131,7 @@ final class ErrorLog {
 			$values[] = (string) $value;
 		}
 
-		$values = array_values( array_unique( array_filter( $values, 'strlen' ) ) );
+		$values = array_values( array_diff( array_unique( $values ), array( '' ) ) );
 
 		usort(
 			$values,
@@ -658,7 +658,7 @@ final class ErrorLog {
 
 		$shorten = function ( $m ) {
 			$segments = preg_split( '#[/\\\\]+#', trim( $m[0], '/\\' ) );
-			$segments = array_values( array_filter( (array) $segments, 'strlen' ) );
+			$segments = array_values( array_diff( (array) $segments, array( '' ) ) );
 			$tail     = array_slice( $segments, -2 );
 			return '[path]/' . implode( '/', $tail );
 		};

@@ -405,11 +405,10 @@ final class Storage {
 		$min   = (int) floor( $now / 60 );
 
 		$suppress = $wpdb->suppress_errors( true );
-		$ok       = true;
 
 		// phpcs:disable WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Statement-shape self-test on throwaway rows; table names come from $wpdb->prefix.
 		try {
-			$ok = $ok && 1 === $wpdb->query(
+			$ok = 1 === $wpdb->query(
 				$wpdb->prepare(
 					"INSERT INTO {$grants} (id, request_id, status, epoch, created_at, expires_at, last_activity_at, inactivity_seconds, operations, adm_cap, call_cap) VALUES (%s, %s, 'active', 1, %d, %d, %d, 1800, '{}', 10, 1)",
 					$gid,
