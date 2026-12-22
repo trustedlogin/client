@@ -877,7 +877,8 @@ final class Route {
 	/**
 	 * At the end of the request, aborts an admission that is still
 	 * running and frees its slot. That happens when PHP stopped in the middle
-	 * of the call.
+	 * of the call. Some builds of PHP 7.2 to 8.0 skip this when memory is used
+	 * up. claim_slot() then takes the slot back after 10 minutes.
 	 *
 	 * @param array $ctx Context of the admitted call.
 	 *

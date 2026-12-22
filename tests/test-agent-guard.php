@@ -383,11 +383,30 @@ class TrustedLoginAgentGuardTest extends AgentTestCase {
 		$log    = implode( ', ', $this->event_names( $grant['id'] ) ) . "\n" . substr( $output, -2000 );
 
 		$this->assertStringNotContainsString( 'PRINTED', $output, 'Nothing it printed is sent.' );
+
+		if ( 'memory' === $how && ! self::php_shuts_down_when_memory_is_used_up() ) {
+			$this->assertSame( 1, $this->count_rows( 'slots', $grant['id'], "holder <> ''" ), 'The slot waits to be taken back.' );
+			$this->assertSame( 200, $this->call( $grant )[0], 'The next call works.' );
+			return;
+		}
+
 		$this->assertSame( 1, $this->count_rows( 'admissions', $grant['id'], "state = 'aborted' AND charged = 1" ), $log );
 		$this->assertSame( 0, $this->count_rows( 'slots', $grant['id'], "holder <> ''" ) );
 		$this->assertContains( 'outcome(withheld:stopped)', $this->event_names( $grant['id'] ), 'The call log says how the call ended.' );
 		$this->assertSame( 'saved by another plugin', AgentSite::read( AgentSite::CANARY ) );
 		$this->assertSame( 200, $this->call( $grant )[0], 'The next call works.' );
+	}
+
+	/**
+	 * Whether this PHP calls shutdown functions after it ran out of memory. The builds of PHP 7.2 to 8.0 in the
+	 * Ubuntu repository of Ondřej Surý stop at once.
+	 *
+	 * @return bool
+	 */
+	private static function php_shuts_down_when_memory_is_used_up(): bool {
+		$code = 'register_shutdown_function( function () { echo "SHUTDOWN"; } ); ini_set( "memory_limit", "8M" ); str_repeat( "x", 16777216 );';
+
+		return false !== strpos( (string) shell_exec( escapeshellarg( PHP_BINARY ) . ' -r ' . escapeshellarg( $code ) . ' 2>&1' ), 'SHUTDOWN' );
 	}
 
 	public function ways_to_stop() {
