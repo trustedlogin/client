@@ -60,9 +60,12 @@ final class LogCleaner {
 	/**
 	 * A field whose value is removed: its name, the end of quotes or brackets
 	 * around the name, and what separates it from the value. Covers JSON,
-	 * addresses, var_export(), print_r(), var_dump() and serialize().
+	 * addresses, var_export(), print_r(), var_dump() and serialize(). The name
+	 * includes the keys after it, as in `acme[secret][live]` and `password[]`.
+	 * A name without a value is skipped whole, so its keys are read once.
 	 */
-	const FIELD = '/(?<![\w.-])([\w.-]++)(["\']?+\s*+\]?+\s*+)(=>|=(?!=)|:(?!:)|;[sa]:\d++:|;O:\d++:"[^"]*+":\d++:)\s*+/u';
+	const FIELD = '/(?<![\w.-])([\w.-]++(?:(?:\]|%5[Dd])?+(?:\[|%5[Bb])(?:(?!%5[BbDd])[^\[\]=:>])*+(?:\]|%5[Dd]))*+)'
+		. '(?:(["\']?+\s*+(?:\]|%5[Dd])?+\s*+)(=>|=(?!=)|:(?!:)|;[sa]:\d++:|;O:\d++:"[^"]*+":\d++:)\s*+|(*SKIP)(*FAIL))/u';
 
 	const PRIVATE_FIELD = '/pass|pwd|secret|token|auth|key|cookie|session|credential|logged_in|wordpress_sec/i';
 
@@ -700,7 +703,7 @@ final class LogCleaner {
 			return preg_match( '/\s++(?:\[[^\[\]]*+\]\s*+=>|\))/', $text, $m, PREG_OFFSET_CAPTURE, $start ) ? min( $rest, $m[0][1] ) : $rest;
 		}
 
-		$is_header = preg_match( '/authorization$/i', $name ) || ( preg_match( '/cookie$/i', $name ) && preg_match( '/\G[^\s=;]++=/', $text, $m, 0, $start ) );
+		$is_header = preg_match( '/authorization\W*+$/i', $name ) || ( preg_match( '/cookie\W*+$/i', $name ) && preg_match( '/\G[^\s=;]++=/', $text, $m, 0, $start ) );
 
 		if ( $is_header ) {
 			return $start + strcspn( $text, "\x01" . $quote, $start );
