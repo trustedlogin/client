@@ -221,7 +221,6 @@ final class Grants {
 			'reference'          => substr( (string) $args['reference'], 0, 191 ),
 			'run_ref'            => '' === $run_ref ? null : $run_ref,
 			'ended_at'           => 0,
-			'end_reported'       => 0,
 			'end_emailed'        => 0,
 			// The vendor asked for a grant from a link, and knows the run that uses it.
 			'agent_code'         => '' === $request_id ? Codec::random_code() : '',
@@ -406,8 +405,9 @@ final class Grants {
 	}
 
 	/**
-	 * Resumes a paused grant before its expiry. The inactivity limit starts
-	 * again, unless the grant was never used.
+	 * Resumes a paused grant before its expiry. The count of requests that
+	 * stopped before they finished starts again, and so does the inactivity
+	 * limit, unless the grant was never used.
 	 *
 	 * @param string $id      Grant.
 	 * @param int    $user_id WordPress user who resumed it, or 0.
@@ -420,7 +420,7 @@ final class Grants {
 		$table = $this->table();
 		$now   = time();
 
-		$changed = $wpdb->query( $wpdb->prepare( "UPDATE {$table} SET status = 'active', epoch = epoch + 1, last_activity_at = IF( last_activity_at = 0, 0, %d ) WHERE id = %s AND status = 'paused' AND expires_at > %d", $now, $id, $now ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Conditional state change.
+		$changed = $wpdb->query( $wpdb->prepare( "UPDATE {$table} SET status = 'active', epoch = epoch + 1, reclaim_count = 0, last_activity_at = IF( last_activity_at = 0, 0, %d ) WHERE id = %s AND status = 'paused' AND expires_at > %d", $now, $id, $now ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Conditional state change.
 
 		if ( 1 !== $changed ) {
 			return false;

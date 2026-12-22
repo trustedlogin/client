@@ -630,5 +630,16 @@ class TrustedLoginAgentDatabaseTest extends AgentTestCase {
 		$this->leave_slots_taken( $grant['id'], 601 );
 		$this->assert_refused( 409, 'paused', $this->call( $grant ) );
 		$this->assertContains( 'pause(reclaims)', $this->event_names( $grant['id'] ) );
+
+		// The customer resumes it, and the count starts again.
+		$this->assertTrue( $this->agent->grants()->resume( $grant['id'] ) );
+
+		foreach ( array( 1, 2 ) as $time ) {
+			$this->leave_slots_taken( $grant['id'], 601 );
+			$this->assert_answered( $this->call( $grant ) );
+		}
+
+		$this->leave_slots_taken( $grant['id'], 601 );
+		$this->assert_refused( 409, 'paused', $this->call( $grant ) );
 	}
 }

@@ -792,7 +792,6 @@ class TrustedLoginAgentRouteTest extends AgentTestCase {
 
 		$this->assertSame( 1, (int) $this->grant_row( $expired['id'] )['end_emailed'] );
 		$this->assertSame( 1, (int) $this->grant_row( $ended['id'] )['end_emailed'] );
-		$this->assertSame( 0, (int) $this->grant_row( $expired['id'] )['end_reported'] );
 		$this->assertStringContainsString( 'TICKET-EXPIRED', implode( ' ', wp_list_pluck( $this->mails, 'message' ) ) );
 	}
 

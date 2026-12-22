@@ -191,7 +191,7 @@ While your code runs:
 Before the result leaves the site:
 
 - It has to match your schema. A result with a field that the schema does not name is not sent.
-- It is searched for the site's database password and WordPress's keys and salts, also when they are encoded. If one is found, nothing is sent.
+- It is searched for the site's database password and WordPress's keys and salts, also as JSON, HTML, in an address or in Base64. If one is found, nothing is sent. A secret that was encoded together with other text is not found, so never return one.
 - Access has to be active still. If the customer ended or paused it while your code ran, nothing is sent.
 
 ## What stays your job

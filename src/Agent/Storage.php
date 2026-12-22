@@ -299,7 +299,6 @@ final class Storage {
   reference varchar(191) NOT NULL DEFAULT '',
   run_ref char(32) NULL DEFAULT NULL,
   ended_at bigint(20) unsigned NOT NULL DEFAULT 0,
-  end_reported tinyint(1) unsigned NOT NULL DEFAULT 0,
   end_emailed tinyint(1) unsigned NOT NULL DEFAULT 0,
   checkin_run varchar(64) NOT NULL DEFAULT '',
   checkin_state varchar(8) NOT NULL DEFAULT '',
