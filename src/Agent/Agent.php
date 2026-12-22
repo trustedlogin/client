@@ -13,6 +13,8 @@ use TrustedLogin\Cron;
 use TrustedLogin\Encryption;
 use TrustedLogin\Logging;
 use TrustedLogin\Remote;
+use TrustedLogin\RevokeLock;
+use TrustedLogin\Revoker;
 use TrustedLogin\SecurityChecks;
 use TrustedLogin\SupportUser;
 use TrustedLogin\Utils;
@@ -1090,13 +1092,44 @@ final class Agent {
 	 * @return void
 	 */
 	public function on_user_deleted( $user_id ): void {
-		$id = ( new SupportUser( $this->config, $this->logging ) )->get_user_identifier( (int) $user_id );
+		$support_user = new SupportUser( $this->config, $this->logging );
+		$user         = get_userdata( (int) $user_id );
+		$id           = $user ? $support_user->get_user_identifier( $user ) : '';
 
 		if ( ! is_string( $id ) || '' === $id ) {
 			return;
 		}
 
 		( new AgentAccess( $this->ns() ) )->end( $id );
+
+		// On a network, the support login of one site can be a member of others.
+		if ( $support_user->get_expiration( $user ) ) {
+			$this->report_deleted_user( $user->ID );
+		}
+	}
+
+	/**
+	 * Tells the TrustedLogin service that a support login is gone, when it was
+	 * not deleted by a revoke. The service would go on giving the vendor the
+	 * agent handle of the old grant.
+	 *
+	 * @param int $user_id User being deleted.
+	 *
+	 * @return void
+	 */
+	private function report_deleted_user( int $user_id ): void {
+		$secret_id = ( new Revoker( $this->config, $this->logging ) )->get_revoke_id( $user_id );
+
+		if ( is_wp_error( $secret_id ) ) {
+			return;
+		}
+
+		// A revoke or an extension that deletes the user holds this lock, and tells the service itself.
+		$lock = RevokeLock::acquire( $this->ns(), $secret_id );
+
+		if ( $lock ) {
+			( new Cron( $this->config, $this->logging ) )->queue_saas_revoke( $secret_id, true );
+		}
 	}
 
 	/**

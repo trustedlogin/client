@@ -8,6 +8,7 @@
 use TrustedLogin\Cron;
 use TrustedLogin\Endpoint;
 use TrustedLogin\RevokeLock;
+use TrustedLogin\RevokeQueue;
 use TrustedLogin\SupportUser;
 use TrustedLogin\Tests\Helpers\AgentProcess;
 use TrustedLogin\Tests\Helpers\AgentSite;
@@ -480,6 +481,74 @@ class TrustedLoginAgentEndingTest extends AgentTestCase {
 		$row = $this->grant_row( $this->grant['id'] );
 		$this->assertSame( array( 'ended', 'support access ended' ), array( $row['status'], $row['end_reason'] ) );
 		$this->assert_no_more_data();
+		$this->assertArrayHasKey( $this->secret_id, ( new RevokeQueue( AgentSite::NS ) )->read( true ), 'The site that had the grant tells the service.' );
 		restore_current_blog();
+	}
+
+	public function test_a_deleted_support_user_is_reported_to_the_service() {
+		$this->open_run();
+		$this->assertArrayHasKey( $this->secret_id, AgentSite::read_list( AgentSite::ENVELOPES ) );
+
+		wp_delete_user( $this->user_id );
+
+		$this->assertSame( array( $this->secret_id => 0 ), ( new RevokeQueue( AgentSite::NS ) )->read( true ), 'One notice waits.' );
+		$this->assertNotFalse( wp_next_scheduled( 'trustedlogin/acme-support/site/retry_revoke', array( 'initial' ) ) );
+
+		do_action( 'trustedlogin/acme-support/site/retry_revoke', 'initial' );
+
+		$this->assertArrayNotHasKey( $this->secret_id, AgentSite::read_list( AgentSite::ENVELOPES ) );
+		$this->assertSame( array(), ( new RevokeQueue( AgentSite::NS ) )->read( true ) );
+	}
+
+	public function test_a_grant_that_the_service_stored_without_an_answer_is_taken_back() {
+		$lose_answer = static function ( $answer, $args, $url ) {
+			return '/sites' === substr( $url, -6 ) ? new WP_Error( 'http_request_failed', 'Operation timed out.' ) : $answer;
+		};
+
+		add_filter( 'pre_http_request', $lose_answer, PHP_INT_MAX, 3 );
+		$this->assertWPError( $this->grant_support_access( array( 'tl-environment' ) ) );
+		remove_filter( 'pre_http_request', $lose_answer, PHP_INT_MAX );
+
+		$this->assertCount( 1, AgentSite::read_list( AgentSite::ENVELOPES ), 'The service has the envelope.' );
+		do_action( 'trustedlogin/acme-support/site/retry_revoke', 'initial' );
+
+		$this->assertSame( array(), AgentSite::read_list( AgentSite::ENVELOPES ) );
+	}
+
+	public function test_removing_the_support_user_from_another_site_changes_nothing() {
+		if ( ! is_multisite() ) {
+			$this->markTestSkipped( 'Only a network has another site.' );
+		}
+
+		$this->open_run();
+		$other = $this->new_site();
+		add_user_to_blog( $other, $this->user_id, 'subscriber' );
+		remove_user_from_blog( $this->user_id, $other );
+
+		$this->assertSame( 200, $this->call_from( 'first-run' )[0] );
+
+		switch_to_blog( $other );
+		$this->assertSame( array(), ( new RevokeQueue( AgentSite::NS ) )->read( true ) );
+		restore_current_blog();
+	}
+
+	/**
+	 * @dataProvider ways_to_revoke
+	 */
+	public function test_a_revoke_is_reported_to_the_service_once( callable $revoke ) {
+		$this->open_run();
+
+		AgentSite::$requests = array();
+		call_user_func( $revoke->bindTo( $this, $this ) );
+
+		$deletes = array_filter(
+			AgentSite::$requests,
+			static function ( $request ) {
+				return 'DELETE' === $request['args']['method'];
+			}
+		);
+
+		$this->assertCount( 1, $deletes );
+		$this->assertSame( array(), ( new RevokeQueue( AgentSite::NS ) )->read( true ) );
 	}
 }
