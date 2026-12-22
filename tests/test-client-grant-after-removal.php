@@ -176,9 +176,32 @@ class ClientGrantAfterRemovalTest extends WP_UnitTestCase {
 		$this->assertSame( 'publish', get_post_status( $post ) );
 		$this->assertInstanceOf( 'WP_User', get_userdata( $first['user_id'] ) );
 		$this->assertFalse( is_user_member_of_blog( $first['user_id'], get_current_blog_id() ) );
+		$this->assertFalse( get_user_option( 'tl_' . self::NS . '_expires', $first['user_id'] ), 'No access has an expiry here.' );
 
 		$this->assert_can_log_in( $this->grant( $email ) );
 		$this->assertSame( $first['user_id'], (int) get_post( $post )->post_author );
+	}
+
+	/**
+	 * @dataProvider provide_emails
+	 */
+	public function test_a_site_that_takes_no_more_users_gives_no_access( $email ) {
+		$first = $this->grant( $email );
+		remove_user_from_blog( $first['user_id'], get_current_blog_id() );
+
+		$full = static function () {
+			return new \WP_Error( 'site_is_full', 'This site takes no more users.' );
+		};
+		add_filter( 'can_add_user_to_blog', $full );
+		$second = $this->grant( $email );
+		remove_filter( 'can_add_user_to_blog', $full );
+
+		$this->assertWPError( $second );
+		$this->assertSame( 'site_is_full', $second->get_error_code() );
+		$this->assertFalse( is_user_member_of_blog( $first['user_id'], get_current_blog_id() ) );
+		$this->assertFalse( get_user_option( 'tl_' . self::NS . '_expires', $first['user_id'] ) );
+
+		$this->assert_can_log_in( $this->grant( $email ) );
 	}
 
 	/**
@@ -203,6 +226,84 @@ class ClientGrantAfterRemovalTest extends WP_UnitTestCase {
 		if ( $has_application_passwords ) {
 			$this->assertSame( array(), \WP_Application_Passwords::get_user_application_passwords( $user_id ) );
 		}
+	}
+
+	/**
+	 * @dataProvider provide_emails
+	 */
+	public function test_access_is_not_granted_while_an_old_application_password_still_works( $email ) {
+		if ( ! class_exists( 'WP_Application_Passwords' ) ) {
+			$this->markTestSkipped( 'This WordPress has no application passwords.' );
+		}
+
+		$first   = $this->grant( $email );
+		$user_id = $first['user_id'];
+		\WP_Application_Passwords::create_new_application_password( $user_id, array( 'name' => 'script' ) );
+		remove_user_from_blog( $user_id, get_current_blog_id() );
+
+		$refuse = static function ( $check, $object_id, $meta_key ) {
+			return '_application_passwords' === $meta_key ? false : $check;
+		};
+		add_filter( 'update_user_metadata', $refuse, 10, 3 );
+		$second = $this->grant( $email );
+		remove_filter( 'update_user_metadata', $refuse, 10 );
+
+		$this->assertWPError( $second );
+		$this->assertSame( 'db_error', $second->get_error_code() );
+		$this->assertFalse( is_user_member_of_blog( $user_id, get_current_blog_id() ) );
+
+		$this->assert_can_log_in( $this->grant( $email ) );
+		$this->assertSame( array(), \WP_Application_Passwords::get_user_application_passwords( $user_id ) );
+	}
+
+	/**
+	 * The hourly cleanup can run in another request, while this one adds the support user back.
+	 *
+	 * @dataProvider provide_emails
+	 */
+	public function test_the_cleanup_leaves_a_support_user_who_is_being_added_back( $email ) {
+		global $wpdb;
+
+		$first   = $this->grant( $email );
+		$user_id = $first['user_id'];
+		update_user_option( $user_id, 'tl_' . self::NS . '_expires', time() - DAY_IN_SECONDS );
+		$wpdb->update( $wpdb->users, array( 'user_registered' => gmdate( 'Y-m-d H:i:s', time() - WEEK_IN_SECONDS ) ), array( 'ID' => $user_id ) );
+		clean_user_cache( $user_id );
+
+		$config       = new Config( array( 'vendor' => array( 'namespace' => self::NS ) ) );
+		$support_user = new SupportUser( $config, new Logging( $config ) );
+		$this->assertCount( 1, $support_user->get_expired_identifiers(), 'fixture: the cleanup finds access that has run out' );
+
+		remove_user_from_blog( $user_id, get_current_blog_id() );
+
+		$found = array();
+		$look  = static function () use ( $support_user, &$found ) {
+			$found[] = $support_user->get_expired_identifiers();
+		};
+		add_action( 'add_user_to_blog', $look );
+		$second = $this->grant( $email );
+		remove_action( 'add_user_to_blog', $look );
+
+		$this->assertSame( array( array() ), $found );
+		$this->assert_can_log_in( $second );
+	}
+
+	/**
+	 * Only an account that left this site is added back. A member of it keeps their role and password.
+	 *
+	 * @dataProvider provide_emails
+	 */
+	public function test_a_member_of_this_site_is_not_changed( $email ) {
+		$first   = $this->grant( $email );
+		$user_id = $first['user_id'];
+		$before  = get_userdata( $user_id )->user_pass;
+		delete_user_option( $user_id, 'tl_' . self::NS . '_id', true );
+		get_userdata( $user_id )->set_role( 'subscriber' );
+
+		$this->grant( $email );
+
+		$this->assertSame( array( 'subscriber' ), get_userdata( $user_id )->roles );
+		$this->assertSame( $before, get_userdata( $user_id )->user_pass );
 	}
 
 	public function test_a_support_user_with_access_to_another_site_keeps_that_access() {
