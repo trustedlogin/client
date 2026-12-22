@@ -46,6 +46,7 @@ If `WP_TESTS_DIR` isn't set, `tests/bootstrap.php` will fail loudly. Bootstrap a
 | Create one on the Grant form, with support access | `$this->grant_with_agent( $operations )` |
 | Send a signed call | `$this->call( $grant, $operation, $input )`, which returns the HTTP status, decoded body and raw body |
 | Send calls at the same time, or change something while one runs | `$this->call_at_once( $signed_calls, $during )` |
+| Send many calls from one process, or call an operation that stops PHP | `new AgentProcess( 'calls' )`, or `AgentProcess::output()` instead of `answer()` |
 | Read what the site recorded | `$this->grant_row( $id )`, `$this->event_names( $id )`, `$this->mails` |
 
 - **Calls go through the site's REST server in the test's process**, with real headers, body and signature. `call_at_once()` starts a PHP process for each call (`tests/Helpers/agent-process.php`), because calls in one process can't overlap.

@@ -14,8 +14,9 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 /**
  * While started, refuses SQL other than reads, outbound HTTP, mail, and site
- * switches, and throws away everything the operation prints. It catches mistakes in registered read operations; it does not
- * stop file writes, object cache writes, raw sockets or direct mysqli use.
+ * switches, and throws away everything the operation prints. It catches
+ * mistakes in registered read operations; it does not stop file writes,
+ * object cache writes, raw sockets or direct mysqli use.
  *
  * It ends with the operation, also when the operation ends the request: PHP
  * skips `finally` after exit() and fatal errors, so the guard stops itself

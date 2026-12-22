@@ -145,6 +145,13 @@ A change to a lookup or to an identifier read needs a test that fails without it
 
 `src/Agent` needs **PHP 7.2 and WordPress 5.7**, so it may use newer PHP and WordPress features than the rest of the SDK. Its files load only when the site has both and the vendor set `agent/enabled` to `true`; `Client::agent_supported()` and the constructor of `Client` decide that. Keep every name in `src/Agent` out of code that runs on other sites. `Client::agent()` loads the module on request, so a vendor can remove the agent tables after turning agent access off.
 
+Rules for `Route` and the statements it runs:
+
+- **`ended` is final.** The vendor's site gives up a grant after it, so a call answers `ended` only when the grant's row says so. When the database cancels a statement or a row can't be read, the answer is `busy`.
+- **Every refusal after the signature check goes through `Route::deny()`,** which writes it to the customer's call log. A refusal before the check writes nothing.
+- **Lock only the row you change.** Two calls of one grant run at the same time. An `UPDATE` or `DELETE` that searches the admissions table, also in a subquery, locks rows of other calls, and MySQL then cancels one of the two. Find rows with a plain `SELECT` and change them by ID. MariaDB does not show the problem, so test on MySQL.
+- **PHP skips `finally` after `exit()` and fatal errors.** Cleanup of an operation belongs in `Guard::stop()`, which also runs at the end of the request.
+
 The tests are `tests/test-agent-*.php`, in the integration suite and in the group `agent`:
 
 ```bash
