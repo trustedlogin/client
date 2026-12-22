@@ -144,13 +144,63 @@ class TrustedLoginAgentGuardTest extends AgentTestCase {
 	}
 
 	/**
+	 * Calls the operation with a mistake.
+	 *
+	 * @param array $grant Grant.
+	 *
+	 * @return array{0: array, 1: string} The answer, and what the site printed besides it.
+	 */
+	private function call_and_listen( array $grant ) {
+		ob_start();
+		$answer = $this->call( $grant, 'mistake' );
+
+		return array( $answer, ob_get_clean() );
+	}
+
+	public function test_what_an_operation_prints_is_thrown_away() {
+		$grant = $this->grant_operation(
+			static function () {
+				echo 'PRINTED';
+				ob_start();
+				echo 'LEFT IN A BUFFER';
+				ob_flush();
+				flush();
+
+				return 'the answer';
+			}
+		);
+
+		list( $answer, $printed ) = $this->call_and_listen( $grant );
+
+		$this->assertSame( '', $printed );
+		$this->assertSame( 200, $answer[0] );
+		$this->assertSame( 'the answer', $answer[1]['result']['text'] );
+	}
+
+	public function test_an_operation_that_ends_the_output_buffer_returns_nothing() {
+		$grant = $this->grant_operation(
+			static function () {
+				ob_end_flush();
+
+				return 'the answer';
+			}
+		);
+
+		list( $answer, $printed ) = $this->call_and_listen( $grant );
+
+		$this->assertSame( '', $printed );
+		$this->assertSame( array( 503, 'withheld' ), array( $answer[0], $answer[1]['code'] ) );
+		$this->assertContains( 'outcome(withheld:guard:output)', $this->event_names( $grant['id'] ) );
+	}
+
+	/**
 	 * @dataProvider ways_to_stop
 	 */
 	public function test_an_operation_that_stops_php_frees_its_slot_and_lets_other_plugins_save( $how ) {
 		$grant = $this->mint( array( 'tl-environment', 'sdk-test-stop' ) );
 		AgentSite::write( AgentSite::CANARY, 'untouched' );
 
-		$this->call_that_stops( $grant, $how );
+		$this->assertStringNotContainsString( 'PRINTED', $this->call_that_stops( $grant, $how ), 'Nothing it printed is sent.' );
 
 		$this->assertSame( 1, $this->count_rows( 'admissions', $grant['id'], "state = 'aborted' AND charged = 1" ) );
 		$this->assertSame( 0, $this->count_rows( 'slots', $grant['id'], "holder <> ''" ) );

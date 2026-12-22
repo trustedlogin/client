@@ -14,7 +14,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 /**
  * While started, refuses SQL other than reads, outbound HTTP, mail, and site
- * switches. It catches mistakes in registered read operations; it does not
+ * switches, and throws away everything the operation prints. It catches mistakes in registered read operations; it does not
  * stop file writes, object cache writes, raw sockets or direct mysqli use.
  *
  * It ends with the operation, also when the operation ends the request: PHP
@@ -45,6 +45,13 @@ final class Guard {
 	private $switches = 0;
 
 	/**
+	 * How many output buffers were open when the guard started.
+	 *
+	 * @var int
+	 */
+	private $buffers = 0;
+
+	/**
 	 * Turns the guard on.
 	 *
 	 * @return void
@@ -53,6 +60,14 @@ final class Guard {
 		$this->active   = true;
 		$this->refused  = array();
 		$this->switches = self::open_switches();
+		$this->buffers  = ob_get_level();
+
+		// The callback answers for this buffer also when PHP stops and sends what is left in it.
+		ob_start(
+			static function () {
+				return '';
+			}
+		);
 
 		add_filter( 'query', array( $this, 'filter_query' ), PHP_INT_MAX );
 		add_filter( 'pre_http_request', array( $this, 'refuse_http' ), PHP_INT_MAX, 3 );
@@ -62,8 +77,8 @@ final class Guard {
 	}
 
 	/**
-	 * Turns the guard off and goes back to the site it started on. Does
-	 * nothing when the guard is off.
+	 * Turns the guard off, goes back to the site it started on and throws
+	 * away the output. Does nothing when the guard is off.
 	 *
 	 * @return void
 	 */
@@ -83,6 +98,15 @@ final class Guard {
 		while ( self::open_switches() > $this->switches ) {
 			restore_current_blog();
 		}
+
+		if ( ob_get_level() <= $this->buffers ) {
+			// The operation ended the buffer, so text may have been sent.
+			$this->refused[] = 'output';
+		}
+
+		while ( ob_get_level() > $this->buffers && ob_end_clean() ) {
+			continue;
+		}
 	}
 
 	/**
@@ -99,7 +123,7 @@ final class Guard {
 	 * fails also when the operation went on after the refusal. HTTP and mail
 	 * refusals do not fail a call.
 	 *
-	 * @return string `sql`, `switch_blog` or empty.
+	 * @return string `sql`, `switch_blog`, `output` or empty.
 	 */
 	public function failure(): string {
 		$failures = array_diff( $this->refused, array( 'http', 'mail' ) );
