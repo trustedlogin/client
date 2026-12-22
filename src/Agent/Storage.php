@@ -27,7 +27,7 @@ final class Storage {
 	 * columns and indexes, so a copy also works with tables that a newer copy
 	 * in another plugin of the same vendor created.
 	 */
-	const SCHEMA_VERSION = '6';
+	const SCHEMA_VERSION = '7';
 
 	/** Seconds until a database check that failed runs again. */
 	const RECHECK_SECONDS = 300;
@@ -352,6 +352,7 @@ final class Storage {
   output_bytes int(10) unsigned NOT NULL DEFAULT 0,
   output_hash varchar(64) NOT NULL DEFAULT '',
   created_at bigint(20) unsigned NOT NULL DEFAULT 0,
+  created_us bigint(20) unsigned NOT NULL DEFAULT 0,
   PRIMARY KEY  (id),
   UNIQUE KEY grant_dedupe (grant_id,dedupe_key),
   KEY grant_created (grant_id,created_at)

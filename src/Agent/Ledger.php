@@ -77,6 +77,9 @@ final class Ledger {
 			)
 		);
 
+		// Puts events of one second in order. A time given in seconds means its end: an `end` event written later comes last.
+		$row['created_us'] = isset( $fields['created_at'] ) ? $row['created_at'] . '999999' : sprintf( '%.0f', microtime( true ) * 1000000 );
+
 		foreach ( array(
 			'actor_type'    => 10,
 			'actor_id'      => 64,
@@ -142,7 +145,7 @@ final class Ledger {
 		// phpcs:disable WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL,WordPress.DB.PreparedSQLPlaceholders -- Agent log read; every value is prepared here.
 		$lines = (array) $wpdb->get_results(
 			$wpdb->prepare(
-				'SELECT e.* ' . $this->lines_sql() . " ORDER BY e.created_at DESC, FIELD( e.kind, 'end', 'pause', 'resume', 'outcome', 'denied', 'intent', 'checkin', 'grant' ), e.id LIMIT %d OFFSET %d",
+				'SELECT e.* ' . $this->lines_sql() . ' ORDER BY e.created_at DESC, e.created_us DESC, e.id LIMIT %d OFFSET %d',
 				$grant_id,
 				$limit,
 				$offset
@@ -187,6 +190,6 @@ final class Ledger {
 
 		$table = $this->storage->table( 'events' );
 
-		return (string) $wpdb->get_var( $wpdb->prepare( "SELECT result_status FROM {$table} WHERE grant_id = %s AND kind = 'pause' ORDER BY created_at DESC, dedupe_key DESC LIMIT 1", $grant_id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Agent log read.
+		return (string) $wpdb->get_var( $wpdb->prepare( "SELECT result_status FROM {$table} WHERE grant_id = %s AND kind = 'pause' ORDER BY created_at DESC, created_us DESC LIMIT 1", $grant_id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Agent log read.
 	}
 }

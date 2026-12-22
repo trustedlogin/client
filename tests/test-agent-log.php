@@ -228,6 +228,60 @@ class TrustedLoginAgentLogTest extends AgentTestCase {
 		$this->assertStringContainsString( 'Paused: no agent activity', $this->agent->screen()->top_html( array(), '' ) );
 	}
 
+	public function test_what_happened_in_one_second_is_in_its_order() {
+		global $wpdb;
+
+		$grant  = $this->mint();
+		$grants = $this->agent->grants();
+
+		$grants->pause( $grant['id'], 'customer', '', array(), '', 1 );
+		$this->assert_refused( 409, 'paused', $this->call( $grant ) );
+		$grants->resume( $grant['id'], 1 );
+		$this->assert_answered( $this->call( $grant ) );
+
+		for ( $i = 0; $i < 3; $i++ ) {
+			$grants->pause( $grant['id'], 'customer', '', array(), '', 1 );
+			$grants->resume( $grant['id'], 1 );
+		}
+
+		// The tenth change of the grant.
+		$grants->pause( $grant['id'], 'inactivity' );
+
+		$wpdb->update( $this->agent->storage()->table( 'events' ), array( 'created_at' => time() ), array( 'grant_id' => $grant['id'] ) );
+
+		$short = array(
+			'AI agent access allowed' => 'allowed',
+			'AI agent access paused'  => 'paused',
+			'AI agent access resumed' => 'resumed',
+			'Read the site environment' => 'call',
+		);
+		$order = array();
+
+		foreach ( $this->rows_of( $grant['id'] ) as $row ) {
+			$order[] = 'call' === $short[ $row[2] ] ? substr( $row[3], 0, 7 ) : $short[ $row[2] ];
+		}
+
+		$this->assertSame( array( 'allowed', 'paused', 'Refused', 'resumed', 'Sent to', 'paused', 'resumed', 'paused', 'resumed', 'paused', 'resumed', 'paused' ), array_reverse( $order ) );
+		$this->assertStringContainsString( 'Paused: no agent activity', $this->agent->screen()->top_html( array(), '' ), 'The last reason counts.' );
+	}
+
+	public function test_an_end_that_is_written_later_comes_last() {
+		$grant = $this->mint();
+
+		$this->call( $grant );
+		$this->change_grant(
+			$grant['id'],
+			array(
+				'status'     => 'ended',
+				'end_reason' => 'customer',
+				'ended_at'   => $this->events( $grant['id'], 'outcome' )[0]['created_at'],
+			)
+		);
+		$this->agent->cron();
+
+		$this->assertSame( 'AI agent access ended', $this->rows_of( $grant['id'] )[0][2] );
+	}
+
 	/**
 	 * @dataProvider time_formats
 	 */

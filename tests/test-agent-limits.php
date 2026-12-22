@@ -214,9 +214,12 @@ class TrustedLoginAgentLimitsTest extends AgentTestCase {
 	}
 
 	public function test_a_site_with_older_tables_answers_after_the_update() {
+		global $wpdb;
+
 		$storage = $this->agent->storage();
 		$grant   = $this->mint( array( 'get-settings' ) );
 
+		$wpdb->query( "ALTER TABLE {$storage->table( 'events' )} DROP created_us" );
 		update_option( $storage->option( 'agent_schema' ), '5' );
 		$this->assertSame( 'not_configured', $this->call( $grant, 'get-settings' )[1]['code'] );
 
