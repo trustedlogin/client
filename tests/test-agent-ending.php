@@ -656,8 +656,8 @@ class TrustedLoginAgentEndingTest extends AgentTestCase {
 		$this->open_run();
 		$this->change_grant( $this->grant['id'], array( 'created_at' => time() - HOUR_IN_SECONDS ) );
 
-		$this->assertSame( 'support access ended', $this->fail_to_grant()['end_reason'] );
-		$this->assertSame( 'replaced', $this->grant_row( $this->grant['id'] )['end_reason'] );
-		$this->assertCount( 1, $this->mails );
+		$this->assertSame( 'delivery failed', $this->fail_to_grant()['end_reason'] );
+		$this->assertSame( 'support access ended', $this->grant_row( $this->grant['id'] )['end_reason'] );
+		$this->assertCount( 1, $this->mails, 'The customer hears about the end of access the vendor had.' );
 	}
 }

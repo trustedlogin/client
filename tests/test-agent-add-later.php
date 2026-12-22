@@ -238,6 +238,30 @@ class TrustedLoginAgentAddLaterTest extends AgentTestCase {
 		$this->assertSame( array(), $this->mails );
 	}
 
+	public function test_agent_access_the_vendor_has_stays_when_the_service_does_not_take_the_next_one() {
+		$first = $this->grant_with_agent();
+		$sent  = AgentSite::read_list( AgentSite::ENVELOPES );
+
+		// A second administrator still has the page with the box open.
+		AgentSite::$refuse_envelopes = 500;
+
+		$this->assertFalse( $this->allow_agent( array( 'tl-environment', 'tl-plugins' ) )['success'] );
+		$this->assertSame( $sent, AgentSite::read_list( AgentSite::ENVELOPES ), 'The vendor still gets the first one.' );
+
+		$reasons = wp_list_pluck( $this->agent->grants()->all(), 'end_reason', 'id' );
+
+		$this->assertCount( 2, $reasons );
+		$this->assertSame( '', $reasons[ $first['id'] ] );
+		$this->assertContains( 'delivery failed', $reasons );
+		$this->assert_answered( $this->call( array_merge( $first, array( 'run_ref' => 'run-1' ) ) ) );
+
+		AgentSite::$refuse_envelopes = 0;
+
+		$this->assertTrue( $this->allow_agent()['success'] );
+		$this->assertSame( 'replaced', $this->grant_row( $first['id'] )['end_reason'] );
+		$this->assertSame( 1, $this->agent->grants()->count_open() );
+	}
+
 	public function test_the_fields_are_sent_by_a_script_of_their_own() {
 		$this->page();
 

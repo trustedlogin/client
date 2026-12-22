@@ -137,11 +137,12 @@ final class Agent {
 	private $maintained = false;
 
 	/**
-	 * Grant made for the envelope this request sends, when it replaced none.
+	 * Grant made for the envelope this request sends, until the TrustedLogin
+	 * service has answered.
 	 *
-	 * @var string
+	 * @var array|null
 	 */
-	private $undelivered = '';
+	private $undelivered = null;
 
 	/**
 	 * Constructor.
@@ -190,6 +191,7 @@ final class Agent {
 		add_filter( 'trustedlogin/' . $this->ns() . '/envelope/meta', array( $this, 'envelope_meta' ), 20 );
 		// Before Cron::revoke(), also the one of another copy of the SDK: it can wait for the service.
 		add_action( 'trustedlogin/' . $this->ns() . '/access/revoke', array( $this, 'on_revoke' ), 0, 2 );
+		add_action( 'trustedlogin/' . $this->ns() . '/secret/synced', array( $this, 'on_envelope_taken' ) );
 		add_action( 'delete_user', array( $this, 'on_user_deleted' ) );
 		// Remove on a site's Users screen, and Delete in Network Admin for each site of the user.
 		add_action( 'remove_user_from_blog', array( $this, 'on_user_deleted' ) );
@@ -1058,8 +1060,7 @@ final class Agent {
 
 	/**
 	 * Mints the agent grant chosen on the Grant form for the active support
-	 * login. It ends with that login, and after 72 hours at most. Earlier
-	 * open grants of the same login end as replaced.
+	 * login. It ends with that login, and after 72 hours at most.
 	 *
 	 * @param string[] $operations Operations the customer ticked.
 	 * @param int      $inactivity Seconds.
@@ -1128,24 +1129,33 @@ final class Agent {
 			return $sealed;
 		}
 
-		$replaced = $this->grants->replace_for_support( $support['id'], $row['id'] );
-
-		// The customer hears about the end of access the vendor had.
-		$this->undelivered = $replaced ? '' : (string) $row['id'];
-
 		return $row;
 	}
 
 	/**
 	 * Ends the grant this request made, because the TrustedLogin service did
-	 * not take the envelope that carries it.
+	 * not take the envelope that carries it. An earlier grant stays open: the
+	 * service still has its envelope.
 	 *
 	 * @return void
 	 */
 	public function on_envelope_refused(): void {
-		if ( '' !== $this->undelivered ) {
-			$this->grants->end( $this->undelivered, 'delivery failed' );
-			$this->undelivered = '';
+		if ( $this->undelivered ) {
+			$this->grants->end( (string) $this->undelivered['id'], 'delivery failed' );
+			$this->undelivered = null;
+		}
+	}
+
+	/**
+	 * Ends the earlier grants of the support login once the TrustedLogin
+	 * service has the envelope with the grant this request made.
+	 *
+	 * @return void
+	 */
+	public function on_envelope_taken(): void {
+		if ( $this->undelivered ) {
+			$this->grants->replace_for_support( (string) $this->undelivered['support_id'], (string) $this->undelivered['id'] );
+			$this->undelivered = null;
 		}
 	}
 
@@ -1160,7 +1170,7 @@ final class Agent {
 	 * @return mixed
 	 */
 	public function envelope_meta( $metadata ) {
-		$this->undelivered = '';
+		$this->undelivered = null;
 
 		if ( ! is_array( $metadata ) || ! $this->is_owner() ) {
 			return $metadata;
@@ -1181,6 +1191,8 @@ final class Agent {
 				$this->logging->log( 'Agent access was not created: ' . $created->get_error_code(), __METHOD__, 'error' );
 				/* translators: %s: the reason. */
 				$this->screen->flash( 'error', sprintf( __( 'AI agent access was not added: %s', 'trustedlogin' ), $created->get_error_message() ) );
+			} else {
+				$this->undelivered = $created;
 			}
 		}
 
@@ -1188,7 +1200,7 @@ final class Agent {
 			return $metadata;
 		}
 
-		$row = $this->grants->open_for_support( $support['id'] );
+		$row = $this->undelivered ?? $this->grants->open_for_support( $support['id'] );
 
 		if ( ! $row ) {
 			return $metadata;
