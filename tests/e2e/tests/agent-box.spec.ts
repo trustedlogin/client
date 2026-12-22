@@ -46,6 +46,18 @@ async function openBox( page: Page, status: number, answer: object ): Promise<UR
 	return sent;
 }
 
+test( 'the request to choose an action goes away when one is ticked', async ( { page } ) => {
+	const sent = await openBox( page, 200, { success: true } );
+	const text = page.getByRole( 'alert' );
+
+	await page.getByRole( 'button' ).click();
+	await expect( text ).toHaveText( 'Choose at least one action' );
+
+	await page.getByLabel( 'Environment' ).check();
+	await expect( text ).toHaveText( '' );
+	expect( sent ).toHaveLength( 0 );
+} );
+
 test( 'the button sends the ticked actions to an action of its own', async ( { page } ) => {
 	const sent = await openBox( page, 201, { success: true } );
 

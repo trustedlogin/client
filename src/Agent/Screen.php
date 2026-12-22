@@ -99,6 +99,10 @@ function ( $, ns ) {
 	$toggle.on( 'change', sync );
 	sync();
 
+	// The message can ask for an action to be ticked.
+	$box.on( 'change', 'input[name="tl_agent[operations][]"]', function () {
+		say( '' );
+	} );
 
 	// Runs before the click handler of trustedlogin.js, so it can stop a click.
 	document.addEventListener( 'click', function ( event ) {
