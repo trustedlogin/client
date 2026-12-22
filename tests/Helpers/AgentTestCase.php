@@ -185,6 +185,9 @@ abstract class AgentTestCase extends \WP_UnitTestCase {
 		$GLOBALS['wp_rest_server'] = null;
 		$GLOBALS['wp_roles']       = null;
 
+		// Counts the runs of a cron hook, which the test library resets.
+		unset( $GLOBALS['trustedlogin_retry_runs'] );
+
 		parent::tearDown();
 	}
 
