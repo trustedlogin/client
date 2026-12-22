@@ -167,6 +167,15 @@ Rules for `Route` and the statements it runs:
 - **Lock only the row you change.** Two calls of one grant run at the same time. An `UPDATE` or `DELETE` that searches the admissions table, also in a subquery, locks rows of other calls, and MySQL then cancels one of the two. Find rows with a plain `SELECT` and change them by ID. MariaDB does not show the problem, so test on MySQL.
 - **PHP skips `finally` after `exit()` and fatal errors.** Cleanup of an operation belongs in `Guard::stop()`, which also runs at the end of the request.
 
+Rules for what leaves the site. `ErrorLog` picks the lines of the error log, `LogCleaner` cleans them, and `Secrets` knows the values of the site:
+
+- **An error keeps its file and line number.** `LogCleaner` splits them off before it touches the text. An agent can't use an error without them.
+- **A pattern that fails drops the error.** Call `LogCleaner::swap()`, never `preg_replace()` with a fallback to the text it got.
+- **A pattern reads each character a fixed number of times.** A visitor can put a very long value in the log. Use possessive quantifiers and a lookbehind, and add the text that is hard for a new pattern to `slow_logs()` in `tests/test-agent-error-cleaning.php`.
+- **Remove a value before it is decoded, and look again after.** Decoding `a%26b` makes a value look as if it ends at the `&`. `clean()` decodes one layer at a time.
+- **A new kind of secret is a line in `private_lines()`** of the same test. Check `useful_lines()` too: a rule that is too wide removes class and file names.
+- **The hash of an operation leaves out text for people** (`Registry::TEXT_KEYWORDS`). The customer allows it in their own language, and calls are checked in the language of the site.
+
 Rules for ending support access. `tests/test-agent-ending.php` has a test for each way it ends; add a new way there:
 
 - **Agent access ends first,** before a lock or a request to TrustedLogin. Call `AgentAccess::end()` when the new code doesn't go through `Revoker`.
