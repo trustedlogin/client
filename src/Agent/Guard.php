@@ -38,23 +38,32 @@ final class Guard {
 	private $refused = array();
 
 	/**
+	 * How many site switches were open when the guard started.
+	 *
+	 * @var int
+	 */
+	private $switches = 0;
+
+	/**
 	 * Turns the guard on.
 	 *
 	 * @return void
 	 */
 	public function start(): void {
-		$this->active  = true;
-		$this->refused = array();
+		$this->active   = true;
+		$this->refused  = array();
+		$this->switches = self::open_switches();
 
 		add_filter( 'query', array( $this, 'filter_query' ), PHP_INT_MAX );
 		add_filter( 'pre_http_request', array( $this, 'refuse_http' ), PHP_INT_MAX, 3 );
 		add_filter( 'pre_wp_mail', array( $this, 'refuse_mail' ), PHP_INT_MAX );
-		add_action( 'switch_blog', array( $this, 'refuse_switch' ), PHP_INT_MAX );
+		add_action( 'switch_blog', array( $this, 'refuse_switch' ), PHP_INT_MAX, 2 );
 		add_action( 'shutdown', array( $this, 'stop' ), PHP_INT_MIN );
 	}
 
 	/**
-	 * Turns the guard off. Does nothing when it is off.
+	 * Turns the guard off and goes back to the site it started on. Does
+	 * nothing when the guard is off.
 	 *
 	 * @return void
 	 */
@@ -70,24 +79,32 @@ final class Guard {
 		remove_filter( 'pre_wp_mail', array( $this, 'refuse_mail' ), PHP_INT_MAX );
 		remove_action( 'switch_blog', array( $this, 'refuse_switch' ), PHP_INT_MAX );
 		remove_action( 'shutdown', array( $this, 'stop' ), PHP_INT_MIN );
+
+		while ( self::open_switches() > $this->switches ) {
+			restore_current_blog();
+		}
 	}
 
 	/**
-	 * What was refused while the guard was on.
+	 * How many site switches are open on a network.
 	 *
-	 * @return string[]
+	 * @return int
 	 */
-	public function refused(): array {
-		return $this->refused;
+	private static function open_switches(): int {
+		return count( $GLOBALS['_wp_switched_stack'] ?? array() );
 	}
 
 	/**
-	 * Whether SQL was refused. HTTP and mail refusals do not fail a call.
+	 * The first refusal that fails the call, or an empty string. The call
+	 * fails also when the operation went on after the refusal. HTTP and mail
+	 * refusals do not fail a call.
 	 *
-	 * @return bool
+	 * @return string `sql`, `switch_blog` or empty.
 	 */
-	public function refused_sql(): bool {
-		return in_array( 'sql', $this->refused, true );
+	public function failure(): string {
+		$failures = array_diff( $this->refused, array( 'http', 'mail' ) );
+
+		return $failures ? reset( $failures ) : '';
 	}
 
 	/**
@@ -225,13 +242,21 @@ final class Guard {
 	}
 
 	/**
-	 * Aborts the operation when it switches site.
+	 * Aborts the operation when it switches to another site.
 	 *
-	 * @throws GuardException Always.
+	 * @param int $new_blog_id  Site it switches to.
+	 * @param int $prev_blog_id Site it is on.
+	 *
+	 * @throws GuardException When the sites differ.
 	 *
 	 * @return void
 	 */
-	public function refuse_switch(): void {
+	public function refuse_switch( $new_blog_id, $prev_blog_id ): void {
+		// WordPress also switches to the site it is on, for example to read its name.
+		if ( (int) $new_blog_id === (int) $prev_blog_id ) {
+			return;
+		}
+
 		$this->refused[] = 'switch_blog';
 
 		throw new GuardException( 'switch_blog' );

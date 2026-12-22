@@ -374,16 +374,14 @@ final class Agent {
 			} else {
 				$error = 'permission:' . ( is_wp_error( $allowed ) ? $allowed->get_error_code() : 'denied' );
 			}
-		} catch ( GuardException $e ) {
-			$error = 'guard:' . $e->getMessage();
 		} catch ( \Throwable $e ) {
 			$error = 'exception';
 		} finally {
 			$this->guard->stop();
 		}
 
-		if ( $this->guard->refused_sql() ) {
-			$error = 'guard:sql';
+		if ( '' !== $this->guard->failure() ) {
+			$error = 'guard:' . $this->guard->failure();
 		}
 
 		if ( '' !== $error || null === $encoded ) {

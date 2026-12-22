@@ -34,6 +34,116 @@ class TrustedLoginAgentGuardTest extends AgentTestCase {
 	}
 
 	/**
+	 * Adds an operation to the vendor's plugin and grants it.
+	 *
+	 * @param callable $execute What it does. Returns the text of its answer.
+	 *
+	 * @return array Grant.
+	 */
+	private function grant_operation( callable $execute ) {
+		$added = $this->agent->registry()->register(
+			'mistake',
+			array(
+				'label'         => 'Has a mistake in it',
+				'output_schema' => array(
+					'type'                 => 'object',
+					'additionalProperties' => false,
+					'properties'           => array( 'text' => array( 'type' => 'string' ) ),
+				),
+				'permission'    => '__return_true',
+				'execute'       => static function () use ( $execute ) {
+					return array( 'text' => (string) call_user_func( $execute ) );
+				},
+			)
+		);
+
+		$this->assertTrue( $added );
+
+		return $this->mint( array( 'mistake' ) );
+	}
+
+	/**
+	 * Creates another site on the network, for the length of a test.
+	 *
+	 * @param callable $test Test. Gets the site's ID.
+	 */
+	private function with_another_site( callable $test ) {
+		if ( ! is_multisite() ) {
+			$this->markTestSkipped( 'Needs a network.' );
+		}
+
+		$site = self::factory()->blog->create();
+
+		try {
+			call_user_func( $test, $site );
+		} finally {
+			wp_delete_site( $site );
+		}
+	}
+
+	public function test_an_operation_that_switches_to_another_site_is_refused_on_its_own_site() {
+		$this->with_another_site(
+			function ( $site ) {
+				$grant = $this->grant_operation(
+					static function () use ( $site ) {
+						return get_blog_option( $site, 'blogname' );
+					}
+				);
+
+				$answer = $this->call( $grant, 'mistake' );
+
+				$this->assertSame( array( 1, 0 ), array( get_current_blog_id(), count( $GLOBALS['_wp_switched_stack'] ) ) );
+				$this->assertSame( array( 503, 'withheld' ), array( $answer[0], $answer[1]['code'] ), 'The grant is open, so the call is not refused as ended.' );
+				$this->assertSame( 'active', $this->grant_row( $grant['id'] )['status'] );
+				$this->assertContains( 'outcome(withheld:guard:switch_blog)', $this->event_names( $grant['id'] ) );
+				$this->assertSame( 1, $this->count_rows( 'admissions', $grant['id'], "state = 'withheld'" ) );
+				$this->assertSame( 0, $this->count_rows( 'slots', $grant['id'], "holder <> ''" ) );
+			}
+		);
+	}
+
+	public function test_an_operation_that_hides_a_refused_switch_returns_nothing() {
+		$this->with_another_site(
+			function ( $site ) {
+				$grant = $this->grant_operation(
+					static function () use ( $site ) {
+						try {
+							switch_to_blog( $site );
+						} catch ( Exception $e ) {
+							$GLOBALS['wpdb']->set_blog_id( 1 );
+						}
+
+						return 'from another site';
+					}
+				);
+
+				$this->assertSame( 503, $this->call( $grant, 'mistake' )[0] );
+				$this->assertContains( 'outcome(withheld:guard:switch_blog)', $this->event_names( $grant['id'] ) );
+			}
+		);
+	}
+
+	public function test_an_operation_may_read_the_details_of_its_own_site() {
+		if ( ! is_multisite() ) {
+			$this->markTestSkipped( 'Needs a network.' );
+		}
+
+		$grant = $this->grant_operation(
+			static function () {
+				wp_cache_delete( 1, 'site-details' );
+
+				// WordPress switches to the site it is on.
+				return get_site( 1 )->blogname;
+			}
+		);
+
+		$answer = $this->call( $grant, 'mistake' );
+
+		$this->assertSame( 200, $answer[0], $answer[2] );
+		$this->assertSame( get_option( 'blogname' ), $answer[1]['result']['text'] );
+	}
+
+	/**
 	 * @dataProvider ways_to_stop
 	 */
 	public function test_an_operation_that_stops_php_frees_its_slot_and_lets_other_plugins_save( $how ) {
