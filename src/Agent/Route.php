@@ -18,10 +18,9 @@ if ( ! defined( 'ABSPATH' ) ) {
 /**
  * `POST trustedlogin/v1/{ns}/agent`.
  *
- * The signature authenticates the call. Nothing is written before the
- * signature and key status are verified. After that, admission, charge and
- * release are each a single conditional statement, and every refusal is
- * recorded by the denial recorder.
+ * The signature authenticates the call. Nothing is written before it is
+ * verified. After that, admission, charge and release are each a single
+ * conditional statement, and every refusal is recorded by the denial recorder.
  */
 final class Route {
 
@@ -54,6 +53,7 @@ final class Route {
 		'admission_limit'   => 429,
 		'not_configured'    => 503,
 		'checkin_failed'    => 503,
+		'keys_unavailable'  => 503,
 		'withheld'          => 503,
 		'deadline'          => 503,
 	);
@@ -125,6 +125,22 @@ final class Route {
 		$response->header( 'Cache-Control', 'no-store' );
 
 		return $response;
+	}
+
+	/**
+	 * The code for a call on a grant that may have changed since the call
+	 * arrived. The vendor gives up a grant after `ended`, so it is used only
+	 * when the row says so. A row that can't be read says nothing.
+	 *
+	 * @param array|null $row  Grant row, read again.
+	 * @param string     $code Code when the grant is active.
+	 *
+	 * @return string
+	 */
+	private static function code_for( ?array $row, string $code ): string {
+		$status = $row ? (string) $row['status'] : '';
+
+		return in_array( $status, array( 'ended', 'paused' ), true ) ? $status : $code;
 	}
 
 	/**
@@ -277,20 +293,7 @@ final class Route {
 			return $this->refuse( 'unauthorized' );
 		}
 
-		// 5. Key status. A refresh happens only after a valid signature.
-		$list = $this->agent->keys()->for_call( $now );
-
-		if ( null === $list ) {
-			return $this->refuse( 'unauthorized' );
-		}
-
-		$key_status = Keys::status( $list, (string) $grant['key_id'], (string) $grant['key_pub'] );
-
-		if ( 'revoked' === $key_status || 'missing' === $key_status ) {
-			$this->agent->grants()->end( $grant['id'], 'vendor key revoked', '', array(), $this->ctx['request_id'] );
-			return $this->refuse( 'unauthorized' );
-		}
-
+		// The vendor signed this request, so from here on every refusal is recorded.
 		$this->ctx = array_merge(
 			$this->ctx,
 			array(
@@ -305,6 +308,20 @@ final class Route {
 				'body'      => $body,
 			)
 		);
+
+		// 5. Key status. A refresh happens only after a valid signature.
+		$list = $this->agent->keys()->for_call( $now );
+
+		if ( is_string( $list ) ) {
+			return $this->deny( $list );
+		}
+
+		$key_status = Keys::status( $list, (string) $grant['key_id'], (string) $grant['key_pub'] );
+
+		if ( 'revoked' === $key_status || 'missing' === $key_status ) {
+			$this->agent->grants()->end( $grant['id'], 'vendor key revoked', '', array(), $this->ctx['request_id'] );
+			return $this->deny( self::code_for( $this->agent->grants()->get( $grant['id'] ), 'busy' ) );
+		}
 
 		$this->agent->maintain_on_request();
 

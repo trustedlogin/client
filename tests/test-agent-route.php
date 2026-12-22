@@ -455,26 +455,60 @@ class TrustedLoginAgentRouteTest extends AgentTestCase {
 		$this->assert_answered( $this->call( $grant ) );
 
 		$this->cache_keys( $this->key, 'revoked' );
-		$this->assert_refused( 401, 'unauthorized', $this->call( $grant ) );
+		$this->assert_refused( 409, 'ended', $this->call( $grant ) );
 		$this->assertSame( 'vendor key revoked', $this->grant_row( $grant['id'] )['end_reason'] );
+		$this->assertContains( 'denied(ended)', $this->event_names( $grant['id'] ) );
 	}
 
 	public function test_a_key_that_is_no_longer_listed_counts_as_revoked() {
 		$grant = $this->mint();
 		$this->cache_keys( self::new_key() );
 
-		$this->assert_refused( 401, 'unauthorized', $this->call( $grant ) );
+		$this->assert_refused( 409, 'ended', $this->call( $grant ) );
 		$this->assertSame( 'vendor key revoked', $this->grant_row( $grant['id'] )['end_reason'] );
 	}
 
-	public function test_without_a_fresh_key_list_a_call_is_refused_and_the_grant_stays() {
+	public function test_when_the_vendor_has_no_key_list_a_call_is_refused_and_recorded() {
+		$grant = $this->mint();
+
+		$this->cache_keys( $this->key, 'active', time() - 700 );
+		AgentSite::write( AgentSite::KEY_LIST, null );
+
+		$this->assert_refused( 503, 'keys_unavailable', $this->call( $grant ) );
+
+		// Half a minute passes before the site asks again.
+		AgentSite::write( $this->agent->storage()->option( 'keyfetch' ), time() - 10 );
+		$this->assert_refused( 503, 'keys_unavailable', $this->call( $grant ) );
+
+		$this->assertSame( array( 'keys_unavailable', 'keys_unavailable' ), wp_list_pluck( $this->events( $grant['id'], 'denied' ), 'result_status' ) );
+		$this->assertSame( 'active', $this->grant_row( $grant['id'] )['status'] );
+	}
+
+	public function test_a_call_that_arrives_while_another_fetches_the_key_list_is_told_to_try_again() {
 		$grant = $this->mint();
 
 		$this->cache_keys( $this->key, 'active', time() - 700 );
 		AgentSite::write( $this->agent->storage()->option( 'keyfetch' ), time() );
 
-		$this->assert_refused( 401, 'unauthorized', $this->call( $grant ) );
-		$this->assertSame( 'active', $this->grant_row( $grant['id'] )['status'] );
+		$this->assert_refused( 429, 'busy', $this->call( $grant ) );
+		$this->assertContains( 'denied(busy)', $this->event_names( $grant['id'] ) );
+		$this->assertSame( 0, (int) AgentSite::read( AgentSite::KEY_LIST_SERVED ) );
+	}
+
+	public function test_a_call_uses_the_key_list_another_call_just_fetched() {
+		$grant = $this->mint();
+
+		$this->cache_keys( $this->key, 'active', time() - 700 );
+		AgentSite::write( $this->agent->storage()->option( 'keyfetch' ), time() );
+
+		$this->before_statement(
+			'/SET option_value = .*keyfetch/',
+			function () {
+				$this->cache_keys( $this->key );
+			}
+		);
+
+		$this->assert_answered( $this->call( $grant ) );
 	}
 
 	public function test_a_key_list_is_trusted_for_ten_minutes() {
@@ -495,6 +529,35 @@ class TrustedLoginAgentRouteTest extends AgentTestCase {
 
 		$this->assertSame( array( true, false ), $list( $now ) );
 		$this->assertSame( array( true, false ), $list( $now + 60 ), 'Also when the vendor\'s clock is a minute fast.' );
+	}
+
+	/**
+	 * Runs code once, before a statement is sent to the database.
+	 *
+	 * @param string        $pattern Matches the statement.
+	 * @param callable|null $before  Code. Without it, the database answers the statement with an error.
+	 */
+	private function before_statement( $pattern, $before = null ) {
+		$GLOBALS['wpdb']->suppress_errors( true );
+
+		add_filter(
+			'query',
+			$listen = static function ( $query ) use ( &$listen, $pattern, $before ) {
+				if ( ! preg_match( $pattern, $query ) ) {
+					return $query;
+				}
+
+				remove_filter( 'query', $listen );
+
+				if ( ! $before ) {
+					return 'THE DATABASE CANCELS THIS';
+				}
+
+				call_user_func( $before, $query );
+
+				return $query;
+			}
+		);
 	}
 
 	public function test_the_hourly_job_ends_expired_grants_and_completes_the_log() {

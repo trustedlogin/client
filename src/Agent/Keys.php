@@ -314,25 +314,45 @@ final class Keys {
 	}
 
 	/**
-	 * The key list for a call: the cache, refreshed through the gate once it
-	 * is 9 minutes old. Null when no list can be trusted.
+	 * Whether a request that claimed the gate can still be fetching the list.
 	 *
 	 * @param int $now Current time.
 	 *
-	 * @return array|null
+	 * @return bool
 	 */
-	public function for_call( int $now ): ?array {
+	private function refreshing( int $now ): bool {
+		global $wpdb;
+
+		$claimed = (int) $wpdb->get_var( // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Gate row read and written only by direct SQL.
+			$wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", $this->storage->option( 'keyfetch' ) )
+		);
+
+		return $now - $claimed <= self::FETCH_BUDGET + 1;
+	}
+
+	/**
+	 * The key list for a call: the cache, refreshed through the gate once it
+	 * is 9 minutes old.
+	 *
+	 * @param int $now Current time.
+	 *
+	 * @return array|string The list, or a refusal code when no list can be trusted: `busy` while another
+	 *                      request fetches it, and `keys_unavailable` when the vendor's site gave none.
+	 */
+	public function for_call( int $now ) {
 		$key_list = $this->cached();
+		$refusal  = 'keys_unavailable';
 
-		$stale = ! is_array( $key_list ) || $now - (int) $key_list['generated_at'] >= self::REFRESH_AGE;
-
-		if ( $stale && $this->claim_refresh( $now ) ) {
-			$fresh = $this->fetch();
-			if ( ! is_wp_error( $fresh ) ) {
-				$key_list = $fresh;
+		if ( ! is_array( $key_list ) || $now - (int) $key_list['generated_at'] >= self::REFRESH_AGE ) {
+			if ( $this->claim_refresh( $now ) ) {
+				$fresh    = $this->fetch();
+				$key_list = is_wp_error( $fresh ) ? $key_list : $fresh;
+			} else {
+				$refusal  = $this->refreshing( $now ) ? 'busy' : $refusal;
+				$key_list = $this->cached();
 			}
 		}
 
-		return self::trusted( $key_list, $now ) ? $key_list : null;
+		return self::trusted( $key_list, $now ) ? $key_list : $refusal;
 	}
 }
