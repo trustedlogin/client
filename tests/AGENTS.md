@@ -44,6 +44,8 @@ If `WP_TESTS_DIR` isn't set, `tests/bootstrap.php` will fail loudly. Bootstrap a
 |---|---|
 | Create a grant | `$this->mint( $operations, $changes )` |
 | Create one on the Grant form, with support access | `$this->grant_with_agent( $operations )` |
+| Press "Allow AI agent access" | `$this->allow_agent( $operations )`, which returns the JSON answer |
+| Let TrustedLogin refuse the envelope, or store it without the agent access | `AgentSite::$refuse_envelopes` and `AgentSite::$keeps_metadata` |
 | Send a signed call | `$this->call( $grant, $operation, $input )`, which returns the HTTP status, decoded body and raw body |
 | Send calls at the same time, or change something while one runs | `$this->call_at_once( $signed_calls, $during )` |
 | Send many calls from one process, or call an operation that stops PHP | `new AgentProcess( 'calls' )`, or `AgentProcess::output()` instead of `answer()` |
@@ -61,6 +63,7 @@ If `WP_TESTS_DIR` isn't set, `tests/bootstrap.php` will fail loudly. Bootstrap a
 - **There is no transaction around a test.** The agent module needs each statement committed, and other processes read the rows. `AgentTestCase` puts back the options, users and user meta and drops the agent tables. A test that writes to another table cleans it up itself.
 - **Nothing reaches the network.** `AgentSite::answer()` answers for the vendor's site, the TrustedLogin service and the site itself, and blocks the rest. Add an answer there when the SDK sends a new kind of request.
 - **A value that two processes share goes through `AgentSite::read()` and `AgentSite::write()`.** `get_option()` returns what this process has cached.
+- **The script of the agent box runs in a browser** in `tests/e2e/tests/agent-box.spec.ts`. It needs only the client site of the E2E stack, for WordPress's jQuery.
 - **To run them on the oldest versions**, use PHP 7.2 and WordPress 5.7 in a copy of the repository, and run `tests/compat/agent-dependencies.sh` there first. The test library of WordPress 5.7 knows `setUp()` and not `set_up()`.
 
 ### Tests of the lines a branch changes

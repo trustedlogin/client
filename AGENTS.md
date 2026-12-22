@@ -170,6 +170,8 @@ Rules for `Route` and the statements it runs:
 
 Rules for what leaves the site. `ErrorLog` picks the lines of the error log, `LogCleaner` cleans them, and `Secrets` knows the values of the site:
 
+- **The agent code leaves the site only in the sealed handle.** Keep it out of the call log, emails, the webhook, messages to the opener of the popup and results of actions. The page shows it to users who can grant agent access, so never to a support login.
+- **A log that other sites can write to gives only errors that name a file of this site.** Only `debug.log` in the site's own content folder is read whole.
 - **An error keeps its file and line number.** `LogCleaner` splits them off before it touches the text. An agent can't use an error without them.
 - **A pattern that fails drops the error.** Call `LogCleaner::swap()`, never `preg_replace()` with a fallback to the text it got.
 - **A pattern reads each character a fixed number of times.** A visitor can put a very long value in the log. Use possessive quantifiers and a lookbehind, and add the text that is hard for a new pattern to `slow_logs()` in `tests/test-agent-error-cleaning.php`.
