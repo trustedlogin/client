@@ -665,7 +665,7 @@ final class Form {
 		$content = array(
 			'display_name'         => esc_html( $support_user->display_name ),
 			'revoke_access_button' => sprintf( '<a href="%1$s" class="button button-danger alignright tl-client-revoke-button">%2$s</a>', esc_url( $revoke_url ), esc_html__( 'Revoke Access', 'trustedlogin' ) ),
-			// translators: %s is the display name of the user who granted access.
+			// translators: %1$s is how long ago access was created, %2$s the display name of the user who granted it.
 			'auth_meta'            => sprintf( esc_html__( 'Created %1$s ago by %2$s', 'trustedlogin' ), esc_html( human_time_diff( strtotime( $support_user->user_registered ) ) ), esc_html( $auth_meta ) ),
 		);
 
