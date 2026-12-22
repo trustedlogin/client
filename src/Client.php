@@ -285,6 +285,7 @@ final class Client {
 
 		if ( $this->agent ) {
 			$this->agent->init();
+			add_action( 'wp_ajax_tl_' . $this->config->ns() . '_allow_agent', array( $this->ajax, 'ajax_allow_agent' ) );
 		}
 	}
 
@@ -439,12 +440,6 @@ final class Client {
 		}
 
 		$user_id = $this->support_user->exists();
-		$agent   = AgentAccess::get_owner( $this->config->ns() );
-
-		// The customer allows the agent and nothing else.
-		if ( $agent && $agent->is_agent_only_request() ) {
-			return $this->add_agent_access( $user_id );
-		}
 
 		// If the user exists already, extend access.
 		if ( $user_id ) {
@@ -628,15 +623,17 @@ final class Client {
 	/**
 	 * Sends support access to TrustedLogin again with the agent access the customer allows in this request.
 	 *
-	 * When support access ends doesn't change.
+	 * It never creates support access, and when support access ends doesn't change.
 	 *
 	 * @since 1.13.0
 	 *
-	 * @param int|false $user_id The existing Support User ID.
+	 * @used-by Ajax::ajax_allow_agent() Checks who sent the request.
+	 * @internal
 	 *
 	 * @return array|WP_Error
 	 */
-	private function add_agent_access( $user_id ) {
+	public function allow_agent() {
+		$user_id    = $this->support_user->exists();
 		$user       = $user_id ? get_userdata( $user_id ) : false;
 		$expiration = $user ? (int) $this->support_user->get_expiration( $user ) : 0;
 

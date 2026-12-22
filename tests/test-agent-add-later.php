@@ -5,10 +5,12 @@
  * @package TrustedLogin\Client
  */
 
+use TrustedLogin\Tests\Helpers\AgentCopy;
 use TrustedLogin\Tests\Helpers\AgentSite;
 use TrustedLogin\Tests\Helpers\AgentTestCase;
 
 require_once __DIR__ . '/Helpers/AgentTestCase.php';
+require_once __DIR__ . '/Helpers/AgentCopy.php';
 
 /**
  * The button "Allow AI agent access" of the agent box.
@@ -24,27 +26,6 @@ class TrustedLoginAgentAddLaterTest extends AgentTestCase {
 	 */
 	private function page() {
 		return AgentSite::property( AgentSite::property( $this->client, 'admin' ), 'form' )->get_auth_screen();
-	}
-
-	/**
-	 * Presses "Allow AI agent access".
-	 *
-	 * @param string[] $operations Ticked actions.
-	 *
-	 * @return array|WP_Error
-	 */
-	private function allow_agent( array $operations = array( 'tl-environment' ) ) {
-		add_filter( 'wp_doing_ajax', '__return_true' );
-		$this->fill_grant_form( $operations );
-		$_POST['tl_agent_only'] = '1';
-
-		$result = $this->client->grant_access();
-
-		remove_filter( 'wp_doing_ajax', '__return_true' );
-		$_POST    = array();
-		$_REQUEST = array();
-
-		return $result;
 	}
 
 	/**
@@ -67,7 +48,7 @@ class TrustedLoginAgentAddLaterTest extends AgentTestCase {
 		$this->assertStringContainsString( 'name="tl_agent[enabled]"', $html );
 		$this->assertStringContainsString( 'Allow AI agent access', $html );
 
-		$this->assertIsArray( $this->allow_agent() );
+		$this->assertTrue( $this->allow_agent()['success'] );
 		$this->assertSame( 'active', $this->agent->grants()->all()[0]['status'] );
 
 		$html = $this->page();
@@ -128,7 +109,7 @@ class TrustedLoginAgentAddLaterTest extends AgentTestCase {
 		$before = $this->support_expiration();
 		$told   = did_action( 'trustedlogin/acme-support/access/extended' );
 
-		$this->assertIsArray( $this->allow_agent() );
+		$this->assertTrue( $this->allow_agent()['success'] );
 
 		$grant = $this->agent->grants()->all()[0];
 
@@ -141,22 +122,106 @@ class TrustedLoginAgentAddLaterTest extends AgentTestCase {
 	}
 
 	public function test_allowing_the_agent_never_gives_support_access() {
-		$this->assertWPError( $this->allow_agent() );
+		$this->assertFalse( $this->allow_agent()['success'] );
 		$this->assertNull( $this->support()->get_first() );
 
 		$this->grant_support_access();
 		update_user_option( $this->support()->get_first()->ID, 'tl_acme-support_expires', time() - 60 );
 
-		$this->assertWPError( $this->allow_agent() );
+		$this->assertFalse( $this->allow_agent()['success'] );
 		$this->assertLessThan( time(), $this->support_expiration() );
 		$this->assertSame( array(), $this->agent->grants()->all() );
+	}
+
+	/**
+	 * @dataProvider people_who_may_not_allow_the_agent
+	 */
+	public function test_a_request_that_may_not_allow_the_agent_changes_nothing( $before ) {
+		$this->grant_support_access();
+		update_user_option( $this->support()->get_first()->ID, 'tl_acme-support_expires', time() + DAY_IN_SECONDS );
+
+		$expiration = $this->support_expiration();
+		$sent       = count( AgentSite::$envelopes );
+
+		call_user_func( $before->bindTo( $this, self::class ) );
+
+		$this->assertFalse( $this->allow_agent()['success'] );
+		$this->assertSame( $expiration, $this->support_expiration() );
+		$this->assertCount( $sent, AgentSite::$envelopes );
+		$this->assertSame( array(), $this->agent->grants()->all() );
+	}
+
+	public function people_who_may_not_allow_the_agent() {
+		return array(
+			'without the capability for agents' => array(
+				function () {
+					add_filter(
+						'trustedlogin/acme-support/agent/grant_capability',
+						static function () {
+							return 'do_not_allow';
+						}
+					);
+				},
+			),
+			'who may not create users'          => array(
+				function () {
+					add_filter(
+						'user_has_cap',
+						static function ( $caps ) {
+							unset( $caps['create_users'], $caps['manage_network_users'] );
+							$caps['manage_options'] = true;
+
+							return $caps;
+						}
+					);
+					is_multisite() && revoke_super_admin( get_current_user_id() );
+				},
+			),
+			'from another page'                 => array(
+				function () {
+					add_action(
+						'wp_ajax_tl_acme-support_allow_agent',
+						static function () {
+							$_POST['_nonce']    = 'wrong';
+							$_REQUEST['_nonce'] = 'wrong';
+						},
+						0
+					);
+				},
+			),
+		);
+	}
+
+	/**
+	 * A plugin with an SDK from before agent access answers the Grant action when it loads first.
+	 */
+	public function test_an_older_plugin_that_loads_first_does_not_extend_support_access() {
+		if ( ! class_exists( 'EarlierCopy\TrustedLogin\Client' ) ) {
+			AgentCopy::load(
+				'EarlierCopy',
+				array(
+					"const VERSION = '" . TrustedLogin\Client::VERSION . "'" => "const VERSION = '1.12.0'",
+					"get_setting( 'agent/enabled', false )" => "get_setting( 'none', false )",
+				)
+			);
+		}
+
+		remove_all_actions( 'wp_ajax_tl_acme-support_gen_support' );
+		remove_all_actions( 'wp_ajax_tl_acme-support_allow_agent' );
+
+		new EarlierCopy\TrustedLogin\Client( new EarlierCopy\TrustedLogin\Config( AgentSite::settings() ) );
+		$this->client = AgentSite::start();
+		$this->agent  = AgentSite::agent();
+
+		$this->test_allowing_the_agent_leaves_support_access_as_it_is();
+		$this->assertCount( 1, $this->agent->grants()->all() );
 	}
 
 	public function test_support_access_stays_when_the_service_does_not_take_the_agent() {
 		$this->grant_support_access();
 		AgentSite::$refuse_envelopes = 500;
 
-		$this->assertWPError( $this->allow_agent() );
+		$this->assertFalse( $this->allow_agent()['success'] );
 		$this->assertNotNull( $this->support()->get_first() );
 		$this->assertGreaterThan( time() + DAY_IN_SECONDS, $this->support_expiration() );
 
@@ -173,6 +238,7 @@ class TrustedLoginAgentAddLaterTest extends AgentTestCase {
 
 		$this->assertTrue( wp_script_is( 'trustedlogin-agent-acme-support', 'enqueued' ) );
 		$this->assertStringContainsString( 'tl_agent', implode( '', $script->extra['after'] ) );
+		$this->assertStringContainsString( "'_allow_agent'", implode( '', $script->extra['after'] ) );
 		$this->assertStringNotContainsString( 'tl_agent', file_get_contents( dirname( __DIR__ ) . '/src/assets/trustedlogin.js' ), 'An older plugin of the vendor can load its own trustedlogin.js.' );
 	}
 }

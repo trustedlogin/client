@@ -1,0 +1,84 @@
+/**
+ * The script of the agent box (Screen::SCRIPT), in a browser with WordPress's jQuery.
+ *
+ * The client site here has no agent access, which needs HTTPS and a vendor with a signing key.
+ * So the page holds only the parts of the box the script works with, and admin-ajax.php is
+ * answered by the test. tests/test-agent-add-later.php tests what the site does with the request.
+ */
+
+import { test, expect, type Page } from '@playwright/test';
+import * as fs from 'fs';
+import * as path from 'path';
+
+const SITE   = 'http://localhost:8002';
+const SOURCE = fs.readFileSync( path.resolve( __dirname, '../../../src/Agent/Screen.php' ), 'utf8' );
+const SCRIPT = SOURCE.match( /<<<'JS'\n([\s\S]*?)\nJS;/ )![ 1 ];
+
+const BOX = `<!doctype html><title>Agent box</title>
+<div class="tl-agent-option" data-tl-namespace="acme" data-ajaxurl="${ SITE }/wp-admin/admin-ajax.php" data-nonce="n1"
+	data-page="${ SITE }/agent-box?allowed" data-choose="Choose at least one action" data-busy="Busy" data-failed="Failed">
+	<label><input type="checkbox" name="tl_agent[enabled]" value="1"> Let Acme use an AI agent</label>
+	<div class="tl-agent-option__details" hidden>
+		<label><input type="checkbox" name="tl_agent[operations][]" value="tl-environment"> Environment</label>
+		<label><input type="checkbox" name="tl_agent[operations][]" value="tl-plugins"> Plugins</label>
+		<select name="tl_agent[inactivity]"><option value="3600">1 hour</option><option value="86400" selected>1 day</option></select>
+		<button type="button" class="tl-agent-allow">Allow AI agent access</button>
+		<p class="tl-agent-option__status" role="alert"></p>
+	</div>
+</div>
+<script src="/wp-includes/js/jquery/jquery.min.js"></script>
+<script>( ${ SCRIPT } )( jQuery, 'acme' );</script>`;
+
+/**
+ * Opens the box, ticked, and collects the requests its button sends.
+ */
+async function openBox( page: Page, status: number, answer: object ): Promise<URLSearchParams[]> {
+	const sent: URLSearchParams[] = [];
+
+	await page.route( `${ SITE }/agent-box**`, ( route ) => route.fulfill( { contentType: 'text/html', body: BOX } ) );
+	await page.route( '**/wp-admin/admin-ajax.php', ( route ) => {
+		sent.push( new URLSearchParams( route.request().postData() ?? '' ) );
+		return route.fulfill( { status, json: answer } );
+	} );
+	await page.goto( `${ SITE }/agent-box` );
+	await page.getByLabel( 'Let Acme use an AI agent' ).check();
+
+	return sent;
+}
+
+test( 'the button sends the ticked actions to an action of its own', async ( { page } ) => {
+	const sent = await openBox( page, 201, { success: true } );
+
+	await page.getByLabel( 'Plugins' ).check();
+	await page.getByRole( 'button' ).click();
+	await page.waitForURL( `${ SITE }/agent-box?allowed` );
+
+	expect( sent.map( ( request ) => [ ...request ] ) ).toEqual( [ [
+		[ 'action', 'tl_acme_allow_agent' ],
+		[ '_nonce', 'n1' ],
+		[ 'tl_agent[enabled]', '1' ],
+		[ 'tl_agent[operations][]', 'tl-plugins' ],
+		[ 'tl_agent[inactivity]', '86400' ],
+		[ '_wp_http_referer', '/agent-box' ],
+	] ] );
+} );
+
+test( 'an error is shown as text and the button works again', async ( { page } ) => {
+	await openBox( page, 503, { success: false, data: { message: 'The team\'s site is <b>busy</b>.' } } );
+
+	await page.getByLabel( 'Plugins' ).check();
+	await page.getByRole( 'button' ).click();
+
+	await expect( page.getByRole( 'alert' ) ).toHaveText( 'The team\'s site is <b>busy</b>.' );
+	await expect( page.getByRole( 'button' ) ).toBeEnabled();
+} );
+
+test( 'the Grant button sends the box along with its own request', async ( { page } ) => {
+	const sent = await openBox( page, 201, { success: true } );
+
+	await page.getByLabel( 'Environment' ).check();
+	await page.evaluate( ( url ) => ( window as any ).jQuery.post( url, { action: 'tl_acme_gen_support', vendor: 'acme' } ), `${ SITE }/wp-admin/admin-ajax.php` );
+
+	expect( sent[ 0 ].get( 'action' ) ).toBe( 'tl_acme_gen_support' );
+	expect( sent[ 0 ].getAll( 'tl_agent[operations][]' ) ).toEqual( [ 'tl-environment' ] );
+} );

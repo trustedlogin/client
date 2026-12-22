@@ -1208,16 +1208,6 @@ final class Agent {
 	}
 
 	/**
-	 * Whether the customer pressed the button that allows the agent and leaves
-	 * support access as it is.
-	 *
-	 * @return bool
-	 */
-	public function is_agent_only_request(): bool {
-		return null !== $this->posted_grant_fields() && ! empty( $_POST['tl_agent_only'] ); // phpcs:ignore WordPress.Security.NonceVerification.Missing -- posted_grant_fields() checks the nonce.
-	}
-
-	/**
 	 * The agent fields of the Grant form's AJAX request, when the customer
 	 * ticked the agent option and may grant agent access.
 	 *

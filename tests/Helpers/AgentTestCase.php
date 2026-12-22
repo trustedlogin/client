@@ -616,6 +616,42 @@ abstract class AgentTestCase extends \WP_UnitTestCase {
 	}
 
 	/**
+	 * Presses "Allow AI agent access", the button of the agent box while support access is active.
+	 *
+	 * @param string[] $operations Ticked actions.
+	 *
+	 * @return array{success: bool, data: array}|null The site's answer. Null when nothing answered.
+	 */
+	protected function allow_agent( array $operations = array( 'tl-environment' ) ) {
+		$this->fill_grant_form( $operations );
+
+		$stop = static function () {
+			return static function () {
+				throw new \WPDieException( '' );
+			};
+		};
+
+		add_filter( 'wp_doing_ajax', '__return_true' );
+		add_filter( 'wp_die_ajax_handler', $stop );
+		ob_start();
+
+		try {
+			do_action( 'wp_ajax_tl_' . AgentSite::NS . '_allow_agent' );
+		} catch ( \WPDieException $stopped ) {
+			unset( $stopped );
+		}
+
+		$answer = json_decode( (string) ob_get_clean(), true );
+
+		remove_filter( 'wp_doing_ajax', '__return_true' );
+		remove_filter( 'wp_die_ajax_handler', $stop );
+		$_POST    = array();
+		$_REQUEST = array();
+
+		return $answer;
+	}
+
+	/**
 	 * Fills in the fields the Grant button sends.
 	 *
 	 * @param string[]|null $operations Ticked actions, or null when the agent box is not ticked.

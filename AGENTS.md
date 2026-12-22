@@ -149,7 +149,7 @@ A change to a lookup or to an identifier read needs a test that fails without it
 
 Two plugins of a vendor can each bring a copy of the SDK with the same namespace and another PHP prefix. **The newest copy with agent access on acts for all of them:** it prints the box and the list, makes the grants and answers the calls. Each copy adds itself to `$GLOBALS['trustedlogin_agent_copies']` in `Agent::init()`, and `AgentAccess::get_owner()` picks one.
 
-- `Form`, `Admin` and `Client` ask `AgentAccess::get_owner()`. The object can be of a newer or an older copy, so don't rename or drop a method they call: `Agent::screen()`, `is_agent_only_request()` and `on_envelope_refused()`, and `Screen::is_for_form()`, `can_view()`, `view_capability()`, `top_html()`, `popup_top_html()`, `standalone_html()` and `grant_option_html()`. Add parameters only with a default.
+- `Form`, `Admin` and `Client` ask `AgentAccess::get_owner()`. The object can be of a newer or an older copy, so don't rename or drop a method they call: `Agent::screen()` and `on_envelope_refused()`, and `Screen::is_for_form()`, `can_view()`, `view_capability()`, `top_html()`, `popup_top_html()`, `standalone_html()` and `grant_option_html()`. Add parameters only with a default.
 - A hook that makes, shows or answers something checks `Agent::is_owner()`. Ending access does not: every copy may end it.
 - The box has its own script (`Screen::SCRIPT`), because WordPress keeps the first `trustedlogin-{ns}` script and an older copy can register it.
 
@@ -157,7 +157,7 @@ Rules for the Grant Support Access page:
 
 - **Only the customer allows access.** `Agent::map_meta_cap()` refuses the grant capability to every support login, of any vendor. Check that capability for anything that allows, resumes or widens access. A support login may pause and end.
 - **Vendors print the page where they like.** Agent forms post to `admin-post.php` and go back to the page they came from. Use `Screen::page_url()` only for a link in an email or a redirect that has no such page.
-- **"Allow AI agent access" leaves support access as it is.** It sends the Grant request with `tl_agent_only`, which never creates or extends a support login and never removes one when the request fails.
+- **"Allow AI agent access" leaves support access as it is.** It has an AJAX action of its own, `tl_{ns}_allow_agent`, which only the copy that acts for agents answers. The Grant action can reach an older copy, which extends support access. `Client::allow_agent()` never creates or extends a support login and never removes one when the request fails.
 - **A new refusal code, end reason or pause reason needs words** in `CallLog::reason_text()`, `Agent::end_reason_text()` or `CallLog::pause_reason_text()`. `tests/test-agent-log.php` fails for a refusal code without them.
 
 Rules for `Route` and the statements it runs:

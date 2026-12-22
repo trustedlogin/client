@@ -31,7 +31,8 @@ final class Screen {
 
 	/**
 	 * Opens the agent box and adds its fields to the request of the Grant
-	 * button. "Allow AI agent access" sends that request itself.
+	 * button. "Allow AI agent access" sends a request of its own, which
+	 * {@see \TrustedLogin\Ajax::ajax_allow_agent()} answers.
 	 */
 	const SCRIPT = <<<'JS'
 function ( $, ns ) {
@@ -40,7 +41,6 @@ function ( $, ns ) {
 	var $box     = $( '.tl-agent-option[data-tl-namespace="' + ns + '"]' ).first();
 	var $toggle  = $box.find( 'input[name="tl_agent[enabled]"]' );
 	var $details = $box.find( '.tl-agent-option__details' );
-	var action   = 'tl_' + ns + '_gen_support';
 
 	function sync() {
 		var ticked = $toggle.prop( 'checked' );
@@ -53,13 +53,20 @@ function ( $, ns ) {
 		$box.find( '.tl-agent-option__status' ).text( text );
 	}
 
+	function operations() {
+		return $box.find( 'input[name="tl_agent[operations][]"]:checked' ).map( function () {
+			return this.value;
+		} ).get();
+	}
+
 	function fields() {
 		return {
-			enabled: 1,
-			operations: $box.find( 'input[name="tl_agent[operations][]"]:checked' ).map( function () {
-				return this.value;
-			} ).get(),
-			inactivity: $box.find( 'select[name="tl_agent[inactivity]"]' ).val()
+			tl_agent: {
+				enabled: 1,
+				operations: operations(),
+				inactivity: $box.find( 'select[name="tl_agent[inactivity]"]' ).val()
+			},
+			_wp_http_referer: window.location.pathname + window.location.search
 		};
 	}
 
@@ -72,7 +79,7 @@ function ( $, ns ) {
 			type: 'POST',
 			dataType: 'json',
 			timeout: 60000,
-			data: { action: action, vendor: ns, _nonce: $box.attr( 'data-nonce' ), tl_agent_only: 1 }
+			data: $.extend( { action: 'tl_' + ns + '_allow_agent', _nonce: $box.attr( 'data-nonce' ) }, fields() )
 		} ).done( function ( response ) {
 			if ( response && response.success ) {
 				window.location.href = $box.attr( 'data-page' );
@@ -92,6 +99,7 @@ function ( $, ns ) {
 	$toggle.on( 'change', sync );
 	sync();
 
+
 	// Runs before the click handler of trustedlogin.js, so it can stop a click.
 	document.addEventListener( 'click', function ( event ) {
 		var $button  = $( event.target ).closest( '.tl-agent-allow, .button-trustedlogin-' + ns );
@@ -101,7 +109,7 @@ function ( $, ns ) {
 			return;
 		}
 
-		if ( ! fields().operations.length ) {
+		if ( ! operations().length ) {
 			event.preventDefault();
 			event.stopImmediatePropagation();
 			say( $box.attr( 'data-choose' ) );
@@ -117,14 +125,9 @@ function ( $, ns ) {
 	}, true );
 
 	$.ajaxPrefilter( function ( options, original ) {
-		if ( ! original.data || action !== original.data.action || ! $toggle.prop( 'checked' ) ) {
-			return;
+		if ( original.data && 'tl_' + ns + '_gen_support' === original.data.action && $toggle.prop( 'checked' ) ) {
+			options.data += '&' + $.param( fields() );
 		}
-
-		options.data += '&' + $.param( {
-			tl_agent: fields(),
-			_wp_http_referer: window.location.pathname + window.location.search
-		} );
 	} );
 }
 JS;

@@ -95,6 +95,44 @@ final class Ajax {
 	}
 
 	/**
+	 * AJAX handler for "Allow AI agent access", when agent access is on. The button is on the Grant Support Access page while support access is active.
+	 *
+	 * It has an action of its own because WordPress runs the grant action of every copy of the SDK on the site, and
+	 * a copy without agent access would extend support access.
+	 *
+	 * @since 1.13.0
+	 *
+	 * @return void Sends a JSON success or error message, unless another copy of the SDK acts for agents.
+	 */
+	public function ajax_allow_agent() {
+		$agent    = AgentAccess::get_owner( $this->config->ns() );
+		$is_owner = $agent && $this->client && $this->client->agent() === $agent;
+
+		if ( ! $is_owner ) {
+			return;
+		}
+
+		if ( ! check_ajax_referer( 'tl_nonce-' . get_current_user_id(), '_nonce', false ) ) {
+			wp_send_json_error( array( 'message' => __( 'Verification issue: Request could not be verified. Please reload the page.', 'trustedlogin' ) ), 403 );
+		}
+
+		if ( ! current_user_can( 'create_users' ) || ! current_user_can( $agent->grant_capability() ) ) {
+			wp_send_json_error( array( 'message' => __( 'You do not have permission to grant agent access.', 'trustedlogin' ) ), 403 );
+		}
+
+		$response = $this->client->allow_agent();
+
+		if ( is_wp_error( $response ) ) {
+			$error_data  = $response->get_error_data();
+			$status_code = isset( $error_data['status_code'] ) ? $error_data['status_code'] : 500;
+
+			wp_send_json_error( array( 'message' => $response->get_error_message() ), $status_code );
+		}
+
+		wp_send_json_success( $response, 201 );
+	}
+
+	/**
 	 * AJAX handler for maybe generating a Support User
 	 *
 	 * @since 1.0.0

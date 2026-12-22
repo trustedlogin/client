@@ -34,6 +34,7 @@ class TrustedLoginAgentCopiesTest extends AgentTestCase {
 				'NewerCopy',
 				array(
 					"const VERSION = '" . TrustedLogin\Client::VERSION . "'" => "const VERSION = '99.0.0'",
+					"'You do not have permission to grant agent access.'" => "'The newer copy says no.'",
 					"'updates_checked_at' => array(" => "'new_field' => array( 'type' => 'string' ), 'updates_checked_at' => array(",
 				)
 			);
@@ -142,6 +143,18 @@ class TrustedLoginAgentCopiesTest extends AgentTestCase {
 
 		$this->assertNotSame( $this->agent->registry()->get( 'tl-plugins' )['hash'], json_decode( $grant['operations'], true )['tl-plugins'], 'The newest copy made the grant.' );
 		$this->assertSame( 200, $answer[0], $answer[2] );
+	}
+
+	public function test_the_newest_copy_answers_the_button_that_allows_the_agent() {
+		$this->start_other_plugin( 'NewerCopy' );
+		$this->grant_support_access();
+
+		$this->assertTrue( $this->allow_agent()['success'] );
+		$this->assertCount( 1, $this->grants() );
+
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'editor' ) ) );
+
+		$this->assertSame( 'The newer copy says no.', $this->allow_agent()['data']['message'] );
 	}
 
 	public function test_the_page_has_the_styles_of_the_copy_that_prints_it() {
