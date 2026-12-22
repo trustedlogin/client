@@ -263,7 +263,7 @@ class TrustedLoginAgentRouteTest extends AgentTestCase {
 		$grant = $this->mint( array( 'sdk-test-slow' ) );
 
 		$answers = $this->call_at_once(
-			array( $this->sign( $grant, 'sdk-test-slow', array( 'seconds' => 1 ) ) ),
+			array( $this->sign( $grant, 'sdk-test-slow', array( 'seconds' => 4 ) ) ),
 			function () use ( $grant ) {
 				$this->agent->grants()->end( $grant['id'], 'customer' );
 			}
@@ -279,7 +279,7 @@ class TrustedLoginAgentRouteTest extends AgentTestCase {
 		$grant = $this->mint( array( 'sdk-test-slow' ) );
 
 		$answers = $this->call_at_once(
-			array( $this->sign( $grant, 'sdk-test-slow', array( 'seconds' => 1 ) ) ),
+			array( $this->sign( $grant, 'sdk-test-slow', array( 'seconds' => 4 ) ) ),
 			function () use ( $grant ) {
 				$this->assertTrue( $this->agent->grants()->pause( $grant['id'], 'customer' ) );
 				$this->assertTrue( $this->agent->grants()->resume( $grant['id'] ) );
