@@ -24,14 +24,15 @@ class TrustedLoginAgentLoadingTest extends AgentTestCase {
 	/**
 	 * Starts the vendor's plugin on a site.
 	 *
-	 * @param array  $agent      The vendor's `agent` settings.
-	 * @param string $wp_version WordPress version of the site.
+	 * @param array       $agent         The vendor's `agent` settings.
+	 * @param string|null $wp_version    WordPress version of the site. Default: the one the tests run on.
+	 * @param string|null $shown_version What a plugin puts in $wp_version.
 	 *
 	 * @return array{files: string[], rest: array, page: string} See tests/Helpers/agent-process.php.
 	 */
-	private function load( array $agent, $wp_version ) {
+	private function load( array $agent, $wp_version = null, $shown_version = null ) {
 		$process = new AgentProcess( 'load' );
-		$process->give( compact( 'agent', 'wp_version' ) );
+		$process->give( compact( 'agent', 'wp_version', 'shown_version' ) );
 
 		return $process->answer();
 	}
@@ -44,11 +45,15 @@ class TrustedLoginAgentLoadingTest extends AgentTestCase {
 		$this->assertSame( array(), $this->load( array( 'enabled' => true ), '5.6.14' )['files'] );
 	}
 
+	public function test_a_plugin_that_hides_the_version_does_not_turn_agent_access_off() {
+		$this->assertContains( 'Agent.php', $this->load( array( 'enabled' => true ), null, '0.0' )['files'] );
+	}
+
 	/**
 	 * @dataProvider settings_that_are_off
 	 */
 	public function test_no_agent_code_loads_when_the_vendor_did_not_turn_it_on( $enabled ) {
-		$this->assertSame( array(), $this->load( array( 'enabled' => $enabled ), $GLOBALS['wp_version'] )['files'] );
+		$this->assertSame( array(), $this->load( array( 'enabled' => $enabled ) )['files'] );
 	}
 
 	public function settings_that_are_off() {
@@ -60,8 +65,8 @@ class TrustedLoginAgentLoadingTest extends AgentTestCase {
 	}
 
 	public function test_agent_access_adds_only_its_own_address_for_visitors() {
-		$on    = $this->load( array( 'enabled' => true ), $GLOBALS['wp_version'] );
-		$off   = $this->load( array( 'enabled' => false ), $GLOBALS['wp_version'] );
+		$on    = $this->load( array( 'enabled' => true ) );
+		$off   = $this->load( array( 'enabled' => false ) );
 		$agent = 'POST ' . AgentSite::ROUTE;
 
 		$this->assertSame( 400, $on['rest'][ $agent ][0], 'It refuses an unsigned request.' );

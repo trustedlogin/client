@@ -297,11 +297,10 @@ final class Client {
 	 * @return bool
 	 */
 	public static function agent_supported() {
-		global $wp_version;
 
 		return defined( 'PHP_VERSION_ID' ) && PHP_VERSION_ID >= 70200
 			&& function_exists( 'sodium_crypto_sign_verify_detached' )
-			&& isset( $wp_version ) && version_compare( $wp_version, '5.7', '>=' );
+			&& version_compare( Utils::get_wp_version(), '5.7', '>=' );
 	}
 
 	/**

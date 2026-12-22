@@ -117,7 +117,16 @@ if ( 'call' === $argv[1] ) {
 
 	$answer = TrustedLogin\Client::uninstall( AgentSite::NS );
 } else {
-	$GLOBALS['wp_version'] = $given['wp_version'];
+	if ( isset( $given['wp_version'] ) ) {
+		$version = new ReflectionProperty( TrustedLogin\Utils::class, 'wp_version' );
+		$version->setAccessible( true );
+		$version->setValue( null, $given['wp_version'] );
+	}
+
+	// As plugins that hide the version of WordPress do.
+	if ( isset( $given['shown_version'] ) ) {
+		$GLOBALS['wp_version'] = $given['shown_version'];
+	}
 
 	$client = new TrustedLogin\Client( AgentSite::config( $given['agent'] ) );
 	do_action( 'admin_menu' );

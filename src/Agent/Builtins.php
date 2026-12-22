@@ -7,6 +7,8 @@
 
 namespace TrustedLogin\Agent;
 
+use TrustedLogin\Utils;
+
 // Exit if accessed directly.
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -218,7 +220,7 @@ final class Builtins {
 		}
 
 		return array(
-			'wordpress_version'   => self::text( get_bloginfo( 'version' ) ),
+			'wordpress_version'   => self::text( Utils::get_wp_version() ),
 			'php_version'         => PHP_VERSION,
 			'database'            => array(
 				'type'    => $type,
