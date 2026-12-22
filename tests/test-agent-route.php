@@ -33,6 +33,65 @@ class TrustedLoginAgentRouteTest extends AgentTestCase {
 		$this->assertSame( $events, $this->events( $grant['id'] ) );
 	}
 
+	/**
+	 * The vendor signed each of these, so only the check of the request itself refuses them.
+	 *
+	 * @dataProvider malformed_requests
+	 */
+	public function test_a_malformed_request_is_refused_and_leaves_no_trace( array $changes, array $headers = array() ) {
+		$grant  = $this->mint();
+		$events = $this->events( $grant['id'] );
+		$signed = $this->sign( $grant, 'tl-environment', array(), $changes );
+
+		$signed['headers'] = array_filter( array_merge( $signed['headers'], $headers ) );
+
+		$this->assert_refused( 400, 'bad_request', AgentSite::call( $signed ) );
+		$this->assertSame( $events, $this->events( $grant['id'] ) );
+		$this->assertSame( 0, (int) $this->grant_row( $grant['id'] )['adm_count'] );
+	}
+
+	public function malformed_requests() {
+		$actor = array(
+			'id'   => 'bot-1',
+			'run'  => 'run-1',
+			'type' => 'bot',
+		);
+
+		return array(
+			'more than 64 KB'              => array( array( 'body' => '{"operation":"tl-environment","input":{}}' . str_repeat( ' ', 65536 ) ) ),
+			'a list'                       => array( array( 'body' => '[]' ) ),
+			'no input'                     => array( array( 'body' => '{"operation":"tl-environment"}' ) ),
+			'input that is a list'         => array( array( 'body' => '{"operation":"tl-environment","input":[]}' ) ),
+			'a field nobody knows'         => array( array( 'body' => '{"operation":"tl-environment","input":{},"extra":1}' ) ),
+			'another action in the body'   => array( array( 'body' => '{"operation":"tl-plugins","input":{}}' ) ),
+			'no run'                       => array( array( 'actor' => array_diff_key( $actor, array( 'run' => 1 ) ) ) ),
+			'neither a person nor a bot'   => array( array( 'actor' => array_merge( $actor, array( 'type' => 'admin' ) ) ) ),
+			'no nonce'                     => array( array(), array( 'X-TL-Nonce' => '' ) ),
+			'a grant ID of the wrong form' => array( array(), array( 'X-TL-Grant' => "' OR 1=1" ) ),
+			'a short signature'            => array( array(), array( 'X-TL-Signature' => 'c2hvcnQ' ) ),
+		);
+	}
+
+	/**
+	 * A copy of a site has its grants too.
+	 *
+	 * @dataProvider sites_of_a_copied_grant
+	 */
+	public function test_a_grant_that_was_made_on_another_site_is_refused( array $made_on ) {
+		$grant = $this->mint();
+		$this->change_grant( $grant['id'], $made_on );
+
+		$this->assert_refused( 401, 'unauthorized', $this->call( $grant ) );
+		$this->assertSame( 0, (int) $this->grant_row( $grant['id'] )['adm_count'] );
+	}
+
+	public function sites_of_a_copied_grant() {
+		return array(
+			'another address'             => array( array( 'audience' => 'https://live.test' ) ),
+			'another site of the network' => array( array( 'blog_id' => 987 ) ),
+		);
+	}
+
 	public function test_a_call_with_a_wrong_signature_does_not_make_the_site_fetch_keys() {
 		$grant = $this->mint();
 		$gate  = $this->agent->storage()->option( 'keyfetch' );
@@ -123,7 +182,7 @@ class TrustedLoginAgentRouteTest extends AgentTestCase {
 
 	public function test_the_call_log_names_who_approved_the_bot() {
 		$grant    = $this->mint();
-		$approver = 'Dana <script>alert(1)</script> ' . str_repeat( 'x', 120 );
+		$approver = 'Dana <script>alert(1)</script> ' . str_repeat( 'é', 120 );
 		$actor    = array(
 			'approved_by'    => $approver,
 			'approved_until' => time() + HOUR_IN_SECONDS,
@@ -364,6 +423,9 @@ class TrustedLoginAgentRouteTest extends AgentTestCase {
 
 		$this->assert_refused( 503, 'not_configured', $this->call( $grant, 'counted' ) );
 		$this->assertSame( 0, $ran );
+		$this->assertContains( 'denied(not_configured)', $this->event_names( $grant['id'] ) );
+		$this->assertSame( 0, $this->count_rows( 'admissions', $grant['id'], "state = 'running'" ) );
+		$this->assertSame( 0, $this->count_rows( 'slots', $grant['id'], "holder <> ''" ) );
 
 		$this->assert_answered( $this->call( $grant, 'counted' ) );
 		$this->assertSame( 1, $ran );
@@ -402,6 +464,46 @@ class TrustedLoginAgentRouteTest extends AgentTestCase {
 		foreach ( array( 'outcome(released)', 'end(call cap)', 'denied(cap_reached)' ) as $event ) {
 			$this->assertContains( $event, $this->event_names( $grant['id'] ) );
 		}
+	}
+
+	public function test_a_call_is_refused_when_another_used_the_last_one_just_before() {
+		$grant = $this->mint( array( 'tl-environment' ), array( 'call_cap' => 3 ) );
+
+		$this->before_statement(
+			'/SET g\.call_count = /',
+			function () use ( $grant ) {
+				$this->change_grant( $grant['id'], array( 'call_count' => 3 ) );
+			}
+		);
+
+		$this->assert_refused( 429, 'cap_reached', $this->call( $grant ) );
+		$this->assertCount( 0, $this->events( $grant['id'], 'intent' ) );
+	}
+
+	/**
+	 * @dataProvider ends_of_the_time
+	 */
+	public function test_a_grant_whose_time_is_up_just_before_the_call_is_counted_takes_no_call( array $changes, $code, $event ) {
+		$grant = $this->mint();
+
+		$this->before_statement(
+			'/SET adm_count = /',
+			function () use ( $grant, $changes ) {
+				$this->change_grant( $grant['id'], $changes );
+			}
+		);
+
+		$this->assert_refused( 409, $code, $this->call( $grant ) );
+		$this->assertSame( $code, $this->grant_row( $grant['id'] )['status'] );
+		$this->assertContains( $event, $this->event_names( $grant['id'] ) );
+		$this->assertCount( 0, $this->events( $grant['id'], 'intent' ) );
+	}
+
+	public function ends_of_the_time() {
+		return array(
+			'it expired'        => array( array( 'expires_at' => time() - 1 ), 'ended', 'end(expired)' ),
+			'nobody used it'    => array( array( 'last_activity_at' => time() - 2 * HOUR_IN_SECONDS ), 'paused', 'pause(inactivity)' ),
+		);
 	}
 
 	public function test_a_process_that_died_during_the_last_call_does_not_keep_the_grant_open() {
@@ -466,6 +568,39 @@ class TrustedLoginAgentRouteTest extends AgentTestCase {
 		$this->assertSame( 2, (int) $this->grant_row( $grant['id'] )['call_count'], 'The third is not counted.' );
 	}
 
+	public function test_a_call_that_finds_no_free_place_leaves_the_running_ones_alone() {
+		global $wpdb;
+
+		$grant = $this->mint();
+		$slots = $this->agent->storage()->table( 'slots' );
+
+		foreach ( array( 1, 2 ) as $slot ) {
+			$running = Codec::random_id();
+
+			$wpdb->insert(
+				$this->agent->storage()->table( 'admissions' ),
+				array(
+					'id'          => $running,
+					'grant_id'    => $grant['id'],
+					'nonce_key'   => 'test:' . $running,
+					'epoch'       => 1,
+					'operation'   => 'tl-environment',
+					'admitted_at' => time(),
+					'deadline_at' => time() + 10,
+					'slot'        => $slot,
+					'charged'     => 1,
+					'state'       => 'running',
+				)
+			);
+			$wpdb->query( $wpdb->prepare( "UPDATE {$slots} SET holder = %s, claimed_at = %d WHERE grant_id = %s AND slot = %d", $running, time(), $grant['id'], $slot ) );
+		}
+
+		$this->assert_refused( 429, 'busy', $this->call( $grant ) );
+		$this->assertSame( 2, $this->count_rows( 'admissions', $grant['id'], "state = 'running'" ) );
+		$this->assertSame( 1, $this->count_rows( 'admissions', $grant['id'], "state = 'aborted'" ) );
+		$this->assertSame( 2, $this->count_rows( 'slots', $grant['id'], "holder <> ''" ) );
+	}
+
 	public function test_the_inactivity_limit_counts_from_the_first_charged_call() {
 		$grant = $this->mint( array( 'tl-environment' ), array( 'expires_at' => time() + 3 * DAY_IN_SECONDS ) );
 		$early = array( 'created_at' => time() - 2 * DAY_IN_SECONDS );
@@ -524,8 +659,14 @@ class TrustedLoginAgentRouteTest extends AgentTestCase {
 			sleep( 1 );
 		}
 
-		$this->change_grant( $grant['id'], array( 'adm_slot' => (int) floor( time() / 60 ) * 1000 + 60 ) );
+		$full = array(
+			'adm_slot'         => (int) floor( time() / 60 ) * 1000 + 60,
+			'last_activity_at' => time(),
+		);
+
+		$this->change_grant( $grant['id'], $full );
 		$this->assert_refused( 429, 'rate_limited', $this->call( $grant ) );
+		$this->assertSame( 'active', $this->grant_row( $grant['id'] )['status'] );
 	}
 
 	public function test_too_many_answered_calls_in_a_minute_are_refused() {

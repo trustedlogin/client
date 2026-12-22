@@ -263,12 +263,14 @@ class TrustedLoginAgentUninstallTest extends AgentTestCase {
 		$pro  = $this->install_plugin( 'acme-pro' );
 		update_option( 'active_plugins', array( $this->folder( 'acme-pro' ) . '/plugin.php' ) );
 		$this->grant_with_agent();
+		$from_a_link = $this->mint();
 		$this->remember( array( $free ) );
 
 		// Both plugins use the same PHP prefix, so PHP has the classes of the active one.
 		$this->assertSame( 0, $this->delete_plugin( 'acme-free', 'acme-pro' )['agent_tables'] );
 		$this->assertSame( array( $pro ), $this->agent_copies() );
 		$this->assertCount( 4, $this->tables() );
+		$this->assertSame( 'support access ended', $this->grant_row( $from_a_link['id'] )['end_reason'], 'Access without a support user ends too.' );
 	}
 
 	public function test_uninstall_of_two_plugins_at_once_removes_the_tables() {

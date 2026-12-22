@@ -210,6 +210,7 @@ class TrustedLoginAgentCheckInTest extends AgentTestCase {
 		$this->assertSame( array( 503, 'checkin_failed' ), array( $refused[0], $refused[1]['code'] ) );
 		$this->assertCount( 0, $this->events( $this->grant['id'], 'intent' ) );
 		$this->assertCount( 0, $this->events( $this->grant['id'], 'outcome' ) );
+		$this->assertSame( 0, $this->count_rows( 'admissions', $this->grant['id'], "state = 'running'" ) );
 		$this->assert_counted( 1, 0 );
 		$this->assertCount( 1, AgentSite::read_list( AgentSite::HOLDS ), 'The held login waits.' );
 
@@ -248,6 +249,27 @@ class TrustedLoginAgentCheckInTest extends AgentTestCase {
 
 		$this->assertGreaterThan( 6, $waits, 'The service tries for up to 6 seconds.' );
 		$this->assertLessThan( 27, Keys::FETCH_BUDGET + $waits + Registry::MAX_DEADLINE, 'The vendor waits 30 seconds for the answer to a call.' );
+	}
+
+	public function test_the_time_of_an_action_starts_after_the_check_in() {
+		global $wpdb;
+
+		$run  = $this->start_run();
+		$slow = static function ( $answer, $args, $url ) {
+			if ( false !== strpos( $url, '/verify-identifier' ) ) {
+				sleep( 2 );
+			}
+
+			return $answer;
+		};
+
+		add_filter( 'pre_http_request', $slow, 1, 3 );
+		$this->assertSame( 200, AgentSite::call( $this->sign_for_run( $run ) )[0] );
+
+		$admissions = $this->agent->storage()->table( 'admissions' );
+		$has        = (int) $wpdb->get_var( $wpdb->prepare( "SELECT deadline_at - admitted_at FROM {$admissions} WHERE grant_id = %s", $this->grant['id'] ) );
+
+		$this->assertGreaterThanOrEqual( $this->agent->registry()->get( 'tl-environment' )['deadline_seconds'] + 2, $has );
 	}
 
 	public function test_a_request_link_grant_does_not_check_in() {

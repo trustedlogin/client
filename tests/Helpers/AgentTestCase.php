@@ -346,12 +346,12 @@ abstract class AgentTestCase extends \WP_UnitTestCase {
 	 * @param array  $grant     Grant: `id` and `run_ref`.
 	 * @param string $operation Operation.
 	 * @param array  $input     Input.
-	 * @param array  $changes   `actor`, `ts`, `audience` or `sign_with` (another key's secret) to use instead.
+	 * @param array  $changes   `actor`, `ts`, `audience`, `body` or `sign_with` (another key's secret) to use instead.
 	 *
 	 * @return array{headers: array, body: string}
 	 */
 	protected function sign( array $grant, string $operation, array $input = array(), array $changes = array() ): array {
-		$body  = (string) wp_json_encode(
+		$body  = isset( $changes['body'] ) ? $changes['body'] : (string) wp_json_encode(
 			array(
 				'operation' => $operation,
 				'input'     => (object) $input,
