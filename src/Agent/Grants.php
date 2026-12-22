@@ -229,7 +229,9 @@ final class Grants {
 		$wpdb->suppress_errors( $suppress );
 
 		if ( 1 !== $inserted ) {
-			return new WP_Error( 'request_used', __( 'This access request has already been used on this site.', 'trustedlogin' ) );
+			return '' !== $request_id && $this->request_used( $request_id )
+				? new WP_Error( 'request_used', __( 'This access request has already been used on this site.', 'trustedlogin' ) )
+				: new WP_Error( 'not_saved', __( 'This site could not save the access. Try again in a few minutes.', 'trustedlogin' ) );
 		}
 
 		foreach ( array( 1, 2 ) as $slot ) {

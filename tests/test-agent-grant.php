@@ -279,6 +279,30 @@ class TrustedLoginAgentGrantTest extends AgentTestCase {
 		$this->assertWPError( $this->agent->grant( $link, array( 'tl-environment' ), DAY_IN_SECONDS ) );
 	}
 
+	public function test_a_grant_the_database_did_not_save_says_so() {
+		$this->collect_deliveries();
+		$link = $this->verify( $this->request_link() );
+
+		foreach ( array(
+			'from the Grant form' => function () {
+				return $this->agent->grant_with_support( array( 'tl-environment' ), DAY_IN_SECONDS );
+			},
+			'from a request link' => function () use ( $link ) {
+				return $this->agent->grant( $link, array( 'tl-environment' ), DAY_IN_SECONDS );
+			},
+		) as $how => $grant ) {
+			$this->grant_support_access();
+			$this->before_statement( '/^INSERT INTO `?\S+_grants`? /' );
+
+			$error = $grant();
+
+			$this->assertWPError( $error, $how );
+			$this->assertSame( 'not_saved', $error->get_error_code(), $how );
+			$this->assertStringContainsString( 'could not save', $error->get_error_message(), $how );
+			$this->assertIsArray( $grant(), 'It works the next time.' );
+		}
+	}
+
 	public function test_a_grant_that_did_not_reach_the_vendor_ends() {
 		global $wpdb;
 
