@@ -24,6 +24,11 @@ final class Registry {
 
 	const MAX_DEADLINE = 15;
 
+	/**
+	 * Schema keywords that hold text for people. Their text can be translated.
+	 */
+	const TEXT_KEYWORDS = array( 'title', 'description', 'x-tl-not-secret-reason' );
+
 	const CREDENTIAL_NAMES = array( 'password', 'secret', 'token', 'api_key', 'private_key' );
 
 	/**
@@ -290,7 +295,9 @@ final class Registry {
 
 	/**
 	 * Hash of an operation's identity: SHA-256 of canonical JSON of name,
-	 * schemas and whether it is sensitive. The customer allowed that.
+	 * schemas and whether it is sensitive. The customer allowed that. Text for
+	 * people is left out: the grant is made in the language of the person who
+	 * allows it, and a call is checked in the language of the site.
 	 *
 	 * @param string $name         Name.
 	 * @param array  $input        Input schema.
@@ -301,9 +308,9 @@ final class Registry {
 	 */
 	public static function hash( string $name, array $input, array $output, bool $is_sensitive = false ): string {
 		$doc                = new \stdClass();
-		$doc->input_schema  = Codec::schema_value( $input );
+		$doc->input_schema  = Codec::schema_value( $input, self::TEXT_KEYWORDS );
 		$doc->name          = $name;
-		$doc->output_schema = Codec::schema_value( $output );
+		$doc->output_schema = Codec::schema_value( $output, self::TEXT_KEYWORDS );
 		$doc->sensitive     = $is_sensitive;
 
 		return hash( 'sha256', Codec::canonical_json( $doc ) );

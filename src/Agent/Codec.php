@@ -120,25 +120,36 @@ final class Codec {
 	 * Converts a JSON schema array into a value whose canonical JSON keeps
 	 * empty schemas and empty `properties` as objects.
 	 *
-	 * @param mixed $schema Schema.
+	 * @param mixed    $schema  Schema.
+	 * @param string[] $without Keywords to leave out of every schema in it. A property with such a name stays.
 	 *
 	 * @return mixed
 	 */
-	public static function schema_value( $schema ) {
+	public static function schema_value( $schema, array $without = array() ) {
 		if ( ! is_array( $schema ) ) {
 			return $schema;
 		}
 
 		$out = new \stdClass();
 		foreach ( $schema as $key => $item ) {
-			if ( 'properties' === $key && is_array( $item ) ) {
+			if ( in_array( (string) $key, $without, true ) ) {
+				continue;
+			}
+
+			if ( in_array( $key, array( 'properties', 'patternProperties' ), true ) && is_array( $item ) ) {
 				$props = new \stdClass();
 				foreach ( $item as $prop_name => $prop_schema ) {
-					$props->{$prop_name} = self::schema_value( $prop_schema );
+					$props->{$prop_name} = self::schema_value( $prop_schema, $without );
 				}
 				$out->{$key} = $props;
 			} elseif ( in_array( $key, array( 'items', 'additionalProperties' ), true ) && is_array( $item ) ) {
-				$out->{$key} = self::schema_value( $item );
+				$out->{$key} = self::schema_value( $item, $without );
+			} elseif ( in_array( $key, array( 'anyOf', 'oneOf', 'allOf' ), true ) && is_array( $item ) ) {
+				$choices = array();
+				foreach ( $item as $choice ) {
+					$choices[] = self::schema_value( $choice, $without );
+				}
+				$out->{$key} = $choices;
 			} else {
 				$out->{$key} = $item;
 			}

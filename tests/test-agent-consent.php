@@ -152,6 +152,53 @@ class TrustedLoginAgentConsentTest extends AgentTestCase {
 		$this->assertSame( array( 'user', '1' ), array( $event['actor_type'], $event['actor_id'] ) );
 	}
 
+	public function test_an_action_with_translated_fields_works_in_the_language_of_the_site() {
+		add_action(
+			'trustedlogin/acme-support/agent/register_operations',
+			static function ( $registrar ) {
+				$title = 'de_DE' === determine_locale() ? 'Titel der Website' : 'Site title';
+
+				$registrar->add(
+					'read-title',
+					array(
+						'label'         => $title,
+						'output_schema' => array(
+							'type'                 => 'object',
+							'additionalProperties' => false,
+							'properties'           => array(
+								'title' => array(
+									'type'        => 'string',
+									'description' => $title,
+								),
+							),
+						),
+						'permission'    => '__return_true',
+						'execute'       => static function () use ( $title ) {
+							return array( 'title' => $title );
+						},
+					)
+				);
+			}
+		);
+
+		// The administrator reads WordPress in German. A call has no user.
+		$german = static function () {
+			return 'de_DE';
+		};
+		add_filter( 'determine_locale', $german );
+		$this->client = AgentSite::start();
+		$this->agent  = AgentSite::agent();
+		$grant        = array_merge( $this->grant_with_agent( array( 'read-title' ) ), array( 'run_ref' => 'run-1' ) );
+
+		remove_filter( 'determine_locale', $german );
+		$this->client = AgentSite::start();
+		$this->agent  = AgentSite::agent();
+		$answer       = $this->call( $grant, 'read-title' );
+
+		$this->assertSame( 200, $answer[0], $answer[2] );
+		$this->assertSame( 'Site title', $answer[1]['result']['title'] );
+	}
+
 	public function test_an_action_that_became_sensitive_is_refused_until_the_customer_allows_it_again() {
 		$sensitive = false;
 		add_action(

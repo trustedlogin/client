@@ -331,6 +331,55 @@ class TrustedLoginAgentBuiltinsTest extends AgentTestCase {
 		$this->assertSame( 64, strlen( Registry::hash( 'a', array(), $schema ) ) );
 	}
 
+	/**
+	 * A schema with text at every place where a schema can hold a schema.
+	 *
+	 * @param string $text Text.
+	 *
+	 * @return array
+	 */
+	private function schema_with_text( $text ) {
+		$field = array(
+			'type'                   => 'string',
+			'title'                  => $text,
+			'description'            => $text,
+			'x-tl-not-secret'        => true,
+			'x-tl-not-secret-reason' => $text,
+		);
+
+		return array(
+			'type'                 => 'object',
+			'title'                => $text,
+			'description'          => $text,
+			'additionalProperties' => $field,
+			'patternProperties'    => array( 'x' => $field ),
+			'properties'           => array(
+				'title'       => $field,
+				'description' => $field,
+				'rows'        => array(
+					'type'  => 'array',
+					'items' => $field,
+				),
+				'choice'      => array( 'anyOf' => array( $field ) ),
+			),
+		);
+	}
+
+	public function test_hash_does_not_depend_on_text_for_people() {
+		$english = $this->schema_with_text( 'Site title' );
+		$german  = $this->schema_with_text( 'Titel der Website' );
+		$hash    = Registry::hash( 'a', $english, $english );
+
+		$this->assertSame( $hash, Registry::hash( 'a', $german, $german ), 'A translation or a new wording changes nothing that the customer allowed.' );
+
+		// A field can be named `title`. What it holds is part of what the customer allowed.
+		$german['properties']['title']['type'] = 'integer';
+		$this->assertNotSame( $hash, Registry::hash( 'a', $german, $english ) );
+
+		unset( $german['properties']['title'] );
+		$this->assertNotSame( $hash, Registry::hash( 'a', $german, $english ) );
+	}
+
 	public function test_output_with_a_secret_of_the_site_is_withheld_in_every_form() {
 		$name = is_multisite() ? 'update_site_option' : 'update_option';
 		$salt = 'q3/Wm&v<K9"p2 z!';
