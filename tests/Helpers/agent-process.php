@@ -2,11 +2,13 @@
 /**
  * A PHP process of its own that a test starts, on the test's database.
  *
- * Usage: php agent-process.php <call|load>
+ * Usage: php agent-process.php <call|calls|load>
  *
  * Prints READY once WordPress runs, waits for a line of JSON, and prints RESULT with its answer as JSON.
  *
  * - call: sends the signed call it gets. Lets a test send calls at the same time.
+ * - calls: sends the signed calls it gets, one after the other. Answers with the code of each refusal and the
+ *   database errors.
  * - load: starts the vendor's plugin with the settings it gets. Answers with the files of src/Agent that PHP loaded,
  *   what the REST API answers to a visitor, and what the site adds to its public pages.
  *
@@ -24,7 +26,7 @@ define( 'AUTH_KEY', bin2hex( random_bytes( 32 ) ) );
 require dirname( __DIR__ ) . '/bootstrap.php';
 require __DIR__ . '/AgentSite.php';
 
-if ( 'call' === $argv[1] ) {
+if ( 'load' !== $argv[1] ) {
 	AgentSite::start();
 }
 
@@ -34,6 +36,25 @@ $given = json_decode( (string) fgets( STDIN ), true );
 
 if ( 'call' === $argv[1] ) {
 	$answer = AgentSite::call( $given );
+} elseif ( 'calls' === $argv[1] ) {
+	add_filter(
+		'trustedlogin/' . AgentSite::NS . '/agent/calls_per_minute',
+		static function () {
+			return 999;
+		}
+	);
+
+	$answer = array( 'refused' => array() );
+
+	foreach ( $given as $signed ) {
+		list( , $body ) = AgentSite::call( $signed );
+
+		if ( ! $body['ok'] ) {
+			$answer['refused'][] = $body['code'];
+		}
+	}
+
+	$answer['errors'] = wp_list_pluck( (array) $GLOBALS['EZSQL_ERROR'], 'error_str' );
 } else {
 	$GLOBALS['wp_version'] = $given['wp_version'];
 

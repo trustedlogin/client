@@ -6,6 +6,7 @@
  */
 
 use TrustedLogin\Agent\Registry;
+use TrustedLogin\Tests\Helpers\AgentProcess;
 use TrustedLogin\Tests\Helpers\AgentTestCase;
 
 require_once __DIR__ . '/Helpers/AgentTestCase.php';
@@ -68,6 +69,102 @@ class TrustedLoginAgentLimitsTest extends AgentTestCase {
 		$this->assertSame( 200, $this->call( $grant, 'get-settings' )[0] );
 		$this->assertSame( 'active', $this->grant_row( $grant['id'] )['status'] );
 		$this->assertSame( 1, (int) $this->grant_row( $grant['id'] )['call_count'] );
+	}
+
+	/**
+	 * Runs code while another connection holds locks on a grant's calls.
+	 *
+	 * @param string   $grant_id Grant.
+	 * @param callable $code     Code.
+	 *
+	 * @return mixed What the code returns.
+	 */
+	private function while_calls_are_locked( $grant_id, callable $code ) {
+		global $wpdb;
+
+		$admissions = $this->agent->storage()->table( 'admissions' );
+		$other      = new wpdb( DB_USER, DB_PASSWORD, DB_NAME, DB_HOST );
+
+		$other->query( 'START TRANSACTION' );
+		$this->assertNotEmpty( $other->get_col( $other->prepare( "SELECT id FROM {$admissions} WHERE grant_id = %s FOR UPDATE", $grant_id ) ) );
+		$wpdb->query( 'SET SESSION innodb_lock_wait_timeout = 1' );
+		$wpdb->suppress_errors( true );
+
+		try {
+			return call_user_func( $code );
+		} finally {
+			$other->query( 'ROLLBACK' );
+			$other->close();
+			$wpdb->suppress_errors( false );
+			$wpdb->query( 'SET SESSION innodb_lock_wait_timeout = DEFAULT' );
+		}
+	}
+
+	public function test_ending_the_grant_after_the_last_call_waits_for_no_other_call() {
+		$grant = $this->mint( array( 'get-settings' ), array( 'call_cap' => 3 ) );
+
+		$this->assertSame( 200, $this->call( $grant, 'get-settings' )[0] );
+		$this->change_grant( $grant['id'], array( 'call_count' => 3 ) );
+
+		$ended = $this->while_calls_are_locked(
+			$grant['id'],
+			function () use ( $grant ) {
+				return $this->agent->grants()->end_at_cap( $grant['id'] );
+			}
+		);
+
+		$this->assertSame( '', $GLOBALS['wpdb']->last_error );
+		$this->assertTrue( $ended );
+	}
+
+	public function test_deleting_old_calls_waits_for_no_running_call() {
+		$old     = $this->mint( array( 'get-settings' ) );
+		$running = $this->mint( array( 'get-settings' ) );
+
+		foreach ( array( $old, $running ) as $grant ) {
+			$this->assertSame( 200, $this->call( $grant, 'get-settings' )[0] );
+		}
+
+		$GLOBALS['wpdb']->update( $this->agent->storage()->table( 'admissions' ), array( 'admitted_at' => time() - 2 * DAY_IN_SECONDS ), array( 'grant_id' => $old['id'] ) );
+
+		$this->while_calls_are_locked(
+			$running['id'],
+			function () {
+				$this->agent->storage()->purge();
+			}
+		);
+
+		$this->assertSame( 0, $this->count_rows( 'admissions', $old['id'] ) );
+		$this->assertSame( 1, $this->count_rows( 'admissions', $running['id'] ) );
+	}
+
+	public function test_many_calls_two_at_a_time_all_get_an_answer() {
+		$grant     = $this->mint( array( 'get-settings' ) );
+		$processes = array( new AgentProcess( 'calls' ), new AgentProcess( 'calls' ) );
+		$calls     = 200;
+
+		foreach ( $processes as $process ) {
+			$signed = array();
+			for ( $i = 0; $i < $calls; $i++ ) {
+				$signed[] = $this->sign( $grant, 'get-settings' );
+			}
+			$process->give( $signed );
+		}
+
+		foreach ( $processes as $process ) {
+			$this->assertSame(
+				array(
+					'refused' => array(),
+					'errors'  => array(),
+				),
+				$process->answer()
+			);
+		}
+
+		$row = $this->grant_row( $grant['id'] );
+
+		$this->assertSame( array( 'active', 2 * $calls ), array( $row['status'], (int) $row['call_count'] ) );
+		$this->assertCount( 2 * $calls, $this->events( $grant['id'], 'outcome' ) );
 	}
 
 	public function test_the_database_check_passes() {

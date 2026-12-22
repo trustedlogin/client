@@ -537,9 +537,17 @@ final class Storage {
 			$wpdb->query( $wpdb->prepare( "UPDATE {$adm} SET state = 'aborted' WHERE id = %s AND state = 'running'", $admission_id ) );
 		}
 
-		$wpdb->query(
-			$wpdb->prepare( "DELETE FROM {$adm} WHERE state IN ('released','withheld','aborted') AND admitted_at < %d LIMIT %d", $now - DAY_IN_SECONDS, $limit )
+		// Found with a plain read and deleted by id: a DELETE that searches the
+		// table locks rows of calls that are running.
+		$finished = $wpdb->get_col(
+			$wpdb->prepare( "SELECT id FROM {$adm} WHERE state IN ('released','withheld','aborted') AND admitted_at < %d LIMIT %d", $now - DAY_IN_SECONDS, $limit )
 		);
+
+		if ( $finished ) {
+			$in = implode( ',', array_fill( 0, count( $finished ), '%s' ) );
+
+			$wpdb->query( $wpdb->prepare( "DELETE FROM {$adm} WHERE id IN ({$in})", $finished ) ); // phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Placeholder list built above.
+		}
 
 		$old_grants = $wpdb->get_col(
 			$wpdb->prepare( "SELECT id FROM {$grants} WHERE status = 'ended' AND ended_at > 0 AND ended_at < %d LIMIT 10", $retention )

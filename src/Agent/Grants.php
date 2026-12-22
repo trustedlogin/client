@@ -269,15 +269,29 @@ final class Grants {
 	 * Ends a grant whose calls are used up, once no charged call is still
 	 * running, so no call that was charged loses its result.
 	 *
+	 * Runs after every call. It locks no admission row, because calls that
+	 * run at the same time lock their own. Plain reads are enough: at the cap
+	 * no other call can be charged, so once none is running, none will be.
+	 *
 	 * @param string $id         Grant.
 	 * @param string $request_id Request recorded on the event.
 	 *
 	 * @return bool Whether this call ended the grant.
 	 */
 	public function end_at_cap( string $id, string $request_id = '' ): bool {
-		$adm = $this->storage->table( 'admissions' );
+		global $wpdb;
 
-		return $this->end( $id, 'call cap', "call_count >= call_cap AND NOT EXISTS ( SELECT 1 FROM {$adm} a WHERE a.grant_id = %s AND a.state = 'running' AND a.charged = 1 )", array( $id ), $request_id );
+		$row = $this->get( $id );
+
+		if ( ! $row || (int) $row['call_count'] < (int) $row['call_cap'] ) {
+			return false;
+		}
+
+		$adm     = $this->storage->table( 'admissions' );
+		$running = $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$adm} WHERE grant_id = %s AND state = 'running' AND charged = 1", $id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Agent table.
+
+		// A failed read gives null, which is not "none".
+		return '0' === $running && $this->end( $id, 'call cap', 'call_count >= call_cap', array(), $request_id );
 	}
 
 	/**
