@@ -296,7 +296,12 @@ class TrustedLoginAgentUninstallTest extends AgentTestCase {
 		$this->agent->cron();
 		$this->agent->cron();
 
-		$this->assertSame( array( dirname( __DIR__ ) . '/src/Agent/Storage.php' ), $this->agent_copies() );
+		$file    = dirname( __DIR__ ) . '/src/Agent/Storage.php';
+		$plugins = WP_PLUGIN_DIR . '/';
+		// A copy in the plugins folder is remembered from there on, so a moved site still finds it.
+		$copy = 0 === strpos( $file, $plugins ) ? substr( $file, strlen( $plugins ) ) : $file;
+
+		$this->assertSame( array( $copy ), $this->agent_copies() );
 	}
 
 	public function test_removing_only_agent_data_keeps_the_log_of_another_plugin_too() {

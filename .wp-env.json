@@ -5,5 +5,12 @@
   "testsPort": 8889,
   "config": {
     "WP_DEBUG_DISPLAY": true
+  },
+  "env": {
+    "tests": {
+      "config": {
+        "WP_ENVIRONMENT_TYPE": "production"
+      }
+    }
   }
 }

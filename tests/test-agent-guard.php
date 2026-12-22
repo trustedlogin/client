@@ -379,9 +379,11 @@ class TrustedLoginAgentGuardTest extends AgentTestCase {
 		$grant = $this->mint( array( 'tl-environment', 'sdk-test-stop' ) );
 		AgentSite::write( AgentSite::CANARY, 'untouched' );
 
-		$this->assertStringNotContainsString( 'PRINTED', $this->call_that_stops( $grant, $how ), 'Nothing it printed is sent.' );
+		$output = $this->call_that_stops( $grant, $how );
+		$log    = implode( ', ', $this->event_names( $grant['id'] ) ) . "\n" . substr( $output, -2000 );
 
-		$this->assertSame( 1, $this->count_rows( 'admissions', $grant['id'], "state = 'aborted' AND charged = 1" ) );
+		$this->assertStringNotContainsString( 'PRINTED', $output, 'Nothing it printed is sent.' );
+		$this->assertSame( 1, $this->count_rows( 'admissions', $grant['id'], "state = 'aborted' AND charged = 1" ), $log );
 		$this->assertSame( 0, $this->count_rows( 'slots', $grant['id'], "holder <> ''" ) );
 		$this->assertContains( 'outcome(withheld:stopped)', $this->event_names( $grant['id'] ), 'The call log says how the call ended.' );
 		$this->assertSame( 'saved by another plugin', AgentSite::read( AgentSite::CANARY ) );

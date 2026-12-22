@@ -103,6 +103,8 @@ if ( 'call' === $argv[1] ) {
 		}
 	}
 
+	// WordPress only does this when WP_DEBUG is on, and the test settings decide about that.
+	ini_set( 'error_log', WP_DEBUG_LOG );
 	file_put_contents( WP_DEBUG_LOG, strtr( implode( "\n", $given ), $constants ) . "\n" );
 	$answer = TrustedLogin\Agent\ErrorLog::from_environment()->read( array(), time() );
 	unlink( WP_DEBUG_LOG );
