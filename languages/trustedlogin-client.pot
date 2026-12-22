@@ -2,27 +2,27 @@
 # This file is distributed under the same license as the TrustedLogin Client Test plugin.
 msgid ""
 msgstr ""
-"Content-Transfer-Encoding: 8bit\n"
-"Content-Type: text/plain; charset=UTF-8\n"
-"Language-Team: LANGUAGE <LL@li.org>\n"
-"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
-"MIME-Version: 1.0\n"
-"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
-"POT-Creation-Date: 2026-12-22T05:35:27+00:00\n"
 "Project-Id-Version: TrustedLogin Client\n"
-"Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/client\n"
+"Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/tl-client-agent\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language-Team: LANGUAGE <LL@li.org>\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"POT-Creation-Date: 2026-12-22T07:15:29+00:00\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"X-Generator: WP-CLI 2.12.0\n"
 "X-Domain: trustedlogin\n"
-"X-Generator: WP-CLI 3.0.1\n"
 
 #. Plugin Name of the plugin
-#: client.php:3
+#: client.php
 msgid "TrustedLogin Client Test"
 msgstr ""
 
 #: src/Admin.php:249
 #: src/Admin.php:292
-#: src/Form.php:667
-#: src/Form.php:1017
+#: src/Form.php:672
+#: src/Form.php:1023
 msgid "Revoke Access"
 msgstr ""
 
@@ -35,25 +35,25 @@ msgid "Grant Support Access"
 msgstr ""
 
 #. translators: 1: site name, 2: vendor name.
-#: src/Agent/Agent.php:512
+#: src/Agent/Agent.php:514
 #, php-format
 msgid "[%1$s] AI agent access for %2$s has ended"
 msgstr ""
 
 #. translators: 1: vendor name, 2: site address, 3: date and time.
-#: src/Agent/Agent.php:516
+#: src/Agent/Agent.php:518
 #, php-format
 msgid "AI agent access for %1$s on %2$s ended on %3$s."
 msgstr ""
 
 #. translators: %s: why access ended.
-#: src/Agent/Agent.php:518
+#: src/Agent/Agent.php:520
 #, php-format
 msgid "Reason: %s"
 msgstr ""
 
 #. translators: %d: number of calls.
-#: src/Agent/Agent.php:520
+#: src/Agent/Agent.php:522
 #, php-format
 msgid "%d call was made."
 msgid_plural "%d calls were made."
@@ -61,112 +61,128 @@ msgstr[0] ""
 msgstr[1] ""
 
 #. translators: %s: support reference.
-#: src/Agent/Agent.php:525
+#: src/Agent/Agent.php:527
 #, php-format
 msgid "Support reference: %s"
 msgstr ""
 
 #. translators: %s: page address.
-#: src/Agent/Agent.php:529
+#: src/Agent/Agent.php:531
 #, php-format
 msgid "Every call is listed in the call log on the support access page: %s"
 msgstr ""
 
-#: src/Agent/Agent.php:578
+#: src/Agent/Agent.php:580
 msgid "an administrator of this site ended it"
 msgstr ""
 
-#: src/Agent/Agent.php:579
+#: src/Agent/Agent.php:581
 msgid "a support login on this site ended it"
 msgstr ""
 
-#: src/Agent/Agent.php:580
+#: src/Agent/Agent.php:582
 msgid "the time allowed ran out"
 msgstr ""
 
-#: src/Agent/Agent.php:581
+#: src/Agent/Agent.php:583
 #: src/Agent/CallLog.php:410
 msgid "all allowed calls were used"
 msgstr ""
 
-#: src/Agent/Agent.php:582
+#: src/Agent/Agent.php:584
 #: src/Agent/CallLog.php:411
 msgid "all allowed requests were used"
 msgstr ""
 
-#: src/Agent/Agent.php:583
+#: src/Agent/Agent.php:585
 msgid "support access ended"
 msgstr ""
 
-#: src/Agent/Agent.php:584
+#: src/Agent/Agent.php:586
 msgid "the support team ended it"
 msgstr ""
 
-#: src/Agent/Agent.php:585
+#: src/Agent/Agent.php:587
 msgid "new agent access replaced it"
 msgstr ""
 
-#: src/Agent/Agent.php:586
+#: src/Agent/Agent.php:588
 msgid "it could not be sent to the support team"
 msgstr ""
 
-#: src/Agent/Agent.php:587
+#: src/Agent/Agent.php:589
 msgid "the support team's signing key was revoked"
 msgstr ""
 
 #. translators: %s: site address.
-#: src/Agent/Agent.php:790
+#: src/Agent/Agent.php:793
 #, php-format
 msgid "AI agents can only reach a site with an address that starts with https://. The address of this site is %s."
 msgstr ""
 
 #. translators: 1: site address, 2: WordPress address.
-#: src/Agent/Agent.php:795
+#: src/Agent/Agent.php:798
 #, php-format
 msgid "AI agents need the site and WordPress to be on the same domain. Here they are %1$s and %2$s. If you can also log in at %1$s, grant access from there."
 msgstr ""
 
 #. translators: %s: site address.
-#: src/Agent/Agent.php:800
+#: src/Agent/Agent.php:803
 #, php-format
 msgid "AI agents can only reach a domain made of the letters a to z, numbers, dots and hyphens. The address of this site is %s."
 msgstr ""
 
-#: src/Agent/Agent.php:815
+#. translators: %s: site address.
+#: src/Agent/Agent.php:810
+#, php-format
+msgid "AI agents can't reach a domain that ends in a dot or a number. The address of this site is %s."
+msgstr ""
+
+#. translators: %s: site address.
+#: src/Agent/Agent.php:816
+#, php-format
+msgid "AI agents can only reach a site on port 443 or 8080. The address of this site is %s."
+msgstr ""
+
+#: src/Agent/Agent.php:831
 msgid "The support team has not said which AI service reads the results."
 msgstr ""
 
-#: src/Agent/Agent.php:853
+#: src/Agent/Agent.php:869
 msgid "This site no longer offers one of the requested actions."
 msgstr ""
 
-#: src/Agent/Agent.php:860
+#: src/Agent/Agent.php:876
 msgid "Choose at least one action to allow."
 msgstr ""
 
-#: src/Agent/Agent.php:927
+#: src/Agent/Agent.php:943
 msgid "This site could not get the support team's signing key. Try again in a few minutes."
 msgstr ""
 
-#: src/Agent/Agent.php:939
+#: src/Agent/Agent.php:955
 msgid "The support team has no active signing key."
 msgstr ""
 
-#: src/Agent/Agent.php:1065
+#: src/Agent/Agent.php:1080
 msgid "Support access is not active."
 msgstr ""
 
+#: src/Agent/Agent.php:1164
+msgid "TrustedLogin could not store the AI agent access, so agents can't use this site. Support access works. You can allow the agent again later."
+msgstr ""
+
 #. translators: %s: the reason.
-#: src/Agent/Agent.php:1169
+#: src/Agent/Agent.php:1223
 #, php-format
 msgid "AI agent access was not added: %s"
 msgstr ""
 
-#: src/Agent/Agent.php:1261
+#: src/Agent/Agent.php:1307
 msgid "This site no longer offers any of the allowed actions."
 msgstr ""
 
-#: src/Agent/Agent.php:1446
+#: src/Agent/Agent.php:1493
 msgid "The vendor encryption key is not valid."
 msgstr ""
 
@@ -464,9 +480,13 @@ msgstr ""
 msgid "Agent access would already be over."
 msgstr ""
 
-#: src/Agent/Grants.php:232
+#: src/Agent/Grants.php:235
 #: src/Agent/Link.php:113
 msgid "This access request has already been used on this site."
+msgstr ""
+
+#: src/Agent/Grants.php:236
+msgid "This site could not save the access. Try again in a few minutes."
 msgstr ""
 
 #: src/Agent/Link.php:37
@@ -487,275 +507,294 @@ msgstr ""
 msgid "This access request asks for an action this site does not offer. Ask the support team for a new link."
 msgstr ""
 
-#: src/Agent/Screen.php:419
+#: src/Agent/Screen.php:437
 msgid "Agent access ended."
 msgstr ""
 
-#: src/Agent/Screen.php:419
+#: src/Agent/Screen.php:437
 msgid "Done."
 msgstr ""
 
-#: src/Agent/Screen.php:421
+#: src/Agent/Screen.php:439
 msgid "That change could not be made. The grant may have changed in the meantime."
 msgstr ""
 
-#: src/Agent/Screen.php:434
-#: src/Agent/Screen.php:658
+#: src/Agent/Screen.php:452
+#: src/Agent/Screen.php:676
+#: src/Ajax.php:120
 msgid "You do not have permission to grant agent access."
 msgstr ""
 
-#: src/Agent/Screen.php:461
+#: src/Agent/Screen.php:479
 msgid "Agent access granted."
 msgstr ""
 
-#: src/Agent/Screen.php:483
+#: src/Agent/Screen.php:501
 msgid "This site could not check the request with the support team's server. Try again in a few minutes."
 msgstr ""
 
-#: src/Agent/Screen.php:601
+#: src/Agent/Screen.php:619
 msgid "Support access"
 msgstr ""
 
-#: src/Agent/Screen.php:639
+#: src/Agent/Screen.php:657
 msgid "Agent access is not available on this site."
 msgstr ""
 
 #. translators: %s: vendor name.
-#: src/Agent/Screen.php:682
+#: src/Agent/Screen.php:700
 #, php-format
 msgid "%s is asking for AI agent access"
 msgstr ""
 
-#: src/Agent/Screen.php:685
+#: src/Agent/Screen.php:703
 msgid "This site could not reach its own agent address. A security plugin or a host rule may block agent requests. You can still grant access; requests from outside may work."
 msgstr ""
 
 #. translators: 1: who will use the access, 2: vendor name.
-#: src/Agent/Screen.php:689
+#: src/Agent/Screen.php:707
 #, php-format
 msgid "Who will use it: %1$s, on behalf of %2$s."
 msgstr ""
 
-#: src/Agent/Screen.php:690
+#: src/Agent/Screen.php:708
 msgid "Reason:"
 msgstr ""
 
-#: src/Agent/Screen.php:691
+#: src/Agent/Screen.php:709
 msgid "Support reference:"
 msgstr ""
 
-#: src/Agent/Screen.php:693
+#: src/Agent/Screen.php:711
 msgid "Requested from:"
 msgstr ""
 
-#: src/Agent/Screen.php:701
+#: src/Agent/Screen.php:719
 msgid "The agent can only run the actions you tick here"
 msgstr ""
 
 #. translators: %s: date and time.
-#: src/Agent/Screen.php:707
+#: src/Agent/Screen.php:725
 #, php-format
 msgid "Access lasts until %s, and ends sooner if support access ends."
 msgstr ""
 
 #. translators: %s: date and time.
-#: src/Agent/Screen.php:709
+#: src/Agent/Screen.php:727
 #, php-format
 msgid "Access lasts until %s."
 msgstr ""
 
 #. translators: %s: vendor name.
-#: src/Agent/Screen.php:714
+#: src/Agent/Screen.php:732
 #, php-format
 msgid "Every request is recorded in the access list below, and %s keeps its own record. You can pause or end access there at any time."
 msgstr ""
 
-#: src/Agent/Screen.php:715
+#: src/Agent/Screen.php:733
 msgid "Grant AI agent access"
 msgstr ""
 
 #. translators: 1: vendor name, 2: name of an AI service.
-#: src/Agent/Screen.php:733
+#: src/Agent/Screen.php:751
 #, php-format
 msgid "The results are sent to %1$s and read by the AI service %2$s."
 msgstr ""
 
 #. translators: %s: name of an AI service.
-#: src/Agent/Screen.php:737
+#: src/Agent/Screen.php:755
 #, php-format
 msgid "Privacy policy of %s"
 msgstr ""
 
 #. translators: %s: vendor name.
-#: src/Agent/Screen.php:742
+#: src/Agent/Screen.php:760
 #, php-format
 msgid "Support staff at %s may also read them with an AI tool of their own."
 msgstr ""
 
-#: src/Agent/Screen.php:756
+#: src/Agent/Screen.php:774
 msgid "Pause the agent after no activity for"
 msgstr ""
 
-#: src/Agent/Screen.php:782
+#: src/Agent/Screen.php:800
 msgid "This action can return sensitive information. It is not selected unless you select it."
 msgstr ""
 
 #. translators: 1: field name, 2: reason the vendor gives.
-#: src/Agent/Screen.php:786
+#: src/Agent/Screen.php:804
 #, php-format
 msgid "Returns %1$s: %2$s"
 msgstr ""
 
 #. translators: %s: vendor name.
-#: src/Agent/Screen.php:841
+#: src/Agent/Screen.php:859
 #, php-format
 msgid "Let %s's support team use an AI agent on this site"
 msgstr ""
 
 #. translators: %s: vendor name.
-#: src/Agent/Screen.php:843
+#: src/Agent/Screen.php:861
 #, php-format
 msgid "Let %s's automated support agent (AI) work on this site"
 msgstr ""
 
 #. translators: %s: vendor name.
-#: src/Agent/Screen.php:845
+#: src/Agent/Screen.php:863
 #, php-format
 msgid "Let %s use an AI agent on this site, run by its support team or automated"
 msgstr ""
 
-#: src/Agent/Screen.php:861
+#: src/Agent/Screen.php:879
 msgid "Choose at least one action the agent can run, or untick the AI agent box."
 msgstr ""
 
-#: src/Agent/Screen.php:862
+#: src/Agent/Screen.php:880
 msgid "Allowing AI agent access..."
 msgstr ""
 
-#: src/Agent/Screen.php:863
+#: src/Agent/Screen.php:881
 msgid "AI agent access was not added. Try again in a few minutes."
 msgstr ""
 
 #. translators: %d: number of hours.
-#: src/Agent/Screen.php:875
+#: src/Agent/Screen.php:893
 #, php-format
 msgid "The agent can only run the actions you allow below, for up to %d hours and never longer than support access. Every request is recorded on the support access page of this site, where you can pause or end agent access at any time."
 msgstr ""
 
-#: src/Agent/Screen.php:879
+#: src/Agent/Screen.php:897
 msgid "This site could not reach its own agent address. A security plugin or a host rule may block agent requests. You can still allow it; requests from outside may work."
 msgstr ""
 
-#: src/Agent/Screen.php:882
+#: src/Agent/Screen.php:900
 msgid "Actions the agent can run"
 msgstr ""
 
-#: src/Agent/Screen.php:885
+#: src/Agent/Screen.php:903
 msgid "Allow AI agent access"
 msgstr ""
 
-#: src/Agent/Screen.php:969
+#: src/Agent/Screen.php:933
+msgid "Agent code:"
+msgstr ""
+
+#. translators: %s: vendor name.
+#: src/Agent/Screen.php:935
+#, php-format
+msgid "Send it to support with your access key. The automated support agent needs it to start. Only send it to %s, and never post it in public."
+msgstr ""
+
+#: src/Agent/Screen.php:937
+msgid "Copied"
+msgstr ""
+
+#: src/Agent/Screen.php:937
+msgid "Copy the agent code"
+msgstr ""
+
+#: src/Agent/Screen.php:1016
 msgid "Access to this site"
 msgstr ""
 
-#: src/Agent/Screen.php:973
+#: src/Agent/Screen.php:1020
 msgid "Support login"
 msgstr ""
 
 #. translators: %s: date and time.
-#: src/Agent/Screen.php:977
-#: src/Agent/Screen.php:1006
+#: src/Agent/Screen.php:1024
+#: src/Agent/Screen.php:1053
 #, php-format
 msgid "Expires %s"
 msgstr ""
 
-#: src/Agent/Screen.php:988
+#: src/Agent/Screen.php:1035
 msgid "Active"
 msgstr ""
 
-#: src/Agent/Screen.php:989
+#: src/Agent/Screen.php:1036
 msgid "Paused"
 msgstr ""
 
-#: src/Agent/Screen.php:990
+#: src/Agent/Screen.php:1037
 msgid "Ended"
 msgstr ""
 
 #. translators: 1: Paused or Ended, 2: why.
-#: src/Agent/Screen.php:997
+#: src/Agent/Screen.php:1044
 #, php-format
 msgid "%1$s: %2$s"
 msgstr ""
 
-#: src/Agent/Screen.php:1003
+#: src/Agent/Screen.php:1050
 msgid "AI agent"
 msgstr ""
 
-#: src/Agent/Screen.php:1003
+#: src/Agent/Screen.php:1050
 msgid "Agent access"
 msgstr ""
 
 #. translators: %s: date and time.
-#: src/Agent/Screen.php:1006
+#: src/Agent/Screen.php:1053
 #, php-format
 msgid "Ran until %s"
 msgstr ""
 
-#: src/Agent/Screen.php:1008
+#: src/Agent/Screen.php:1055
 msgid "Ends with support access"
 msgstr ""
 
 #. translators: 1: calls used, 2: call limit.
-#: src/Agent/Screen.php:1011
+#: src/Agent/Screen.php:1058
 #, php-format
 msgid "%1$d of %2$d calls"
 msgstr ""
 
-#: src/Agent/Screen.php:1016
+#: src/Agent/Screen.php:1063
 msgid "Pause"
 msgstr ""
 
-#: src/Agent/Screen.php:1019
+#: src/Agent/Screen.php:1066
 msgid "Resume"
 msgstr ""
 
-#: src/Agent/Screen.php:1022
+#: src/Agent/Screen.php:1069
 msgid "End"
 msgstr ""
 
 #. translators: %s: support reference.
-#: src/Agent/Screen.php:1028
+#: src/Agent/Screen.php:1075
 #, php-format
 msgid "AI agent access %s"
 msgstr ""
 
 #. translators: %s: date and time.
-#: src/Agent/Screen.php:1030
+#: src/Agent/Screen.php:1077
 #, php-format
 msgid "AI agent access from %s"
 msgstr ""
 
-#: src/Agent/Screen.php:1039
+#: src/Agent/Screen.php:1086
 msgid "AI agent access"
 msgstr ""
 
-#: src/Agent/Screen.php:1052
+#: src/Agent/Screen.php:1099
 msgid "an automated support agent (AI)"
 msgstr ""
 
-#: src/Agent/Screen.php:1053
+#: src/Agent/Screen.php:1100
 msgid "a support team member using an AI agent"
 msgstr ""
 
-#: src/Agent/Screen.php:1054
+#: src/Agent/Screen.php:1101
 msgid "a support team member or an automated support agent (AI)"
 msgstr ""
 
-#: src/Agent/Screen.php:1075
+#: src/Agent/Screen.php:1122
 msgid "Revoke all access"
 msgstr ""
 
-#: src/Agent/Screen.php:1079
+#: src/Agent/Screen.php:1126
 msgid "End all agent access"
 msgstr ""
 
@@ -771,19 +810,19 @@ msgstr ""
 msgid "The database check failed."
 msgstr ""
 
-#: src/Agent/Storage.php:412
+#: src/Agent/Storage.php:414
 msgid "The agent tables could not be created."
 msgstr ""
 
-#: src/Agent/Storage.php:417
+#: src/Agent/Storage.php:419
 msgid "Agent access needs InnoDB database tables, and this site created them with another storage engine."
 msgstr ""
 
-#: src/Agent/Storage.php:422
+#: src/Agent/Storage.php:424
 msgid "Agent access needs the database connection to commit each statement on its own (autocommit), and it is turned off on this site."
 msgstr ""
 
-#: src/Agent/Storage.php:426
+#: src/Agent/Storage.php:428
 msgid "The database on this site did not run the statements agent access depends on."
 msgstr ""
 
@@ -791,25 +830,26 @@ msgstr ""
 msgid "A link that asks for AI agent access cannot be used on this site yet. Nothing was changed. You can allow an AI agent in the form on this page instead."
 msgstr ""
 
-#: src/Ajax.php:132
+#: src/Ajax.php:116
+#: src/Ajax.php:171
 msgid "Verification issue: Request could not be verified. Please reload the page."
 msgstr ""
 
-#: src/Ajax.php:138
+#: src/Ajax.php:177
 msgid "You do not have the ability to create users."
 msgstr ""
 
-#: src/Client.php:459
-#: src/Client.php:670
+#: src/Client.php:454
+#: src/Client.php:667
 msgid "Support access requires a secure (HTTPS) connection. Please enable HTTPS on this site and try again."
 msgstr ""
 
-#: src/Client.php:644
+#: src/Client.php:641
 msgid "Support access has ended. Reload the page to grant it again."
 msgstr ""
 
-#: src/Client.php:699
-#: src/Client.php:722
+#: src/Client.php:696
+#: src/Client.php:719
 msgid "The pending revoke could not be cancelled. Please try again."
 msgstr ""
 
@@ -831,467 +871,467 @@ msgstr ""
 
 #. translators: %s is the ID of the user who created the support session. The user can't be found; only the User ID is known.
 #. translators: %d is the ID of the user who created the support session. The user can't be found; only the User ID is known.
-#: src/Form.php:628
-#: src/Form.php:1011
+#: src/Form.php:633
+#: src/Form.php:1017
 #, php-format
 msgid "Unknown (User #%d)"
 msgstr ""
 
 #. translators: %1$s is how long ago access was created, %2$s the display name of the user who granted it.
-#: src/Form.php:669
-#: src/Form.php:1023
+#: src/Form.php:674
+#: src/Form.php:1029
 #, php-format
 msgid "Created %1$s ago by %2$s"
 msgstr ""
 
 #. translators: %1$s is the plugin's name, %2$s is a WordPress version number, such as "4.5".
-#: src/Form.php:710
+#: src/Form.php:715
 #, php-format
 msgid "To give %1$s support access to this site, update WordPress to version %2$s or newer."
 msgstr ""
 
 #. translators: %s: the plugin's name
-#: src/Form.php:749
+#: src/Form.php:754
 #, php-format
 msgid "Contact %s support"
 msgstr ""
 
 #. translators: %s: the support email address
-#: src/Form.php:750
+#: src/Form.php:755
 #, php-format
 msgid "Email %s"
 msgstr ""
 
-#: src/Form.php:762
+#: src/Form.php:767
 msgid "Support access is temporarily unavailable. Please try again in a few minutes."
 msgstr ""
 
-#: src/Form.php:785
+#: src/Form.php:790
 msgid "Try reconnecting"
 msgstr ""
 
-#: src/Form.php:918
+#: src/Form.php:923
 msgid "What is TrustedLogin?"
 msgstr ""
 
-#: src/Form.php:919
-#: src/Form.php:2091
+#: src/Form.php:924
+#: src/Form.php:2097
 msgid "Secured by TrustedLogin"
 msgstr ""
 
-#: src/Form.php:1110
+#: src/Form.php:1116
 msgid "Terms of Service"
 msgstr ""
 
-#: src/Form.php:1126
+#: src/Form.php:1132
 msgid "By granting access, you agree to the {{tos_link}}."
 msgstr ""
 
 #. translators: %s is the reference ID.
-#: src/Form.php:1169
+#: src/Form.php:1175
 #, php-format
 msgid "Reference #%s"
 msgstr ""
 
 #. translators: %1$s is replaced with the name of the software developer (e.g. "Acme Widgets"). %2$s is the amount of time remaining for access ("1 week").
-#: src/Form.php:1191
+#: src/Form.php:1197
 #, php-format
 msgid "%1$s has site access that expires in %2$s."
 msgstr ""
 
 #. translators: %1$s is replaced with the name of the software developer (e.g. "Acme Widgets").
-#: src/Form.php:1199
+#: src/Form.php:1205
 #, php-format
 msgid "%1$s would like support access to this site."
 msgstr ""
 
 #. translators: %1$s is replaced with the name of the software developer (e.g. "Acme Widgets").
-#: src/Form.php:1202
+#: src/Form.php:1208
 #, php-format
 msgid "Grant %1$s access to this site."
 msgstr ""
 
 #. translators: %s is replaced with the name of the software developer (e.g. "Acme Widgets").
-#: src/Form.php:1271
+#: src/Form.php:1277
 #, php-format
 msgid "This will allow %s to:"
 msgstr ""
 
-#: src/Form.php:1295
+#: src/Form.php:1301
 msgid "Include a message for support?"
 msgstr ""
 
-#: src/Form.php:1310
+#: src/Form.php:1316
 msgid "Please describe the issue you are having."
 msgstr ""
 
 #. translators: %s is replaced with the of time that the login will be active for (e.g. "1 week").
-#: src/Form.php:1337
+#: src/Form.php:1343
 #, php-format
 msgid "Access this site for %s."
 msgstr ""
 
 #. translators: %s is replaced by the amount of time that the login will be active for (e.g. "1 week").
-#: src/Form.php:1340
+#: src/Form.php:1346
 #, php-format
 msgid "Access auto-expires in %s. You may revoke access at any time."
 msgstr ""
 
 #. translators: %s is replaced with the name of the role (e.g. "Administrator").
-#: src/Form.php:1347
+#: src/Form.php:1353
 #, php-format
 msgid "Create a user with a role based on %s."
 msgstr ""
 
-#: src/Form.php:1350
+#: src/Form.php:1356
 msgid "View modified role capabilities"
 msgstr ""
 
 #. translators: %s is replaced with the name of the role (e.g. "Administrator").
-#: src/Form.php:1355
+#: src/Form.php:1361
 #, php-format
 msgid "Create a user with a role of %s."
 msgstr ""
 
-#: src/Form.php:1386
+#: src/Form.php:1392
 msgid "Include the [link]Site Health[/link] troubleshooting report"
 msgstr ""
 
-#: src/Form.php:1414
+#: src/Form.php:1420
 msgid "Additional capabilities:"
 msgstr ""
 
-#: src/Form.php:1415
+#: src/Form.php:1421
 msgid "Removed capabilities:"
 msgstr ""
 
 #. translators: %s is replaced with the name of the software developer (e.g. "Acme Widgets").
-#: src/Form.php:1489
+#: src/Form.php:1495
 #, php-format
 msgid "%s support may not be able to access this site."
 msgstr ""
 
-#: src/Form.php:1490
+#: src/Form.php:1496
 msgid "This website is running in a local development environment. To provide support, we must be able to access your site using a publicly-accessible URL."
 msgstr ""
 
-#: src/Form.php:1492
+#: src/Form.php:1498
 msgid "Learn more."
 msgstr ""
 
 #. translators: %s is replaced with the name of the software developer (e.g. "Acme Widgets").
-#: src/Form.php:1516
+#: src/Form.php:1522
 #, php-format
 msgid "Visit the %s website (opens in a new tab)"
 msgstr ""
 
-#: src/Form.php:1549
+#: src/Form.php:1555
 msgid "Learn about TrustedLogin"
 msgstr ""
 
 #. translators: %s is replaced with the name of the software developer (e.g. "Acme Widgets").
-#: src/Form.php:1551
+#: src/Form.php:1557
 #, php-format
 msgid "Visit %s support"
 msgstr ""
 
-#: src/Form.php:1661
+#: src/Form.php:1667
 msgctxt "Webhook URL in the debug panel when none is set"
 msgid "(Empty)"
 msgstr ""
 
-#: src/Form.php:1663
+#: src/Form.php:1669
 msgctxt "Where the webhook URL in the debug panel is set"
 msgid "from Config (deprecated)"
 msgstr ""
 
-#: src/Form.php:1666
+#: src/Form.php:1672
 msgctxt "Where the webhook URL in the debug panel is set"
 msgid "from the TrustedLogin dashboard"
 msgstr ""
 
-#: src/Form.php:1671
+#: src/Form.php:1677
 msgid "TrustedLogin Status"
 msgstr ""
 
-#: src/Form.php:1671
+#: src/Form.php:1677
 msgid "Offline"
 msgstr ""
 
-#: src/Form.php:1671
+#: src/Form.php:1677
 msgid "Online"
 msgstr ""
 
-#: src/Form.php:1672
+#: src/Form.php:1678
 msgid "API Key"
 msgstr ""
 
-#: src/Form.php:1673
+#: src/Form.php:1679
 msgid "License Key"
 msgstr ""
 
-#: src/Form.php:1674
+#: src/Form.php:1680
 msgid "Log URL"
 msgstr ""
 
-#: src/Form.php:1675
+#: src/Form.php:1681
 msgid "(Log path is outside ABSPATH; not exposing as URL.)"
 msgstr ""
 
-#: src/Form.php:1676
+#: src/Form.php:1682
 msgid "Download the log"
 msgstr ""
 
-#: src/Form.php:1677
+#: src/Form.php:1683
 msgid "Log Level"
 msgstr ""
 
-#: src/Form.php:1677
+#: src/Form.php:1683
 msgid "(Default)"
 msgstr ""
 
-#: src/Form.php:1678
+#: src/Form.php:1684
 msgid "Webhook URL"
 msgstr ""
 
-#: src/Form.php:1679
+#: src/Form.php:1685
 msgid "Vendor Public Key"
 msgstr ""
 
-#: src/Form.php:1679
+#: src/Form.php:1685
 msgid "Verify key"
 msgstr ""
 
-#: src/Form.php:1718
+#: src/Form.php:1724
 msgid "Debugging Info"
 msgstr ""
 
-#: src/Form.php:1720
+#: src/Form.php:1726
 msgid "TrustedLogin Config"
 msgstr ""
 
 #. translators: %s is replaced with the name of the software developer (e.g. "Acme Widgets").
-#: src/Form.php:2025
+#: src/Form.php:2031
 #, php-format
 msgid "Grant %s Access"
 msgstr ""
 
 #. translators: %s is replaced with the name of the software developer (e.g. "Acme Widgets").
-#: src/Form.php:2027
+#: src/Form.php:2033
 #, php-format
 msgid "Extend %s Access"
 msgstr ""
 
-#: src/Form.php:2166
+#: src/Form.php:2172
 msgid "Could not create support access."
 msgstr ""
 
 #. translators: %s is replaced with the name of the software developer (e.g. "Acme Widgets").
-#: src/Form.php:2175
+#: src/Form.php:2181
 #, php-format
 msgid "The user details could not be sent to %1$s automatically."
 msgstr ""
 
 #. translators: %1$s is the vendor support url and %2$s is the vendor title.
-#: src/Form.php:2180
+#: src/Form.php:2186
 #, php-format
 msgid "Please <a href=\"%1$s\" target=\"_blank\">click here</a> to go to the %2$s support site"
 msgstr ""
 
-#: src/Form.php:2188
+#: src/Form.php:2194
 msgid "Confirm"
 msgstr ""
 
-#: src/Form.php:2189
+#: src/Form.php:2195
 msgid "Ok"
 msgstr ""
 
 #. translators: %1$s is the vendor title.
-#: src/Form.php:2191
+#: src/Form.php:2197
 #, php-format
 msgid "Go to %1$s support site"
 msgstr ""
 
-#: src/Form.php:2192
+#: src/Form.php:2198
 msgid "Close"
 msgstr ""
 
-#: src/Form.php:2193
+#: src/Form.php:2199
 msgid "Cancel"
 msgstr ""
 
 #. translators: %1$s is the vendor title.
-#: src/Form.php:2195
+#: src/Form.php:2201
 #, php-format
 msgid "Revoke %1$s support access"
 msgstr ""
 
-#: src/Form.php:2196
-#: src/Form.php:2382
+#: src/Form.php:2202
+#: src/Form.php:2388
 msgid "Copy"
 msgstr ""
 
-#: src/Form.php:2197
+#: src/Form.php:2203
 msgid "Copied!"
 msgstr ""
 
-#: src/Form.php:2200
+#: src/Form.php:2206
 msgid "(This link opens in a new window.)"
 msgstr ""
 
-#: src/Form.php:2201
+#: src/Form.php:2207
 msgid "The access key has been copied to your clipboard."
 msgstr ""
 
-#: src/Form.php:2205
+#: src/Form.php:2211
 msgid "Support access granted"
-msgstr ""
-
-#. translators: %1$s is the vendor title.
-#: src/Form.php:2208
-#, php-format
-msgid "A temporary support user has been created, and sent to %1$s support."
 msgstr ""
 
 #. translators: %1$s is the vendor title.
 #: src/Form.php:2214
 #, php-format
+msgid "A temporary support user has been created, and sent to %1$s support."
+msgstr ""
+
+#. translators: %1$s is the vendor title.
+#: src/Form.php:2220
+#, php-format
 msgid "Generating & encrypting secure support access for %1$s"
 msgstr ""
 
 #. translators: %1$s is the vendor title and %2$s is the human-readable expiration time (for example, "1 week").
-#: src/Form.php:2218
+#: src/Form.php:2224
 #, php-format
 msgid "Extending support access for %1$s by %2$s"
 msgstr ""
 
 #. translators: %1$s is the vendor title.
-#: src/Form.php:2222
+#: src/Form.php:2228
 #, php-format
 msgid "Sending encrypted access to %1$s."
 msgstr ""
 
 #. translators: %1$s is the vendor title.
-#: src/Form.php:2226
+#: src/Form.php:2232
 #, php-format
 msgid "Couldn't register support access with %1$s"
 msgstr ""
 
-#: src/Form.php:2240
+#: src/Form.php:2246
 msgid "Action Cancelled"
 msgstr ""
 
 #. translators: %1$s is the vendor title.
-#: src/Form.php:2243
+#: src/Form.php:2249
 #, php-format
 msgid "A support account for %1$s was not created."
 msgstr ""
 
-#: src/Form.php:2248
+#: src/Form.php:2254
 msgid "Support Access Was Not Granted"
 msgstr ""
 
-#: src/Form.php:2249
+#: src/Form.php:2255
 msgid "There was an error granting access."
 msgstr ""
 
 #. translators: %s is the reason access was not granted, a full sentence from the server.
-#: src/Form.php:2251
+#: src/Form.php:2257
 #, php-format
 msgid "There was an error granting access: %s"
 msgstr ""
 
-#: src/Form.php:2254
+#: src/Form.php:2260
 msgid "Your authorized session has expired. Please refresh the page."
 msgstr ""
 
-#: src/Form.php:2257
+#: src/Form.php:2263
 msgid "The request took too long to complete. Please try again."
 msgstr ""
 
-#: src/Form.php:2260
+#: src/Form.php:2266
 msgid "Support Access Key Created"
 msgstr ""
 
 #. translators: %1$s is the vendor title.
-#: src/Form.php:2263
+#: src/Form.php:2269
 #, php-format
 msgid "Share this access key with %1$s to give them secure access:"
 msgstr ""
 
-#: src/Form.php:2269
+#: src/Form.php:2275
 msgid "The support team's site could not be found."
 msgstr ""
 
 #. translators: %1$s is the vendor title.
-#: src/Form.php:2275
+#: src/Form.php:2281
 #, php-format
 msgid "%1$s Support user already exists"
 msgstr ""
 
 #. translators: %1$s is the vendor title, %2$s is the URL to the users list page.
-#: src/Form.php:2281
+#: src/Form.php:2287
 #, php-format
 msgid "A support user for %1$s already exists. You may revoke this support access from your <a href=\"%2$s\" target=\"_blank\">Users list</a>."
 msgstr ""
 
 #. translators: %s is replaced with the name of the software developer (e.g. "Acme Widgets").
-#: src/Form.php:2324
+#: src/Form.php:2330
 #, php-format
 msgid "No %s users exist."
 msgstr ""
 
-#: src/Form.php:2350
+#: src/Form.php:2356
 msgid "Error"
 msgstr ""
 
-#: src/Form.php:2354
+#: src/Form.php:2360
 msgid "There was an error returning the access key."
 msgstr ""
 
-#: src/Form.php:2376
+#: src/Form.php:2382
 msgid "Site access key:"
 msgstr ""
 
-#: src/Form.php:2378
+#: src/Form.php:2384
 msgid "Access Key"
 msgstr ""
 
-#: src/Form.php:2386
+#: src/Form.php:2392
 msgid "Copy the access key to your clipboard"
 msgstr ""
 
 #. translators: %s is the display name of the TrustedLogin support user.
-#: src/Form.php:2389
+#: src/Form.php:2395
 #, php-format
 msgid "The access key is not a password; only %1$s will be able to access your site using this code. You may share this access key on support forums."
 msgstr ""
 
 #. translators: %s vendor title (e.g. Acme Widgets).
-#: src/Form.php:2451
+#: src/Form.php:2457
 #, php-format
 msgid "You are logged in as a %s support user."
 msgstr ""
 
 #. translators: %s human-readable duration like "1 week".
-#: src/Form.php:2463
+#: src/Form.php:2469
 #, php-format
 msgid "Access expires in %s."
 msgstr ""
 
 #. translators: %s: the currently signed-in user's display name
-#: src/Form.php:2488
+#: src/Form.php:2494
 #, php-format
 msgid "You were already signed in as %s, so the support login was skipped. You can grant or revoke access as usual."
 msgstr ""
 
 #. translators: %s is replaced with the name of the software developer (e.g. "Acme Widgets").
-#: src/Form.php:2519
+#: src/Form.php:2525
 #, php-format
 msgid "%s access revoked."
 msgstr ""
 
-#: src/Form.php:2523
+#: src/Form.php:2529
 msgid "You may safely close this window."
 msgstr ""
 
