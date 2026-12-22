@@ -173,6 +173,9 @@ class TrustedLoginAgentGrantTest extends AgentTestCase {
 		add_filter( 'pre_http_request', $block, PHP_INT_MAX, 3 );
 
 		$this->assertFalse( $this->agent->screen()->loopback_ok() );
+		$this->assertStringNotContainsString( $warning, $this->page( $this->request_link() ), 'The result is kept for some minutes.' );
+		$GLOBALS['wpdb']->query( "DELETE FROM {$GLOBALS['wpdb']->options} WHERE option_name LIKE '%tl_agent_checks%'" );
+		wp_cache_flush();
 		$this->assertStringContainsString( $warning, $this->page( $this->request_link() ) );
 	}
 

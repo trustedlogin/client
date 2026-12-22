@@ -889,6 +889,22 @@ final class Agent {
 	}
 
 	/**
+	 * Whether the vendor publishes a signing key that a new grant can use. It
+	 * does not when its Connector has no agent access.
+	 *
+	 * @return bool
+	 */
+	public function has_active_key(): bool {
+		$key = $this->active_key();
+
+		if ( is_wp_error( $key ) ) {
+			$this->logging->log( 'Agent access is not offered: ' . $key->get_error_message() . ' ' . $this->keys->list_url(), __METHOD__, 'error' );
+		}
+
+		return ! is_wp_error( $key );
+	}
+
+	/**
 	 * When a grant from a request link ends: with support access, or after 24
 	 * hours without it. Never later than the link asks for, or than 72 hours
 	 * from now.

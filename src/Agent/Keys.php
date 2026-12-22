@@ -94,7 +94,8 @@ final class Keys {
 	}
 
 	/**
-	 * Fetches and validates the key list. Stores it in the cache on success.
+	 * Fetches and validates the key list. Stores it in the cache on success,
+	 * on a site that has had an agent grant.
 	 *
 	 * @return array|WP_Error The list: generated_at and keys keyed by id.
 	 */
@@ -164,7 +165,9 @@ final class Keys {
 			return $key_list;
 		}
 
-		$this->store( $key_list );
+		if ( $this->storage->installed() ) {
+			$this->store( $key_list );
+		}
 
 		return $key_list;
 	}

@@ -474,6 +474,28 @@ JS;
 	}
 
 	/**
+	 * Whether this site reaches its own agent address, and whether the vendor
+	 * publishes a key that an agent grant can use. Remembered for ten minutes,
+	 * or two when something failed, because each test can wait for a timeout.
+	 *
+	 * @return array{loopback: bool, key: bool}
+	 */
+	private function checks(): array {
+		$name   = 'tl_agent_checks_' . md5( $this->agent->ns() . '|' . Codec::site_audience() );
+		$checks = get_transient( $name );
+
+		if ( ! is_array( $checks ) || ! isset( $checks['loopback'], $checks['key'] ) ) {
+			$checks = array(
+				'loopback' => $this->loopback_ok(),
+				'key'      => $this->agent->has_active_key(),
+			);
+			set_transient( $name, $checks, in_array( false, $checks, true ) ? 2 * MINUTE_IN_SECONDS : 10 * MINUTE_IN_SECONDS );
+		}
+
+		return $checks;
+	}
+
+	/**
 	 * Sends an unsigned request to the agent route on this site. The route
 	 * refuses it as `bad_request` before reading any grant, or as
 	 * `not_configured` before the first agent grant creates the tables.
@@ -632,7 +654,7 @@ JS;
 		/* translators: %s: vendor name. */
 		$html .= '<h2>' . esc_html( sprintf( __( '%s is asking for AI agent access', 'trustedlogin' ), $vendor ) ) . '</h2>';
 
-		if ( ! $this->loopback_ok() ) {
+		if ( ! $this->checks()['loopback'] ) {
 			$html .= '<div class="notice notice-warning inline"><p>' . esc_html__( 'This site could not reach its own agent address. A security plugin or a host rule may block agent requests. You can still grant access; requests from outside may work.', 'trustedlogin' ) . '</p></div>';
 		}
 
@@ -796,6 +818,12 @@ JS;
 			'any'   => __( 'Let %s use an AI agent on this site, run by its support team or automated', 'trustedlogin' ),
 		);
 
+		$checks = $this->checks();
+
+		if ( ! $checks['key'] ) {
+			return '';
+		}
+
 		$this->enqueue_script();
 
 		$data       = array(
@@ -820,7 +848,7 @@ JS;
 		$html .= '<p class="description">' . esc_html( sprintf( __( 'The agent can only run the actions you allow below, for up to %d hours and never longer than support access. Every request is recorded on this page, and you can pause or end agent access at any time.', 'trustedlogin' ), (int) ( Grants::MAX_SECONDS / HOUR_IN_SECONDS ) ) ) . '</p>';
 		$html .= '<p class="description">' . $this->disclosure_html( $this->agent->actor_policy() ) . '</p>';
 
-		if ( ! $this->loopback_ok() ) {
+		if ( ! $checks['loopback'] ) {
 			$html .= '<p class="tl-agent-warning">' . esc_html__( 'This site could not reach its own agent address. A security plugin or a host rule may block agent requests. You can still allow it; requests from outside may work.', 'trustedlogin' ) . '</p>';
 		}
 
