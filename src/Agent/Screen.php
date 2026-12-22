@@ -341,7 +341,8 @@ final class Screen {
 	 * @return bool Whether the route answered.
 	 */
 	public function loopback_ok(): bool {
-		$url = add_query_arg( array( 'rest_route' => $this->agent->route()->route() ), home_url( '/' ) );
+		// The address the vendor's Connector calls.
+		$url = Codec::site_audience() . '/?rest_route=' . $this->agent->route()->route();
 
 		$response = wp_remote_post(
 			$url,

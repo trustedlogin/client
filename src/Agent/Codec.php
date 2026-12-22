@@ -180,12 +180,18 @@ final class Codec {
 	}
 
 	/**
-	 * This site's audience.
+	 * This site's audience: the site address in the settings, and https when
+	 * the site is open over https, as WordPress does. home_url() would do the
+	 * same and then let plugins change the address, for example to add the
+	 * language, and they do that in some requests and not in others. Every
+	 * request has to give the same audience.
 	 *
 	 * @return string
 	 */
 	public static function site_audience(): string {
-		return self::normalize_audience( home_url() );
+		$home = (string) get_option( 'home' );
+
+		return self::normalize_audience( is_ssl() ? set_url_scheme( $home, 'https' ) : $home );
 	}
 
 	/**
