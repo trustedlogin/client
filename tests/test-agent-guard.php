@@ -159,6 +159,93 @@ class TrustedLoginAgentGuardTest extends AgentTestCase {
 	}
 
 	/**
+	 * Transients in the database: name and value of each row.
+	 *
+	 * @return array
+	 */
+	private function transients() {
+		global $wpdb;
+
+		$rows = $wpdb->get_results( "SELECT option_name AS name, option_value AS value FROM {$wpdb->options} WHERE option_name LIKE '%\_transient\_%acme%' ORDER BY option_name", ARRAY_A );
+
+		if ( is_multisite() ) {
+			$rows = array_merge( $rows, $wpdb->get_results( "SELECT meta_key AS name, meta_value AS value FROM {$wpdb->sitemeta} WHERE meta_key LIKE '%\_transient\_%acme%' ORDER BY meta_key", ARRAY_A ) );
+		}
+
+		return wp_list_pluck( $rows, 'value', 'name' );
+	}
+
+	public function test_an_operation_that_uses_transients_answers_and_changes_none() {
+		// The first two are over, the last two are not.
+		foreach ( array( 'acme_old', 'acme_new' ) as $name ) {
+			$left = 'acme_old' === $name ? -10 : HOUR_IN_SECONDS;
+			set_transient( $name, "It's stored", $left );
+			set_site_transient( $name, "It's stored", $left );
+		}
+
+		wp_cache_flush();
+
+		$before = $this->transients();
+		$grant  = $this->grant_operation(
+			static function () {
+				$read = array( get_transient( 'acme_old' ), get_site_transient( 'acme_old' ), get_transient( 'acme_new' ), get_site_transient( 'acme_new' ) );
+
+				foreach ( array( 'acme_old', 'acme_new', 'acme_none' ) as $name ) {
+					set_transient( $name, "It's new, WHERE `option_name` = 'blogname'", 60 );
+					set_site_transient( $name, "It's new, WHERE `meta_key` = 'site_name'", 60 );
+				}
+
+				delete_transient( 'acme_new' );
+				delete_site_transient( 'acme_new' );
+
+				return wp_json_encode( $read );
+			}
+		);
+
+		$answer = $this->call( $grant, 'mistake' );
+
+		$this->assertSame( 200, $answer[0], implode( ', ', $this->event_names( $grant['id'] ) ) );
+		$this->assertSame( wp_json_encode( array( false, false, "It's stored", "It's stored" ) ), $answer[1]['result']['text'] );
+		$this->assertCount( 8, $before );
+		$this->assertSame( $before, $this->transients() );
+	}
+
+	/**
+	 * @dataProvider writes
+	 */
+	public function test_an_operation_that_writes_anything_else_returns_nothing( callable $write ) {
+		$grant = $this->grant_operation( $write );
+
+		$this->assertSame( 503, $this->call( $grant, 'mistake' )[0] );
+		$this->assertContains( 'outcome(withheld:guard:sql)', $this->event_names( $grant['id'] ) );
+	}
+
+	public function writes() {
+		return array(
+			'an option'                              => array(
+				static function () {
+					return update_option( 'blogname', 'changed' );
+				},
+			),
+			'an option with a transient in its text' => array(
+				static function () {
+					return update_option( 'blogname', "WHERE `option_name` = '_transient_acme'" );
+				},
+			),
+			'an option with a name like a transient' => array(
+				static function () {
+					return add_option( 'my_transient_note', '_transient_acme' );
+				},
+			),
+			'another table'                          => array(
+				static function () {
+					return $GLOBALS['wpdb']->update( $GLOBALS['wpdb']->usermeta, array( 'meta_value' => 'x' ), array( 'meta_key' => '_transient_acme' ) );
+				},
+			),
+		);
+	}
+
+	/**
 	 * @dataProvider statements
 	 */
 	public function test_only_statements_that_read_pass( $is_read, $sql ) {

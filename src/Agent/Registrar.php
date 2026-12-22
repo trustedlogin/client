@@ -36,6 +36,19 @@ final class Registrar {
 	/**
 	 * Registers a read operation for agents.
 	 *
+	 * While `permission` and `execute` run, only SQL that reads is sent to the
+	 * database. The agent gets no result when either of them:
+	 *
+	 * - writes to the database. Transients are the exception: WordPress can
+	 *   delete one that is over when you read it. That write, and your own
+	 *   writes to transients, are skipped and the operation goes on.
+	 * - switches to another site of a network.
+	 * - ends an output buffer it did not start, or ends the request with
+	 *   exit(), wp_die() or wp_send_json().
+	 *
+	 * Mail is not sent, HTTP requests return a WP_Error, and everything they
+	 * print is thrown away.
+	 *
 	 * @param string $name Name: 1 to 64 of a-z, 0-9, -. `end` and `tl-*` are reserved.
 	 * @param array  $args {
 	 *     Operation definition.

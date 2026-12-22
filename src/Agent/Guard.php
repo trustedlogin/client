@@ -132,7 +132,9 @@ final class Guard {
 	}
 
 	/**
-	 * Blocks every statement that is not a plain read.
+	 * Blocks every statement that is not a plain read. Blocking a write to a
+	 * transient does not fail the call: WordPress deletes a transient that is
+	 * over when code reads it, and code that reads one often stores it again.
 	 *
 	 * @param string $query SQL.
 	 *
@@ -145,7 +147,9 @@ final class Guard {
 			return $query;
 		}
 
-		$this->refused[] = 'sql';
+		if ( ! self::is_transient_write( $query ) ) {
+			$this->refused[] = 'sql';
+		}
 
 		return '';
 	}
@@ -171,6 +175,27 @@ final class Guard {
 		}
 
 		return ! preg_match( '/^\s*(EXPLAIN|DESCRIBE|DESC)\s+ANALYZE\b|\bINTO\s+(OUTFILE|DUMPFILE)\b|\bFOR\s+(UPDATE|SHARE)\b|\bLOCK\s+IN\s+SHARE\s+MODE\b/i', $code );
+	}
+
+	/**
+	 * Whether SQL is a write to one transient, as WordPress sends it.
+	 *
+	 * @param string $sql SQL.
+	 *
+	 * @return bool
+	 */
+	private static function is_transient_write( string $sql ): bool {
+		global $wpdb;
+
+		$tables = preg_quote( $wpdb->options, '/' );
+		if ( is_multisite() ) {
+			$tables .= '|' . preg_quote( $wpdb->sitemeta, '/' );
+		}
+
+		$name = "'_(?:site_)?transient_";
+
+		return (bool) preg_match( "/^(?:DELETE FROM|INSERT INTO) `(?:{$tables})` [^']*{$name}/", $sql )
+			|| (bool) preg_match( "/^UPDATE `(?:{$tables})` SET .* WHERE [^']*{$name}[^']*'[^']*$/s", $sql );
 	}
 
 	/**
