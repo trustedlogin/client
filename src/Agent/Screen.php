@@ -641,7 +641,7 @@ final class Screen {
 	}
 
 	/**
-	 * The "Also allow the AI agent" section of the Grant form. Empty for a
+	 * The tick box for agent access on the Grant form, and what it opens. Empty for a
 	 * user without the grant capability.
 	 *
 	 * @return string
@@ -670,11 +670,11 @@ final class Screen {
 		$ns     = $this->agent->ns();
 		$labels = array(
 			/* translators: %s: vendor name. */
-			'staff' => __( 'Also allow %s\'s support team to use an AI agent', 'trustedlogin' ),
+			'staff' => __( 'Let %s\'s support team use an AI agent on this site', 'trustedlogin' ),
 			/* translators: %s: vendor name. */
-			'bot'   => __( 'Also allow %s\'s automated support agent (AI)', 'trustedlogin' ),
+			'bot'   => __( 'Let %s\'s automated support agent (AI) work on this site', 'trustedlogin' ),
 			/* translators: %s: vendor name. */
-			'any'   => __( 'Also allow %s\'s support team and its automated support agent (AI)', 'trustedlogin' ),
+			'any'   => __( 'Let %s use an AI agent on this site, run by its support team or automated', 'trustedlogin' ),
 		);
 
 		// The customer ticks the box; it never starts ticked.

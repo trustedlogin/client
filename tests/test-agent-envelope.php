@@ -124,6 +124,11 @@ class TrustedLoginAgentEnvelopeTest extends AgentTestCase {
 	}
 
 	public function test_the_box_names_who_may_use_the_access() {
+		foreach ( array( 'staff', 'bot', 'any' ) as $actors ) {
+			$this->assertMatchesRegularExpression( '/\bAI\b.*\bthis site\b|\bthis site\b.*\bAI\b/', $this->tick_box_text( $this->agent_box( array( 'actors' => $actors ) ) ) );
+			$this->assertStringNotContainsString( 'Also', $this->tick_box_text( $this->agent_box( array( 'actors' => $actors ) ) ) );
+		}
+
 		$staff  = $this->tick_box_text( $this->agent_box( array( 'actors' => 'staff' ) ) );
 		$bot    = $this->tick_box_text( $this->agent_box( array( 'actors' => 'bot' ) ) );
 		$anyone = $this->tick_box_text( $this->agent_box() );
