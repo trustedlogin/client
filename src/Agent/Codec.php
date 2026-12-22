@@ -173,8 +173,9 @@ final class Codec {
 			return '';
 		}
 
+		// Before PHP 8.2, strtolower() can break letters outside a to z, depending on the server's language.
+		$host   = strtr( $parts['host'], 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz' );
 		$scheme = strtolower( $parts['scheme'] );
-		$host   = strtolower( $parts['host'] );
 		$port   = isset( $parts['port'] ) ? (int) $parts['port'] : 0;
 
 		$default_port = ( 'https' === $scheme ) ? 443 : ( 'http' === $scheme ? 80 : 0 );
