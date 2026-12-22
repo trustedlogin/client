@@ -554,6 +554,7 @@ class TrustedLoginAgentGrantTest extends AgentTestCase {
 		$visit = static function () {
 			do_action( 'template_redirect' );
 		};
+		remove_action( 'template_redirect', 'redirect_canonical' );
 
 		$_GET = array(
 			'page'   => 'trustedlogin-agent-acme-support',
@@ -566,7 +567,7 @@ class TrustedLoginAgentGrantTest extends AgentTestCase {
 
 		$_GET['page'] = '2';
 
-		$this->assertStringNotContainsString( 'wp-admin', $this->redirect_of( $visit ), 'Other pages stay as they are.' );
+		$this->assertSame( '', $this->redirect_of( $visit ), 'Other pages stay as they are.' );
 	}
 
 	public function test_uninstall_removes_the_tables_and_options() {

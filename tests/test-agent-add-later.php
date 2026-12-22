@@ -166,15 +166,13 @@ class TrustedLoginAgentAddLaterTest extends AgentTestCase {
 			'who may not create users'          => array(
 				function () {
 					add_filter(
-						'user_has_cap',
-						static function ( $caps ) {
-							unset( $caps['create_users'], $caps['manage_network_users'] );
-							$caps['manage_options'] = true;
-
-							return $caps;
-						}
+						'map_meta_cap',
+						static function ( $caps, $cap ) {
+							return 'create_users' === $cap ? array( 'do_not_allow' ) : $caps;
+						},
+						10,
+						2
 					);
-					is_multisite() && revoke_super_admin( get_current_user_id() );
 				},
 			),
 			'from another page'                 => array(
