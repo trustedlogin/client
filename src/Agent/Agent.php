@@ -37,9 +37,11 @@ final class Agent {
 	const ENVELOPE_META_KEY = 'tl_agent';
 
 	/**
-	 * Seconds a run check-in waits for the TrustedLogin service.
+	 * Seconds a run check-in waits for the TrustedLogin service. The service
+	 * tries its own database for up to 6 seconds before it answers. A check-in
+	 * that gives up sooner can be counted there and fail here.
 	 */
-	const CHECKIN_TIMEOUT = 5;
+	const CHECKIN_TIMEOUT = 7;
 
 	/**
 	 * Seconds after which a check-in still pending is taken over: the request
@@ -611,7 +613,10 @@ final class Agent {
 		$checked = $this->send_check_in( (string) $grant['support_id'] );
 
 		if ( is_wp_error( $checked ) ) {
-			$wpdb->query( $wpdb->prepare( "UPDATE {$table} SET checkin_state = '' WHERE id = %s AND checkin_run = %s AND checkin_state = 'pending'", $grant['id'], $run ) );
+			// A run that checked in before stays checked in.
+			$before = 'done' === (string) $grant['checkin_state'] ? array( (string) $grant['checkin_run'], 'done' ) : array( $run, '' );
+
+			$wpdb->query( $wpdb->prepare( "UPDATE {$table} SET checkin_run = %s, checkin_state = %s WHERE id = %s AND checkin_run = %s AND checkin_state = 'pending'", $before[0], $before[1], $grant['id'], $run ) );
 			$this->logging->log( 'Agent run check-in failed: ' . $checked->get_error_code(), __METHOD__, 'error' );
 			return 'checkin_failed';
 		}

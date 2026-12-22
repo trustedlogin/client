@@ -6,6 +6,8 @@
  */
 
 use TrustedLogin\Agent\Codec;
+use TrustedLogin\Agent\Keys;
+use TrustedLogin\Agent\Registry;
 use TrustedLogin\Tests\Helpers\AgentSite;
 use TrustedLogin\Tests\Helpers\AgentTestCase;
 
@@ -154,6 +156,35 @@ class TrustedLoginAgentCheckInTest extends AgentTestCase {
 		$this->assertSame( 200, AgentSite::call( $this->sign_for_run( $run ) )[0] );
 		$this->assertSame( 200, AgentSite::call( $this->sign_for_run( $run ) )[0] );
 		$this->assert_counted( 2, 1 );
+	}
+
+	public function test_a_failed_check_in_of_one_run_leaves_the_other_checked_in() {
+		$first  = $this->start_run();
+		$second = $this->start_run();
+
+		$this->assertSame( 200, AgentSite::call( $this->sign_for_run( $first ) )[0] );
+
+		AgentSite::write( AgentSite::CHECKIN_FAILS, 503 );
+		$this->assertSame( 503, AgentSite::call( $this->sign_for_run( $second ) )[0] );
+		$this->assertSame( 200, AgentSite::call( $this->sign_for_run( $first ) )[0] );
+
+		AgentSite::write( AgentSite::CHECKIN_FAILS, null );
+		$this->assertSame( 200, AgentSite::call( $this->sign_for_run( $second ) )[0] );
+		$this->assert_counted( 3, 2 );
+	}
+
+	public function test_a_check_in_waits_until_the_service_has_tried_everything() {
+		$this->assertSame( 200, AgentSite::call( $this->sign_for_run( $this->start_run() ) )[0] );
+
+		$waits = 0;
+		foreach ( AgentSite::$requests as $request ) {
+			if ( false !== strpos( $request['url'], '/verify-identifier' ) ) {
+				$waits = $request['args']['timeout'];
+			}
+		}
+
+		$this->assertGreaterThan( 6, $waits, 'The service tries for up to 6 seconds.' );
+		$this->assertLessThan( 27, Keys::FETCH_BUDGET + $waits + Registry::MAX_DEADLINE, 'The vendor waits 30 seconds for the answer to a call.' );
 	}
 
 	public function test_a_request_link_grant_does_not_check_in() {
