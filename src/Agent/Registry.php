@@ -404,7 +404,7 @@ final class Registry {
 
 		$value = self::prune( $result, $op['output_schema'] );
 
-		if ( self::holds_secret( $value, self::site_secrets() ) ) {
+		if ( self::holds_secret( $value, Secrets::forms( Secrets::site() ) ) ) {
 			return new WP_Error( 'withheld_secret', 'The operation output contains a secret of this site.' );
 		}
 
@@ -418,26 +418,6 @@ final class Registry {
 			'value' => self::objectify( $value, $op['output_schema'] ),
 			'json'  => $json,
 		);
-	}
-
-	/**
-	 * This site's database password and salts, when set to real values.
-	 *
-	 * @return string[]
-	 */
-	private static function site_secrets(): array {
-		$secrets = array();
-
-		foreach ( array( 'DB_PASSWORD', 'AUTH_KEY', 'SECURE_AUTH_KEY', 'LOGGED_IN_KEY', 'NONCE_KEY', 'AUTH_SALT', 'SECURE_AUTH_SALT', 'LOGGED_IN_SALT', 'NONCE_SALT' ) as $name ) {
-			$value = defined( $name ) ? constant( $name ) : '';
-
-			// Short values match ordinary text too often to withhold on.
-			if ( is_string( $value ) && strlen( $value ) >= 8 && 'put your unique phrase here' !== $value ) {
-				$secrets[] = $value;
-			}
-		}
-
-		return $secrets;
 	}
 
 	/**

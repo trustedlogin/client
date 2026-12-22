@@ -331,6 +331,26 @@ class TrustedLoginAgentBuiltinsTest extends AgentTestCase {
 		$this->assertSame( 64, strlen( Registry::hash( 'a', array(), $schema ) ) );
 	}
 
+	public function test_output_with_a_secret_of_the_site_is_withheld_in_every_form() {
+		$name = is_multisite() ? 'update_site_option' : 'update_option';
+		$salt = 'q3/Wm&v<K9"p2 z!';
+		$name( 'secure_auth_salt', $salt );
+
+		$operation = array(
+			'output_schema'    => $this->definition()['output_schema'],
+			'max_output_bytes' => 1000,
+		);
+
+		foreach ( array( $salt, wp_json_encode( array( 'x' => $salt ) ), esc_html( $salt ), rawurlencode( $salt ), 'https://example.com/?x=' . urlencode( $salt ), var_export( $salt, true ) ) as $text ) {
+			$output = Registry::prepare_output( $operation, array( 'a' => "before {$text} after" ) );
+
+			$this->assertWPError( $output, $text );
+			$this->assertSame( 'withheld_secret', $output->get_error_code() );
+		}
+
+		$this->assertIsArray( Registry::prepare_output( $operation, array( 'a' => 'q3/Wm' ) ) );
+	}
+
 	public function test_output_must_match_the_schema_and_the_size_limit() {
 		$operation = array(
 			'output_schema'    => $this->definition()['output_schema'],
