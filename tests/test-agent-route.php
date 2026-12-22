@@ -637,6 +637,7 @@ class TrustedLoginAgentRouteTest extends AgentTestCase {
 		$this->assertSame( 'paused', $row['status'] );
 		$this->assertSame( 2, (int) $row['epoch'] );
 		$this->assertContains( 'pause(inactivity)', $this->event_names( $grant['id'] ) );
+		$this->assertSame( '', $this->events( $grant['id'], 'pause' )[0]['actor_id'], 'No person paused it.' );
 		$this->assertContains( 'denied(paused)', $this->event_names( $grant['id'] ) );
 
 		$this->assertTrue( $this->agent->grants()->resume( $grant['id'] ) );
@@ -921,7 +922,7 @@ class TrustedLoginAgentRouteTest extends AgentTestCase {
 			array(
 				'status'     => 'ended',
 				'end_reason' => 'customer',
-				'ended_at'   => time(),
+				'ended_at'   => time() - 600,
 			)
 		);
 
@@ -930,6 +931,7 @@ class TrustedLoginAgentRouteTest extends AgentTestCase {
 		$this->assertSame( 'expired', $this->grant_row( $expired['id'] )['end_reason'] );
 		$this->assertContains( 'end(expired)', $this->event_names( $expired['id'] ) );
 		$this->assertContains( 'end(customer)', $this->event_names( $ended['id'] ), 'A missing end event is written.' );
+		$this->assertSame( $this->grant_row( $ended['id'] )['ended_at'], $this->events( $ended['id'], 'end' )[0]['created_at'], 'It has the time of the end.' );
 
 		$this->assertSame( 1, (int) $this->grant_row( $expired['id'] )['end_emailed'] );
 		$this->assertSame( 1, (int) $this->grant_row( $ended['id'] )['end_emailed'] );

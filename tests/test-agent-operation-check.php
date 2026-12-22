@@ -274,6 +274,53 @@ class TrustedLoginAgentOperationCheckTest extends AgentTestCase {
 		$this->assertSame( 'unknown_operation', $this->checker()->run( 'no-such-action' )['error'] );
 	}
 
+	/**
+	 * @dataProvider definitions_with_a_mistake
+	 */
+	public function test_an_action_with_a_mistake_in_its_definition_is_not_registered( array $changes, $code, $message ) {
+		$this->setExpectedIncorrectUsage( 'TrustedLogin\Agent\Registry::register' );
+
+		$works = array(
+			'label'         => 'Works',
+			'output_schema' => array(
+				'type'                 => 'object',
+				'additionalProperties' => false,
+			),
+			'permission'    => '__return_true',
+			'execute'       => '__return_empty_array',
+		);
+
+		$this->assertTrue( $this->agent->registry()->register( 'works', $works ) );
+
+		$refused = $this->agent->registry()->register( 'mistake', array_merge( $works, $changes ) );
+
+		$this->assertWPError( $refused );
+		$this->assertSame( array( $code, $message ), array( $refused->get_error_code(), $refused->get_error_message() ) );
+		$this->assertNull( $this->agent->registry()->get( 'mistake' ) );
+	}
+
+	public function definitions_with_a_mistake() {
+		$output = static function ( array $properties ) {
+			return array(
+				'output_schema' => array(
+					'type'                 => 'object',
+					'additionalProperties' => false,
+					'properties'           => $properties,
+				),
+			);
+		};
+
+		return array(
+			'no permission check'      => array( array( 'permission' => null ), 'missing_callable', 'Operations need permission and execute callables.' ),
+			'a function that is gone'  => array( array( 'execute' => 'acme_no_such_function' ), 'missing_callable', 'Operations need permission and execute callables.' ),
+			'input that is a list'     => array( array( 'input_schema' => array( 'type' => 'array' ) ), 'invalid_input_schema', 'The input schema must describe an object.' ),
+			'input that is text'       => array( array( 'input_schema' => 'id' ), 'invalid_input_schema', 'The input schema must describe an object.' ),
+			'output that is a list'    => array( array( 'output_schema' => array( 'type' => 'array' ) ), 'invalid_output_schema', 'The output schema must describe an object.' ),
+			'no description of output' => array( array( 'output_schema' => null ), 'invalid_output_schema', 'The output schema must describe an object.' ),
+			'a field that is text'     => array( $output( array( 'title' => 'string' ) ), 'invalid_output_schema', 'output.title is not a schema.' ),
+		);
+	}
+
 	public function test_the_action_in_the_guide_works() {
 		$guide = file_get_contents( dirname( __DIR__ ) . '/docs/agent-access.md' );
 

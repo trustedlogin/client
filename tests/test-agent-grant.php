@@ -279,6 +279,39 @@ class TrustedLoginAgentGrantTest extends AgentTestCase {
 		$this->assertWPError( $this->agent->grant( $link, array( 'tl-environment' ), DAY_IN_SECONDS ) );
 	}
 
+	public function test_a_link_that_two_people_use_at_once_works_once() {
+		$this->collect_deliveries();
+
+		$request = array( 'request_id' => Codec::random_id() );
+		$other   = null;
+
+		$this->before_statement(
+			'/^INSERT INTO `?\S+_grants/',
+			function () use ( $request, &$other ) {
+				$other = $this->mint( array( 'tl-environment' ), $request );
+			}
+		);
+
+		$late = $this->grant_from_link( $request );
+
+		$this->assertWPError( $late );
+		$this->assertSame( 'request_used', $late->get_error_code() );
+		$this->assertSame( array( $other['id'] ), wp_list_pluck( $this->agent->grants()->all(), 'id' ) );
+	}
+
+	public function test_a_grant_that_would_already_be_over_is_not_made() {
+		$over = $this->agent->grants()->mint(
+			array(
+				'expires_at'         => time(),
+				'inactivity_seconds' => HOUR_IN_SECONDS,
+			)
+		);
+
+		$this->assertWPError( $over );
+		$this->assertSame( 'expired', $over->get_error_code() );
+		$this->assertSame( array(), $this->agent->grants()->all() );
+	}
+
 	public function test_a_grant_the_database_did_not_save_says_so() {
 		$this->collect_deliveries();
 		$link = $this->verify( $this->request_link() );

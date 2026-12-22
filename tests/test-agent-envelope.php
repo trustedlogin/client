@@ -287,6 +287,9 @@ class TrustedLoginAgentEnvelopeTest extends AgentTestCase {
 		$this->assertSame( 'active', $this->grant_row( $second['id'] )['status'] );
 		$this->assertSame( 'ended', $this->grant_row( $first['id'] )['status'] );
 		$this->assertSame( 'replaced', $this->grant_row( $first['id'] )['end_reason'] );
+
+		$this->agent->send_end_emails();
+		$this->assertSame( array(), $this->mails, 'The customer has just done this, so no email says that it ended.' );
 	}
 
 	public function test_granting_without_the_box_after_a_revoke_gives_no_agent_access() {

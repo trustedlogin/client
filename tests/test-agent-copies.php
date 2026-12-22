@@ -187,11 +187,12 @@ class TrustedLoginAgentCopiesTest extends AgentTestCase {
 			static function ( OlderCopy\TrustedLogin\Agent\Registrar $registrar ) {} // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.Found
 		);
 
+		$running      = $GLOBALS['wp_current_filter'];
 		$this->client = AgentSite::start();
 
+		$this->assertSame( $running, $GLOBALS['wp_current_filter'], 'WordPress knows which hooks are running.' );
 		$this->assertSame( 200, rest_do_request( new WP_REST_Request( 'GET', '/' ) )->get_status() );
 		$this->assertStringContainsString( 'data-access="grant"', $this->page( $this->client ) );
-		$this->assertFalse( doing_action( 'trustedlogin/acme-support/agent/register_operations' ) );
 		$this->assertStringContainsString( 'OlderCopy', implode( "\n", $messages ) );
 	}
 
