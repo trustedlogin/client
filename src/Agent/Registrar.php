@@ -49,7 +49,7 @@ final class Registrar {
 	 * Mail is not sent, HTTP requests return a WP_Error, and everything they
 	 * print is thrown away.
 	 *
-	 * @param string $name Name: 1 to 64 of a-z, 0-9, -. `end` and `tl-*` are reserved.
+	 * @param string $name Name: 1 to 64 of a-z, 0-9, -, with at least one letter and no hyphen first. `end` and `tl-*` are reserved.
 	 * @param array  $args {
 	 *     Operation definition.
 	 *

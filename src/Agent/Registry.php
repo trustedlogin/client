@@ -150,8 +150,10 @@ final class Registry {
 	 * @return array|WP_Error
 	 */
 	private function validate( string $name, array $args, bool $builtin ) {
-		if ( ! preg_match( '/^[a-z0-9-]{1,64}$/', $name ) ) {
-			return new WP_Error( 'invalid_name', 'Operation names are 1 to 64 characters of a-z, 0-9 and -.' );
+		// The Connector refuses the whole grant when it holds a name that starts
+		// with a hyphen or that PHP reads as a number.
+		if ( ! preg_match( '/^(?=.*[a-z])[a-z0-9][a-z0-9-]{0,63}$/D', $name ) ) {
+			return new WP_Error( 'invalid_name', 'Operation names are 1 to 64 characters of a-z, 0-9 and -. They start with a letter or a digit and hold at least one letter.' );
 		}
 
 		if ( ! $builtin && ( 'end' === $name || 0 === strpos( $name, 'tl-' ) ) ) {

@@ -292,6 +292,10 @@ class TrustedLoginAgentBuiltinsTest extends AgentTestCase {
 		$this->assertWPError( $registry->register( 'tl-mine', $this->definition() ), 'Names that start with tl- are reserved.' );
 		$this->assertWPError( $registry->register( 'end', $this->definition() ), 'The name end is reserved.' );
 		$this->assertWPError( $registry->register( 'Bad_Name', $this->definition() ), 'Capitals and underscores are not allowed.' );
+		$this->assertWPError( $registry->register( '404', $this->definition() ), 'PHP and JSON turn digits into a number.' );
+		$this->assertWPError( $registry->register( '-status', $this->definition() ), 'A hyphen can not come first.' );
+		$this->assertWPError( $registry->register( "status\n", $this->definition() ), 'A new line is not part of a name.' );
+		$this->assertTrue( $registry->register( '404-pages', $this->definition() ) );
 		$this->assertWPError( $registry->register( 'slow-op', $this->definition( array( 'deadline_seconds' => 16 ) ) ), 'A deadline is at most 15 seconds.' );
 		$this->assertWPError( $registry->register( 'leaky', $this->definition( $this->schema_with( 'api_key', array( 'type' => 'string' ) ) ) ), 'A field may not be named like a credential.' );
 		$this->assertWPError( $registry->register( 'open', $this->definition( $open_object ) ), 'An object lists its fields.' );
