@@ -138,7 +138,7 @@ final class Storage {
 	 *
 	 * @return bool
 	 */
-	private function schema_is_older(): bool {
+	public function schema_is_older(): bool {
 		return version_compare( (string) get_option( $this->option( 'agent_schema' ), '0' ), self::SCHEMA_VERSION, '<' );
 	}
 
@@ -303,6 +303,7 @@ final class Storage {
   checkin_run varchar(64) NOT NULL DEFAULT '',
   checkin_state varchar(8) NOT NULL DEFAULT '',
   checkin_at bigint(20) unsigned NOT NULL DEFAULT 0,
+  agent_code varchar(10) NOT NULL DEFAULT '',
   PRIMARY KEY  (id),
   UNIQUE KEY request_id (request_id),
   KEY support_id (support_id),

@@ -99,6 +99,14 @@ function ( $, ns ) {
 	$toggle.on( 'change', sync );
 	sync();
 
+	$( document ).on( 'click', '.tl-agent-' + ns + ' .tl-agent-code__copy', function () {
+		var $code = $( this ).closest( '.tl-agent-code' );
+
+		$code.find( '.tl-agent-code__field' ).trigger( 'select' );
+		document.execCommand( 'copy' );
+		$code.find( '[role="status"]' ).text( $( this ).attr( 'data-copied' ) );
+	} );
+
 	// The message can ask for an action to be ticked.
 	$box.on( 'change', 'input[name="tl_agent[operations][]"]', function () {
 		say( '' );
@@ -898,6 +906,35 @@ JS;
 		$html .= '</div></div>';
 
 		return $html;
+	}
+
+	/**
+	 * The code that a bot needs to start, for the customer to send to support
+	 * with the access key. The access key alone can be worked out from the
+	 * address of the site, and customers post it in public.
+	 *
+	 * @return string Empty when no bot may use this site, and for a support login.
+	 */
+	public function agent_code_html(): string {
+		$support = current_user_can( $this->agent->grant_capability() ) && $this->agent->storage()->ready() ? $this->agent->active_support() : null;
+		$row     = $support ? $this->agent->grants()->open_for_support( $support['id'] ) : null;
+
+		if ( ! $row || 'staff' === $row['actor_policy'] || '' === $row['agent_code'] ) {
+			return '';
+		}
+
+		$this->enqueue_script();
+
+		$ns     = $this->agent->ns();
+		$id     = 'tl-agent-' . $ns . '-code';
+		$vendor = (string) $this->agent->config()->get_setting( 'vendor/title', '' );
+
+		return '<div class="tl-agent tl-agent-' . esc_attr( $ns ) . ' tl-agent-code">'
+			. '<h3><label for="' . esc_attr( $id ) . '">' . esc_html__( 'Agent code:', 'trustedlogin' ) . '</label></h3>'
+			/* translators: %s: vendor name. */
+			. '<p id="' . esc_attr( $id ) . '-about">' . esc_html( sprintf( __( 'Send it to support with your access key. The automated support agent needs it to start. Only send it to %s, and never post it in public.', 'trustedlogin' ), $vendor ) ) . '</p>'
+			. '<p><input type="text" readonly size="12" id="' . esc_attr( $id ) . '" class="tl-agent-code__field code" value="' . esc_attr( implode( '-', str_split( $row['agent_code'], 5 ) ) ) . '" aria-describedby="' . esc_attr( $id ) . '-about" /> '
+			. '<button type="button" class="button tl-agent-code__copy" data-copied="' . esc_attr__( 'Copied', 'trustedlogin' ) . '">' . esc_html__( 'Copy the agent code', 'trustedlogin' ) . '</button> <span role="status"></span></p></div>';
 	}
 
 	/**

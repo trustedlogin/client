@@ -149,7 +149,7 @@ A change to a lookup or to an identifier read needs a test that fails without it
 
 Two plugins of a vendor can each bring a copy of the SDK with the same namespace and another PHP prefix. **The newest copy with agent access on acts for all of them:** it prints the box and the list, makes the grants and answers the calls. Each copy adds itself to `$GLOBALS['trustedlogin_agent_copies']` in `Agent::init()`, and `AgentAccess::get_owner()` picks one.
 
-- `Form`, `Admin`, `Ajax`, `SiteAccess` and `Client` ask `AgentAccess::get_owner()`. The object can be of a newer or an older copy, so don't rename or drop a method they call: `Agent::screen()`, `grant_capability()`, `on_envelope_refused()` and `on_handle_lost()`, and `Screen::is_for_form()`, `can_view()`, `view_capability()`, `top_html()`, `popup_top_html()`, `standalone_html()` and `grant_option_html()`. Add parameters only with a default.
+- `Form`, `Admin`, `Ajax`, `SiteAccess` and `Client` ask `AgentAccess::get_owner()`. The object can be of a newer or an older copy, so don't rename or drop a method they call: `Agent::screen()`, `grant_capability()`, `on_envelope_refused()` and `on_handle_lost()`, and `Screen::is_for_form()`, `can_view()`, `view_capability()`, `top_html()`, `popup_top_html()`, `standalone_html()`, `grant_option_html()` and `agent_code_html()`. Add parameters only with a default.
 - A hook that makes, shows or answers something checks `Agent::is_owner()`. Ending access does not: every copy may end it.
 - The box has its own script (`Screen::SCRIPT`), because WordPress keeps the first `trustedlogin-{ns}` script and an older copy can register it.
 

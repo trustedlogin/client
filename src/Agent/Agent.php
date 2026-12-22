@@ -1310,6 +1310,7 @@ final class Agent {
 		$sealed = $this->seal(
 			array(
 				'actor_policy'       => (string) $row['actor_policy'],
+				'agent_code'         => (string) $row['agent_code'],
 				'audience'           => (string) $row['audience'],
 				'blog_id'            => (int) $row['blog_id'],
 				'expires_at'         => (int) $row['expires_at'],

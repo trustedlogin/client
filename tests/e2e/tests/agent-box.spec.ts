@@ -26,6 +26,10 @@ const BOX = `<!doctype html><title>Agent box</title>
 		<p class="tl-agent-option__status" role="alert"></p>
 	</div>
 </div>
+<div class="tl-agent tl-agent-acme tl-agent-code">
+	<input type="text" readonly class="tl-agent-code__field" value="ABCDE-FGHJK">
+	<button type="button" class="tl-agent-code__copy" data-copied="Copied">Copy the agent code</button> <span role="status"></span>
+</div>
 <script src="/wp-includes/js/jquery/jquery.min.js"></script>
 <script>( ${ SCRIPT } )( jQuery, 'acme' );</script>`;
 
@@ -50,7 +54,7 @@ test( 'the request to choose an action goes away when one is ticked', async ( { 
 	const sent = await openBox( page, 200, { success: true } );
 	const text = page.getByRole( 'alert' );
 
-	await page.getByRole( 'button' ).click();
+	await page.getByRole( 'button', { name: 'Allow AI agent access' } ).click();
 	await expect( text ).toHaveText( 'Choose at least one action' );
 
 	await page.getByLabel( 'Environment' ).check();
@@ -62,7 +66,7 @@ test( 'the button sends the ticked actions to an action of its own', async ( { p
 	const sent = await openBox( page, 201, { success: true } );
 
 	await page.getByLabel( 'Plugins' ).check();
-	await page.getByRole( 'button' ).click();
+	await page.getByRole( 'button', { name: 'Allow AI agent access' } ).click();
 	await page.waitForURL( `${ SITE }/agent-box?allowed` );
 
 	expect( sent.map( ( request ) => [ ...request ] ) ).toEqual( [ [
@@ -79,10 +83,22 @@ test( 'an error is shown as text and the button works again', async ( { page } )
 	await openBox( page, 503, { success: false, data: { message: 'The team\'s site is <b>busy</b>.' } } );
 
 	await page.getByLabel( 'Plugins' ).check();
-	await page.getByRole( 'button' ).click();
+	await page.getByRole( 'button', { name: 'Allow AI agent access' } ).click();
 
 	await expect( page.getByRole( 'alert' ) ).toHaveText( 'The team\'s site is <b>busy</b>.' );
-	await expect( page.getByRole( 'button' ) ).toBeEnabled();
+	await expect( page.getByRole( 'button', { name: 'Allow AI agent access' } ) ).toBeEnabled();
+} );
+
+test( 'the agent code is copied', async ( { page } ) => {
+	await openBox( page, 200, {} );
+	await page.evaluate( () => document.addEventListener( 'copy', () => {
+		( window as any ).copied = document.getSelection()!.toString();
+	} ) );
+
+	await page.getByRole( 'button', { name: 'Copy the agent code' } ).click();
+
+	await expect( page.getByRole( 'status' ) ).toHaveText( 'Copied' );
+	expect( await page.evaluate( () => ( window as any ).copied ) ).toBe( 'ABCDE-FGHJK' );
 } );
 
 test( 'the Grant button sends the box along with its own request', async ( { page } ) => {

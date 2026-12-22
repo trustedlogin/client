@@ -29,7 +29,7 @@ When you grant or extend access, your site sends:
 * an ID and encrypted details for the login. Only [Vendor] can read them.
 * the version of TrustedLogin, and the public keys of [Vendor]'s account and of this access
 
-Agent access: If you also allow [Vendor]'s AI agent, the encrypted details say which actions it may run, who may use it and until when.
+Agent access: If you also allow [Vendor]'s AI agent, the encrypted details say which actions it may run, who may use it and until when. They also hold the agent code that the Grant Support Access page shows you.
 
 When [Vendor] support logs in, your site asks TrustedLogin whether the access is still valid. It sends the time, the address of your site, and the IP address and browser name of the person who logs in. If a login fails, or if someone tries several wrong logins, your site reports it with the same details and says what went wrong.
 

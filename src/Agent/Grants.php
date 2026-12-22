@@ -222,6 +222,8 @@ final class Grants {
 			'ended_at'           => 0,
 			'end_reported'       => 0,
 			'end_emailed'        => 0,
+			// The vendor asked for a grant from a link, and knows the run that uses it.
+			'agent_code'         => '' === $request_id ? Codec::random_code() : '',
 		);
 
 		$suppress = $wpdb->suppress_errors( true );
@@ -266,7 +268,8 @@ final class Grants {
 	}
 
 	/**
-	 * Ends a grant. Writes the `end` event when this call changed the row.
+	 * Ends a grant and forgets its agent code. Writes the `end` event when this
+	 * call changed the row.
 	 *
 	 * @param string $id         Grant.
 	 * @param string $reason     End reason.
@@ -282,7 +285,8 @@ final class Grants {
 
 		$table = $this->table();
 		$now   = time();
-		$sql   = "UPDATE {$table} SET status = 'ended', epoch = epoch + 1, end_reason = %s, ended_at = %d WHERE id = %s AND status IN ('active','paused')" . ( '' !== $condition ? ' AND ' . $condition : '' );
+		$clear = $this->storage->schema_is_older() ? '' : ", agent_code = ''";
+		$sql   = "UPDATE {$table} SET status = 'ended', epoch = epoch + 1, end_reason = %s, ended_at = %d{$clear} WHERE id = %s AND status IN ('active','paused')" . ( '' !== $condition ? ' AND ' . $condition : '' );
 
 		$changed = $wpdb->query( $wpdb->prepare( $sql, array_merge( array( substr( $reason, 0, 64 ), $now, $id ), $cond_args ) ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.NotPrepared -- Conditional state change; prepared here.
 

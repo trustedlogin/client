@@ -238,7 +238,7 @@ class TrustedLoginAgentEnvelopeTest extends AgentTestCase {
 		$this->assertSame( 4, $this->count_tables(), 'The first grant creates the tables.' );
 		$this->assertTrue( $this->agent->storage()->ready() );
 
-		$this->assertSame( array( 'actor_policy', 'audience', 'blog_id', 'expires_at', 'grant_id', 'inactivity_seconds', 'key_id', 'ns', 'operations', 'site_url', 'v' ), $fields );
+		$this->assertSame( array( 'actor_policy', 'agent_code', 'audience', 'blog_id', 'expires_at', 'grant_id', 'inactivity_seconds', 'key_id', 'ns', 'operations', 'site_url', 'v' ), $fields );
 		$this->assertSame( $grant['id'], $handle['grant_id'] );
 		$this->assertSame( 'active', $grant['status'] );
 		$this->assertSame( $this->support_id(), $grant['support_id'] );

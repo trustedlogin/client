@@ -128,6 +128,11 @@ final class Form {
 	const AGENT_OPTION_SLOT = 'tl-agent-option-slot-7c1f';
 
 	/**
+	 * Placeholder for the agent code below the access key.
+	 */
+	const AGENT_CODE_SLOT = 'tl-agent-code-slot-7c1f';
+
+	/**
 	 * Form constructor.
 	 *
 	 * @since 1.5.0
@@ -908,7 +913,7 @@ final class Form {
 			'header'                  => $this->get_header_html(),
 			'intro'                   => $this->get_intro(),
 			'auth_header'             => $this->get_auth_header_html(),
-			'details'                 => $this->get_details_html(),
+			'details'                 => $this->get_details_html() . ( $agent_screen ? self::AGENT_CODE_SLOT : '' ),
 			'response'                => $response_html,
 			'actions'                 => $actions_html,
 			'actions_container_class' => $grant_container,
@@ -977,6 +982,7 @@ final class Form {
 		}
 
 		$form_html = $this->prepare_output( $auth_screen_template, $content );
+		$form_html = str_replace( self::AGENT_CODE_SLOT, $agent_screen->agent_code_html(), $form_html );
 
 		// The agent option holds form fields, so it is added after the
 		// template is filtered through wp_kses(). A template without the

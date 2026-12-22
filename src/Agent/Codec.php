@@ -216,6 +216,23 @@ final class Codec {
 	}
 
 	/**
+	 * A random code of 10 characters, 50 bits, that a person can read out. It
+	 * has no I, O, 0 or 1.
+	 *
+	 * @return string
+	 */
+	public static function random_code(): string {
+		$characters = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+		$code       = '';
+
+		foreach ( str_split( random_bytes( 10 ) ) as $byte ) {
+			$code .= $characters[ ord( $byte ) % 32 ];
+		}
+
+		return $code;
+	}
+
+	/**
 	 * Whether a value is a lowercase hex string of the given length.
 	 *
 	 * @param mixed $value  Value.
