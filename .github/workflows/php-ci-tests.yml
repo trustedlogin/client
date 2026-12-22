@@ -28,6 +28,10 @@ jobs:
       - name: Run PHP Code Sniffer
         run: vendor/bin/phpcs --standard=.phpcs.xml.dist -q --report=checkstyle | cs2pr
 
+      # src/Agent is written for PHP 7.2, so the ruleset above doesn't check it against 5.3.
+      - name: Check agent access against PHP 7.2
+        run: composer lint:agent-compat
+
   phpstan:
     name: PHP Static Analysis
     runs-on: ubuntu-latest
