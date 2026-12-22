@@ -64,7 +64,7 @@ Use your plugin's PHP prefix if you bundle a prefixed Client. An invalid configu
 
 ### Agent access
 
-A customer can let your support team's AI agent, or a bot you run, call read-only actions on their site. It is off until you turn it on. It requires PHP 7.2, WordPress 5.7 and HTTPS on the customer's site, and TrustedLogin Connector 2.2.0 or newer on yours.
+A customer can let your support team's AI agent, or a bot you run, call actions that read data on their site. It is off until you turn it on. It requires PHP 7.2, WordPress 5.7 and HTTPS on the customer's site, and TrustedLogin Connector 2.2.0 or newer on yours.
 
 - [Agent access](docs/agent-access.md): turn it on, write an action, test it.
 - [Text for your plugin's readme](docs/external-services.md): what TrustedLogin sends, to whom and when. WordPress.org asks for it, also when you don't use agent access.

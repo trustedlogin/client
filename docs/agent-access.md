@@ -2,7 +2,7 @@
 
 Available from version 1.13.0 of the Client.
 
-With agent access, a customer can allow your support team's AI agent, or a bot you run, to call a short list of read-only actions on their site. You write the actions. The customer ticks the ones they allow. The agent gets the result of an action and nothing else: no login, no password, no access to the WordPress admin.
+With agent access, a customer can allow your support team's AI agent, or a bot you run, to call a short list of actions that read data on their site. You write the actions. The customer ticks the ones they allow. The agent gets the result of an action and nothing else: no login, no password, no access to the WordPress admin.
 
 - [What you need](#what-you-need)
 - [Turn it on](#turn-it-on)
