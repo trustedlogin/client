@@ -449,7 +449,8 @@ final class Agent {
 	}
 
 	/**
-	 * Emails the admin who granted access, once, when a grant ends. A grant
+	 * Emails the admin who granted access, once, when a grant ends. The site's
+	 * admin address gets it when a support login made the grant. A grant
 	 * that was replaced or never reached the vendor gets no email. The
 	 * TrustedLogin service has no endpoint for agent end notices, so the
 	 * vendor learns of the end at its next call.
@@ -469,8 +470,9 @@ final class Agent {
 				continue;
 			}
 
-			$user = get_userdata( (int) $row['created_by'] );
-			$to   = ( $user && is_email( $user->user_email ) ) ? $user->user_email : (string) get_option( 'admin_email' );
+			$user        = get_userdata( (int) $row['created_by'] );
+			$is_customer = $user && is_email( $user->user_email ) && ! self::is_support_user( $user->ID );
+			$to          = $is_customer ? $user->user_email : (string) get_option( 'admin_email' );
 
 			/* translators: 1: site name, 2: vendor name. */
 			$subject = sprintf( __( '[%1$s] AI agent access for %2$s has ended', 'trustedlogin' ), $site, $vendor );
@@ -497,6 +499,26 @@ final class Agent {
 		}
 
 		return $sent;
+	}
+
+	/**
+	 * Whether a user is a TrustedLogin support login, of this vendor or
+	 * another one.
+	 *
+	 * @param int $user_id User.
+	 *
+	 * @return bool
+	 */
+	public static function is_support_user( int $user_id ): bool {
+		$keys = array_keys( (array) get_user_meta( $user_id ) );
+
+		foreach ( preg_grep( '/^tl_.+_site_hash$/D', $keys ) as $key ) {
+			if ( in_array( substr( $key, 0, -strlen( 'site_hash' ) ) . 'id', $keys, true ) ) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/**

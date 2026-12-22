@@ -247,6 +247,28 @@ class TrustedLoginAgentLimitsTest extends AgentTestCase {
 		$this->assertCount( 1, $this->mails, 'It is sent once.' );
 	}
 
+	/**
+	 * @dataProvider namespaces_of_support_users
+	 */
+	public function test_the_end_email_never_goes_to_a_support_user( $ns ) {
+		$user_id = self::factory()->user->create( array( 'role' => 'administrator' ) );
+		update_user_option( $user_id, 'tl_' . $ns . '_id', str_repeat( 'a', 32 ), true );
+		update_user_option( $user_id, 'tl_' . $ns . '_site_hash', str_repeat( 'b', 32 ), true );
+
+		$grant = $this->mint( array( 'get-settings' ), array( 'created_by' => $user_id ) );
+		$this->agent->grants()->end( $grant['id'], 'customer' );
+		$this->agent->cron();
+
+		$this->assertSame( array( get_option( 'admin_email' ) ), wp_list_pluck( $this->mails, 'to' ) );
+	}
+
+	public function namespaces_of_support_users() {
+		return array(
+			'this vendor'    => array( 'acme-support' ),
+			'another vendor' => array( 'other_vendor' ),
+		);
+	}
+
 	public function test_a_result_that_holds_a_salt_is_withheld() {
 		$grant = $this->mint( array( 'sdk-test-salt' ) );
 
