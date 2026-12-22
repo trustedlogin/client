@@ -113,6 +113,161 @@ class TrustedLoginAgentGrantTest extends AgentTestCase {
 		$this->assertWPError( $this->verify( $changed ), 'It is as the vendor signed it.' );
 	}
 
+	/**
+	 * The vendor signed each of these links. A mistake in the vendor's code must not reach the customer as an error of PHP.
+	 *
+	 * @dataProvider mistakes_in_a_link
+	 */
+	public function test_a_link_with_a_mistake_is_refused( array $changes ) {
+		$refused = $this->verify( $this->request_link( $changes ) );
+
+		$this->assertWPError( $refused );
+		$this->assertSame( 'link_invalid', $refused->get_error_code() );
+	}
+
+	public function mistakes_in_a_link() {
+		return array(
+			'another version'               => array( array( 'v' => 2 ) ),
+			'a version that is text'        => array( array( 'v' => '1' ) ),
+			'a short request ID'            => array( array( 'request_id' => 'abc' ) ),
+			'a short run'                   => array( array( 'run_ref' => 'abc' ) ),
+			'someone else'                  => array( array( 'actor_type' => 'admin' ) ),
+			'a time that is text'           => array( array( 'duration_minutes' => '60' ) ),
+			'an end that is text'           => array( array( 'expires_at' => (string) ( time() + 60 ) ) ),
+			'one action as text'            => array( array( 'operations' => 'tl-environment' ) ),
+			'no action'                     => array( array( 'operations' => array() ) ),
+			'actions with names'            => array( array( 'operations' => array( 'first' => 'tl-environment' ) ) ),
+			'a reason that is a list'       => array( array( 'reason' => array( 'x' ) ) ),
+			'a reference that is a number'  => array( array( 'reference' => 5 ) ),
+			'an address that is a list'     => array( array( 'audience' => array( 'x' ) ) ),
+			'a key ID that is not from hex' => array( array( 'key_id' => 'the newest one' ) ),
+		);
+	}
+
+	public function test_a_link_without_one_of_its_parts_is_refused() {
+		$payload = $this->request_link()['payload'];
+		$left    = array_diff_key( $payload, array( 'vendor_website' => 1 ) );
+
+		$this->assertCount( 12, $left );
+		$this->assertIsArray( $this->verify( $this->signed( $left ) ), 'The other parts are all it needs.' );
+
+		foreach ( array_keys( $left ) as $part ) {
+			$refused = $this->verify( $this->signed( array_diff_key( $left, array( $part => 1 ) ) ) );
+
+			$this->assertWPError( $refused, $part );
+			$this->assertSame( 'link_invalid', $refused->get_error_code(), $part );
+		}
+	}
+
+	/**
+	 * Signs any payload as a request link.
+	 *
+	 * @param mixed $payload Payload.
+	 *
+	 * @return array{req: string, sig: string}
+	 */
+	private function signed( $payload ) {
+		$req = Codec::b64url_encode( Codec::canonical_json( $payload ) );
+
+		return array(
+			'req' => $req,
+			'sig' => Codec::b64url_encode( sodium_crypto_sign_detached( "TL-AGENT-LINK-1\n" . $req, $this->key['secret'] ) ),
+		);
+	}
+
+	public function test_a_link_that_was_cut_off_is_refused() {
+		$link = $this->request_link();
+
+		foreach ( array(
+			$this->signed( 'text' ),
+			array_merge( $link, array( 'req' => '' ) ),
+			array_merge( $link, array( 'req' => $link['req'] . '=' ) ),
+			array_merge( $link, array( 'sig' => '' ) ),
+			array_merge( $link, array( 'sig' => substr( $link['sig'], 0, 40 ) ) ),
+		) as $cut ) {
+			$refused = $this->verify( $cut );
+
+			$this->assertWPError( $refused );
+			$this->assertSame( 'link_invalid', $refused->get_error_code() );
+		}
+	}
+
+	public function test_a_link_works_for_a_day_at_most() {
+		$now  = time();
+		$code = function ( $expires_at ) use ( $now ) {
+			$link   = $this->request_link( array( 'expires_at' => $expires_at ) );
+			$result = Link::verify( $this->agent, $link['req'], $link['sig'], $this->agent->keys()->fetch(), $now );
+
+			return is_wp_error( $result ) ? $result->get_error_code() : 'taken';
+		};
+
+		$this->assertSame( 'link_expired', $code( $now ) );
+		$this->assertSame( 'taken', $code( $now + 1 ) );
+		$this->assertSame( 'taken', $code( $now + DAY_IN_SECONDS + 60 ), 'The clock of the vendor may be a minute fast.' );
+		$this->assertSame( 'link_invalid', $code( $now + DAY_IN_SECONDS + 61 ) );
+	}
+
+	/**
+	 * @dataProvider reasons_not_to_grant
+	 */
+	public function test_no_grant_is_made_without( callable $grant, $code ) {
+		$this->collect_deliveries();
+
+		$refused = $grant->bindTo( $this, self::class )();
+
+		$this->assertWPError( $refused );
+		$this->assertSame( $code, $refused->get_error_code() );
+		$this->assertSame( array(), $this->agent->grants()->all() );
+	}
+
+	public function reasons_not_to_grant() {
+		return array(
+			'a ticked action'       => array(
+				function () {
+					return $this->agent->grant( $this->verify( $this->request_link() ), array(), DAY_IN_SECONDS );
+				},
+				'no_operations',
+			),
+			'an action of the site' => array(
+				function () {
+					$link = $this->verify( $this->request_link() );
+
+					return $this->agent->grant( array_merge( $link, array( 'operations' => array( 'gone' ) ) ), array( 'gone' ), DAY_IN_SECONDS );
+				},
+				'unknown_operation',
+			),
+			'a support login'       => array(
+				function () {
+					return $this->agent->grant_with_support( array( 'tl-environment' ), DAY_IN_SECONDS );
+				},
+				'no_support_access',
+			),
+			'a working database'    => array(
+				function () {
+					update_option(
+						$this->agent->storage()->option( 'agent_status' ),
+						array(
+							'ok'         => false,
+							'reason'     => 'The database check failed.',
+							'checked_at' => time(),
+						)
+					);
+
+					return $this->grant_from_link();
+				},
+				'not_configured',
+			),
+		);
+	}
+
+	public function test_no_grant_is_made_when_the_vendor_cannot_get_it() {
+		$refused = $this->grant_from_link();
+
+		$this->assertWPError( $refused );
+		$this->assertSame( 'delivery_unavailable', $refused->get_error_code() );
+		$this->assertSame( array(), $this->agent->grants()->all() );
+	}
+
 	public function test_the_page_shows_what_the_link_asks_for() {
 		$this->collect_deliveries();
 

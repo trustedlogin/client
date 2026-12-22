@@ -278,6 +278,14 @@ class TrustedLoginAgentEnvelopeTest extends AgentTestCase {
 		$this->assertSame( $grant['expires_at'], $this->grant_row( $grant['id'] )['expires_at'] );
 	}
 
+	public function test_support_access_works_when_the_database_refuses_the_agent_tables() {
+		$this->before_statement( '/^CREATE TABLE \S+_slots /' );
+
+		$this->assertIsArray( $this->grant_support_access( array( 'tl-environment' ) ) );
+		$this->assertNull( $this->handle() );
+		$this->assertStringContainsString( 'AI agent access was not added: The agent tables could not be created.', $this->agent->screen()->popup_top_html() );
+	}
+
 	public function test_ticking_the_box_again_replaces_the_grant() {
 		$first  = $this->grant_with_agent( array( 'tl-environment', 'tl-plugins' ), HOUR_IN_SECONDS );
 		$second = $this->grant_with_agent( array( 'tl-environment' ), HOUR_IN_SECONDS );

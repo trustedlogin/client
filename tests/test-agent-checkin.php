@@ -221,6 +221,50 @@ class TrustedLoginAgentCheckInTest extends AgentTestCase {
 		$this->assert_counted( 2, 1 );
 	}
 
+	/**
+	 * Makes it look as if another call of a run started its check-in.
+	 *
+	 * @param string $run     Run ID.
+	 * @param string $state   State of that check-in.
+	 * @param int    $seconds How long ago it started.
+	 */
+	private function another_call_checks_in( $run, $state, $seconds ) {
+		$this->change_grant(
+			$this->grant['id'],
+			array(
+				'checkin_run'   => hash( 'sha256', $run ),
+				'checkin_state' => $state,
+				'checkin_at'    => time() - $seconds,
+			)
+		);
+	}
+
+	public function test_a_call_is_told_to_wait_while_another_checks_the_run_in() {
+		$run = $this->start_run();
+
+		$this->another_call_checks_in( $run, 'pending', 5 );
+		$this->assert_refused( 429, 'busy', AgentSite::call( $this->sign_for_run( $run ) ) );
+		$this->assert_counted( 0, 0 );
+
+		$this->another_call_checks_in( $run, 'pending', 31 );
+		$this->assertSame( 200, AgentSite::call( $this->sign_for_run( $run ) )[0], 'That call stopped before it was done.' );
+		$this->assert_counted( 1, 1 );
+	}
+
+	public function test_a_call_goes_on_when_another_has_just_checked_the_run_in() {
+		$run = $this->start_run();
+
+		$this->before_statement(
+			"/SET checkin_run = /",
+			function () use ( $run ) {
+				$this->another_call_checks_in( $run, 'done', 0 );
+			}
+		);
+
+		$this->assertSame( 200, AgentSite::call( $this->sign_for_run( $run ) )[0] );
+		$this->assert_counted( 0, 0 );
+	}
+
 	public function test_a_failed_check_in_of_one_run_leaves_the_other_checked_in() {
 		$first  = $this->start_run();
 		$second = $this->start_run();

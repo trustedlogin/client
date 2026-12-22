@@ -171,6 +171,38 @@ class TrustedLoginAgentLimitsTest extends AgentTestCase {
 		$this->assertSame( '', $this->agent->storage()->install( true ) );
 	}
 
+	public function test_the_database_check_finds_a_statement_that_does_not_work() {
+		$this->before_statement( '/SET g\.call_count = /' );
+
+		$reason = $this->agent->storage()->install( true );
+
+		$this->assertSame( 'The database on this site did not run the statements agent access depends on.', $reason );
+		$this->assertSame( $reason, $this->agent->storage()->unavailable_reason() );
+		$this->assertFalse( $this->agent->storage()->ready() );
+		$this->assertSame( array(), $this->agent->grants()->all(), 'Its own rows are gone.' );
+	}
+
+	public function test_a_table_prefix_that_is_too_long_turns_agent_access_off() {
+		global $wpdb;
+
+		$storage = $this->agent->storage();
+		$prefix  = $wpdb->prefix;
+
+		try {
+			$wpdb->prefix = str_repeat( 'p', 64 - strlen( $storage->table( 'admissions' ) ) + strlen( $prefix ) );
+			$this->assertTrue( $storage->names_fit() );
+
+			$wpdb->prefix .= 'p';
+			$queries       = $wpdb->num_queries;
+			$reason        = $storage->install( true );
+
+			$this->assertSame( 'The database table prefix on this site is too long for agent tables.', $reason );
+			$this->assertSame( $queries, $wpdb->num_queries, 'It makes no table.' );
+		} finally {
+			$wpdb->prefix = $prefix;
+		}
+	}
+
 	public function test_a_failed_database_check_runs_again_after_five_minutes() {
 		$storage = $this->agent->storage();
 		$grant   = $this->mint( array( 'get-settings' ) );
@@ -229,7 +261,14 @@ class TrustedLoginAgentLimitsTest extends AgentTestCase {
 	}
 
 	public function test_the_admin_who_granted_access_gets_one_email_when_it_ends() {
-		$grant = $this->mint( array( 'get-settings' ), array( 'reference' => 'TICKET-MAIL' ) );
+		$customer = self::factory()->user->create( array( 'role' => 'administrator' ) );
+		$grant    = $this->mint(
+			array( 'get-settings' ),
+			array(
+				'reference'  => 'TICKET-MAIL',
+				'created_by' => $customer,
+			)
+		);
 
 		$this->agent->grants()->end( $grant['id'], 'customer' );
 		$this->agent->cron();
@@ -238,9 +277,11 @@ class TrustedLoginAgentLimitsTest extends AgentTestCase {
 
 		$mail = $this->mails[0];
 
-		$this->assertSame( get_userdata( 1 )->user_email, $mail['to'] );
+		$this->assertSame( get_userdata( $customer )->user_email, $mail['to'] );
+		$this->assertNotSame( get_option( 'admin_email' ), $mail['to'] );
 		$this->assertStringContainsString( 'AI agent access', $mail['subject'] );
 		$this->assertStringContainsString( 'TICKET-MAIL', $mail['message'] );
+		$this->assertStringContainsString( ' ended on ' . wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), (int) $this->grant_row( $grant['id'] )['ended_at'] ) . '.', $mail['message'] );
 		$this->assertStringContainsString( 'Reason: an administrator of this site ended it', $mail['message'] );
 		$this->assertStringContainsString( '0 calls', $mail['message'] );
 		$this->assertStringContainsString( 'page=grant-acme-support-access', $mail['message'], 'It says where the call log is.' );
@@ -248,6 +289,32 @@ class TrustedLoginAgentLimitsTest extends AgentTestCase {
 		$this->agent->cron();
 
 		$this->assertCount( 1, $this->mails, 'It is sent once.' );
+	}
+
+	public function test_the_end_email_goes_to_the_site_when_the_admin_is_gone() {
+		$grant = $this->mint( array( 'get-settings' ), array( 'created_by' => 987654 ) );
+		$this->agent->grants()->end( $grant['id'], 'customer' );
+		$this->agent->cron();
+
+		$this->assertSame( array( get_option( 'admin_email' ) ), wp_list_pluck( $this->mails, 'to' ) );
+	}
+
+	public function test_two_requests_at_once_send_one_end_email() {
+		foreach ( array( 'TICKET-1', 'TICKET-2' ) as $reference ) {
+			$grant = $this->mint( array( 'get-settings' ), array( 'reference' => $reference ) );
+			$this->agent->grants()->end( $grant['id'], 'customer' );
+		}
+
+		// Another request takes the first email just before this one does.
+		$this->before_statement(
+			'/SET end_emailed = 1/',
+			static function ( $query ) {
+				$GLOBALS['wpdb']->dbh->query( $query );
+			}
+		);
+
+		$this->assertSame( 1, $this->agent->send_end_emails() );
+		$this->assertCount( 1, $this->mails );
 	}
 
 	/**

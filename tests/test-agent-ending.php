@@ -355,6 +355,7 @@ class TrustedLoginAgentEndingTest extends AgentTestCase {
 		$this->assertSame( 'support access ended', $this->grant_row( $this->grant['id'] )['end_reason'] );
 		$this->assertCount( 1, $this->mails, 'The customer gets the email about the end.' );
 		$this->assertSame( array(), $this->grant_row( $old['id'] ), 'A log older than 90 days is deleted.' );
+		$this->assertSame( 0, $this->count_rows( 'slots', $old['id'] ) + $this->count_rows( 'events', $old['id'] ) );
 
 		$this->change_grant( $this->grant['id'], array( 'end_emailed' => 0 ) );
 		$cron->maybe_reconcile_without_core_event();
@@ -430,6 +431,7 @@ class TrustedLoginAgentEndingTest extends AgentTestCase {
 
 		$this->assertSame( 'ended', $this->grant_row( $this->grant['id'] )['status'] );
 		$this->assertSame( array(), $this->grant_row( $old['id'] ), 'A log older than 90 days is deleted.' );
+		$this->assertSame( 0, $this->count_rows( 'slots', $old['id'] ) + $this->count_rows( 'events', $old['id'] ) );
 	}
 
 	public function test_a_database_error_while_looking_for_the_support_login_asks_for_a_new_call() {
@@ -489,6 +491,20 @@ class TrustedLoginAgentEndingTest extends AgentTestCase {
 
 	public function ways_to_revoke() {
 		return array_slice( $this->ways_to_end_support_access(), 0, 5 );
+	}
+
+	public function test_revoking_one_support_user_leaves_access_from_a_link() {
+		$this->open_run();
+		$from_a_link = $this->mint();
+
+		$this->follow_revoke_link( $this->support_id() );
+
+		$this->assertSame( 'ended', $this->grant_row( $this->grant['id'] )['status'] );
+		$this->assertSame( 'active', $this->grant_row( $from_a_link['id'] )['status'] );
+
+		$this->follow_revoke_link( 'all' );
+
+		$this->assertSame( 'ended', $this->grant_row( $from_a_link['id'] )['status'] );
 	}
 
 	public function test_an_expiry_timer_leaves_access_that_was_extended() {
