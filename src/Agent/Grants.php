@@ -152,7 +152,7 @@ final class Grants {
 	}
 
 	/**
-	 * Creates a grant, its two slots and its `grant` event.
+	 * Creates a grant, its two slots and its `grant` event, or none of them.
 	 *
 	 * @param array $args {
 	 *     Grant fields.
@@ -233,22 +233,13 @@ final class Grants {
 		if ( 1 !== $inserted ) {
 			return '' !== $request_id && $this->request_used( $request_id )
 				? new WP_Error( 'request_used', __( 'This access request has already been used on this site.', 'trustedlogin' ) )
-				: new WP_Error( 'not_saved', __( 'This site could not save the access. Try again in a few minutes.', 'trustedlogin' ) );
+				: self::not_saved();
 		}
 
-		foreach ( array( 1, 2 ) as $slot ) {
-			$wpdb->insert( // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Agent table.
-				$this->storage->table( 'slots' ),
-				array(
-					'grant_id'   => $id,
-					'slot'       => $slot,
-					'holder'     => '',
-					'claimed_at' => 0,
-				)
-			);
-		}
+		$slots    = $this->storage->table( 'slots' );
+		$is_saved = 2 === $wpdb->query( $wpdb->prepare( "INSERT INTO {$slots} (grant_id, slot, holder, claimed_at) VALUES (%s, 1, '', 0), (%s, 2, '', 0)", $id, $id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Agent table.
 
-		$this->ledger->write(
+		$is_saved = $is_saved && $this->ledger->write(
 			$id,
 			'grant',
 			'grant',
@@ -263,6 +254,14 @@ final class Grants {
 				)
 			)
 		);
+
+		if ( ! $is_saved ) {
+			// Nobody has seen this grant. Without its slots no call could run, and without the event the log would not say what the customer agreed to.
+			$wpdb->delete( $this->table(), array( 'id' => $id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Agent table.
+			$wpdb->delete( $slots, array( 'grant_id' => $id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Agent table.
+
+			return self::not_saved();
+		}
 
 		return $row;
 	}
@@ -308,6 +307,15 @@ final class Grants {
 		);
 
 		return true;
+	}
+
+	/**
+	 * The error for a grant that the database did not save.
+	 *
+	 * @return WP_Error
+	 */
+	private static function not_saved(): WP_Error {
+		return new WP_Error( 'not_saved', __( 'This site could not save the access. Try again in a few minutes.', 'trustedlogin' ) );
 	}
 
 	/**

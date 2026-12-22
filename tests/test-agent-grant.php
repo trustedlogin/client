@@ -303,6 +303,34 @@ class TrustedLoginAgentGrantTest extends AgentTestCase {
 		}
 	}
 
+	/**
+	 * @dataProvider parts_of_a_grant
+	 */
+	public function test_a_grant_without_all_its_parts_is_not_made( $table ) {
+		$this->collect_deliveries();
+		$this->grant_support_access();
+		$this->before_statement( '/^INSERT INTO `?\S+_' . $table . '`? /' );
+
+		$error = $this->agent->grant_with_support( array( 'tl-environment' ), DAY_IN_SECONDS );
+
+		$this->assertWPError( $error );
+		$this->assertSame( 'not_saved', $error->get_error_code() );
+
+		foreach ( array( 'grants', 'slots', 'events' ) as $name ) {
+			$this->assertSame( 0, (int) $GLOBALS['wpdb']->get_var( "SELECT COUNT(*) FROM {$this->agent->storage()->table( $name )}" ), $name );
+		}
+
+		$grant = $this->agent->grant_with_support( array( 'tl-environment' ), DAY_IN_SECONDS );
+		$this->assertIsArray( $grant, 'It works the next time.' );
+	}
+
+	public function parts_of_a_grant() {
+		return array(
+			'a slot'               => array( 'slots' ),
+			'the line in the log'  => array( 'events' ),
+		);
+	}
+
 	public function test_a_grant_that_did_not_reach_the_vendor_ends() {
 		global $wpdb;
 
