@@ -266,6 +266,27 @@ final class Grants {
 	}
 
 	/**
+	 * Ends every open grant on this site.
+	 *
+	 * @param string $reason End reason.
+	 *
+	 * @return bool Whether none is open afterwards.
+	 */
+	public function end_all( string $reason ): bool {
+		global $wpdb;
+
+		$table = $this->table();
+		$open  = $wpdb->prepare( "FROM {$table} WHERE status IN ('active','paused') AND blog_id = %d", get_current_blog_id() ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Agent table.
+
+		foreach ( (array) $wpdb->get_col( "SELECT id {$open}" ) as $id ) { // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Prepared above.
+			$this->end( (string) $id, $reason );
+		}
+
+		// A failed read gives null, which is not "none".
+		return '0' === $wpdb->get_var( "SELECT COUNT(*) {$open}" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Prepared above.
+	}
+
+	/**
 	 * Ends a grant whose calls are used up, once no charged call is still
 	 * running, so no call that was charged loses its result.
 	 *

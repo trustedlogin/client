@@ -1126,7 +1126,7 @@ final class Agent {
 		( new AgentAccess( $this->ns() ) )->end( (string) $identifier );
 
 		if ( 'all' === $identifier && is_user_logged_in() && $this->current_user_can_stop() ) {
-			$this->screen->end_all();
+			$this->grants->end_all( 'customer' );
 		}
 	}
 

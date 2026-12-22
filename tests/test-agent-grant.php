@@ -422,6 +422,31 @@ class TrustedLoginAgentGrantTest extends AgentTestCase {
 		$this->assertSame( 'ended', $this->grant_row( $grant['id'] )['status'] );
 	}
 
+	public function test_end_all_says_when_access_could_not_be_ended() {
+		global $wpdb;
+
+		$grant = $this->mint();
+		$fail  = static function ( $query ) {
+			return false !== strpos( $query, "SET status = 'ended'" ) ? 'UPDATE nowhere_at_all SET a = 1' : $query;
+		};
+
+		$suppress = $wpdb->suppress_errors( true );
+		add_filter( 'query', $fail );
+		$this->post_agent_form( 'end_all' );
+		remove_filter( 'query', $fail );
+		$wpdb->suppress_errors( $suppress );
+
+		$this->assertSame( 'active', $this->grant_row( $grant['id'] )['status'] );
+
+		$html = $this->agent->screen()->top_html( array(), '' );
+
+		$this->assertStringContainsString( 'notice-error', $html );
+		$this->assertStringNotContainsString( 'Agent access ended.', $html );
+
+		$this->post_agent_form( 'end_all' );
+		$this->assertStringContainsString( 'Agent access ended.', $this->agent->screen()->top_html( array(), '' ) );
+	}
+
 	public function test_the_old_page_address_redirects_with_its_link() {
 		$_GET = array(
 			'page'   => 'trustedlogin-agent-acme-support',

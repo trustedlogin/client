@@ -212,7 +212,7 @@ final class Screen {
 				$done = $this->agent->current_user_can_stop() && $grants->end( $grant_id, 'customer' );
 				break;
 			case 'end_all':
-				$done = $this->agent->current_user_can_stop() && $this->end_all() >= 0;
+				$done = $this->agent->current_user_can_stop() && $grants->end_all( 'customer' );
 				break;
 			case 'resume':
 				$done = current_user_can( $this->agent->grant_capability() ) && $grants->resume( $grant_id );
@@ -274,27 +274,6 @@ final class Screen {
 		$this->flash( 'success', __( 'Agent access granted.', 'trustedlogin' ) );
 		wp_safe_redirect( $this->page_url() );
 		exit;
-	}
-
-	/**
-	 * Ends every active or paused agent grant on this site.
-	 *
-	 * @return int Grants ended.
-	 */
-	public function end_all(): int {
-		global $wpdb;
-
-		$table = $this->agent->storage()->table( 'grants' );
-		$ids   = $wpdb->get_col( $wpdb->prepare( "SELECT id FROM {$table} WHERE status IN ('active','paused') AND blog_id = %d", get_current_blog_id() ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Agent table.
-
-		$ended = 0;
-		foreach ( (array) $ids as $id ) {
-			if ( $this->agent->grants()->end( (string) $id, 'customer' ) ) {
-				++$ended;
-			}
-		}
-
-		return $ended;
 	}
 
 	/**
