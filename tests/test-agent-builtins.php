@@ -114,7 +114,7 @@ class TrustedLoginAgentBuiltinsTest extends AgentTestCase {
 	 */
 	private function assert_no_server_path( $json ) {
 		$this->assertStringNotContainsString( rtrim( ABSPATH, '/' ), $json, 'The WordPress folder is not in it.' );
-		$this->assertDoesNotMatchRegularExpression( '#(?<![\w.:/\]])/(var|srv|home|usr|tmp|etc|opt|root)/#', $json, 'No absolute path is in it.' );
+		$this->assertDoesNotMatchRegularExpression( '#(?<![\w./\]])/(var|srv|home|usr|tmp|etc|opt|root)/#', $json, 'No absolute path is in it.' );
 	}
 
 	public function test_environment_returns_versions_and_no_secret_or_path() {
