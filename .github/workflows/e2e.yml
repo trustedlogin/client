@@ -1,16 +1,30 @@
 name: E2E
 
 on:
+  # Only for changes the browser tests can catch. A release PR always
+  # matches, because every release changes VERSION in src/Client.php.
   pull_request:
     branches: [ main, develop ]
-  push:
-    branches: [ main, develop ]
+    paths:
+      - 'src/**'
+      - 'client.php'
+      - 'bin/build-sass'
+      - 'composer.json'
+      - 'composer.lock'
+      - 'tests/e2e/**'
+      - '!tests/e2e/**/*.md'
+      - '.github/workflows/e2e.yml'
   workflow_dispatch:
     inputs:
       connector_sha:
         description: 'trustedlogin-connector SHA or branch to test against (default: develop)'
         type: string
         default: develop
+
+# A new push to a PR cancels that PR's older run.
+concurrency:
+  group: e2e-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   e2e:

@@ -20,12 +20,16 @@ use WP_User;
 /**
  * The TrustedLogin all-in-one drop-in class.
  *
+ * @since 1.0.0
+ *
  * @property SupportRole $role The SupportRole object for the user. Called just-in-time via __get().
  */
 final class SupportUser {
 
 	/**
 	 * The query parameter used to pass the unique user ID.
+	 *
+	 * @since 1.0.0
 	 *
 	 * @var string
 	 */
@@ -44,12 +48,16 @@ final class SupportUser {
 	/**
 	 * Config instance.
 	 *
+	 * @since 1.0.0
+	 *
 	 * @var Config $config
 	 */
 	private $config;
 
 	/**
 	 * Logging instance.
+	 *
+	 * @since 1.0.0
 	 *
 	 * @var Logging $logging
 	 */
@@ -58,9 +66,20 @@ final class SupportUser {
 	/**
 	 * The SupportRole object for the user. Called just-in-time via __get().
 	 *
+	 * @since 1.0.0
+	 *
 	 * @var SupportRole $role
 	 */
 	protected $role;
+
+	/**
+	 * Created on the first support user lookup.
+	 *
+	 * @since 1.13.0
+	 *
+	 * @var SupportUserQuery|null $query
+	 */
+	private $query;
 
 	/**
 	 * The namespaced setting name for storing the unique identifier hash in user meta.
@@ -100,6 +119,8 @@ final class SupportUser {
 	/**
 	 * SupportUser constructor.
 	 *
+	 * @since 1.0.0
+	 *
 	 * @param Config  $config Config instance.
 	 * @param Logging $logging Logging instance.
 	 */
@@ -115,7 +136,25 @@ final class SupportUser {
 	}
 
 	/**
+	 * Returns the object that finds support users.
+	 *
+	 * @since 1.13.0
+	 *
+	 * @return SupportUserQuery
+	 */
+	private function get_query() {
+
+		if ( null === $this->query ) {
+			$this->query = new SupportUserQuery( $this->config, $this->logging );
+		}
+
+		return $this->query;
+	}
+
+	/**
 	 * Allow accessing limited private or protected properties with a magic method.
+	 *
+	 * @since 1.0.0
 	 *
 	 * @param string $name Name of property.
 	 *
@@ -149,17 +188,9 @@ final class SupportUser {
 	 */
 	public function exists() {
 
-		$args = array(
-			'number'       => 1,
-			'meta_key'     => $this->user_identifier_meta_key, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
-			'meta_value'   => '', // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
-			'meta_compare' => 'EXISTS',
-			'fields'       => 'ID',
-		);
+		$user_ids = $this->get_ids();
 
-		$user_ids = get_users( $args );
-
-		return empty( $user_ids ) ? false : (int) $user_ids[0];
+		return empty( $user_ids ) ? false : $user_ids[0];
 	}
 
 	/**
@@ -269,7 +300,89 @@ final class SupportUser {
 	}
 
 	/**
+	 * Returns the locale to give a support user who is logging in.
+	 *
+	 * The agent's own language comes first, then the `support_user/locale` setting, then the site's language.
+	 *
+	 * @since 1.12.0
+	 *
+	 * @param string $requested_locale The agent's locale, as sent by the vendor's site.
+	 *
+	 * @return string A WordPress locale such as "en_US", or an empty string to use the site's language.
+	 */
+	private function get_login_locale( $requested_locale ) {
+
+		$requested_locale = Utils::sanitize_locale( $requested_locale );
+
+		$locale = $this->find_usable_locale( $requested_locale );
+
+		if ( '' === $locale ) {
+			$locale = $this->config->get_setting( 'support_user/locale' );
+		}
+
+		/**
+		 * Filter: The language a support user sees in the WordPress admin. Runs each time a support user logs in.
+		 *
+		 * @since 1.12.0
+		 *
+		 * @param string $locale           WordPress locale (e.g. "en_US" or "de_DE_formal"). An empty string uses the site's language.
+		 * @param Config $config           The TrustedLogin configuration.
+		 * @param string $requested_locale The agent's locale, as sent by the vendor's site. An empty string when none was sent or it was not a valid locale.
+		 */
+		$locale = apply_filters( 'trustedlogin/' . $this->config->ns() . '/support_user/locale', $locale, $this->config, $requested_locale );
+
+		$sanitized_locale = Utils::sanitize_locale( $locale );
+
+		if ( '' === $sanitized_locale && ! empty( $locale ) ) {
+			$this->logging->log( 'The support_user/locale value is not a WordPress locale such as "en_US"; using the site\'s language.', __METHOD__, 'warning' );
+		}
+
+		return $sanitized_locale;
+	}
+
+	/**
+	 * Returns the closest match for a locale that this site can show.
+	 *
+	 * @since 1.12.0
+	 *
+	 * @param string $locale A sanitized locale, or an empty string.
+	 *
+	 * @return string A locale, or an empty string when the site doesn't have the language.
+	 */
+	private function find_usable_locale( $locale ) {
+
+		if ( '' === $locale ) {
+			return '';
+		}
+
+		$installed_locales = (array) get_available_languages();
+
+		if ( in_array( $locale, $installed_locales, true ) ) {
+			return $locale;
+		}
+
+		$language = strtok( $locale, '_' );
+
+		// WordPress is written in English and shows it when a locale's files are missing.
+		if ( 'en' === $language ) {
+			return $locale;
+		}
+
+		foreach ( array_merge( array( get_locale() ), $installed_locales ) as $site_locale ) {
+			$site_language = strtok( $site_locale, '_' );
+
+			if ( $site_language === $language ) {
+				return $site_locale;
+			}
+		}
+
+		return '';
+	}
+
+	/**
 	 * Always return a unique username
+	 *
+	 * @since 1.0.0
 	 *
 	 * @return string Username, with possible number trailing, if clashes exist.
 	 */
@@ -293,6 +406,8 @@ final class SupportUser {
 
 	/**
 	 * Returns the site secret ID connected to the support user.
+	 *
+	 * @since 1.0.0
 	 *
 	 * @param string $user_identifier The hash to identify the user.
 	 *
@@ -322,11 +437,15 @@ final class SupportUser {
 	 *
 	 * If the user access has expired, deletes the user with {@see SupportUser::delete()}
 	 *
-	 * @param string $user_identifier Unique identifier for support user before being hashed.
+	 * @since 1.0.0
+	 * @since 1.12.0 Added the `$requested_locale` parameter.
+	 *
+	 * @param string $user_identifier  Unique identifier for support user before being hashed.
+	 * @param string $requested_locale Optional. The agent's locale, as sent by the vendor's site. Default: empty string.
 	 *
 	 * @return true|WP_Error
 	 */
-	public function maybe_login( $user_identifier ) {
+	public function maybe_login( $user_identifier, $requested_locale = '' ) {
 
 		$support_user = $this->get( $user_identifier );
 
@@ -355,7 +474,7 @@ final class SupportUser {
 			return new \WP_Error( 'access_expired', 'The user was supposed to expire on ' . $expires . '; revoking now.' );
 		}
 
-		$this->login( $support_user );
+		$this->login( $support_user, $requested_locale );
 
 		return true;
 	}
@@ -363,9 +482,12 @@ final class SupportUser {
 	/**
 	 * Processes login (with extra logging) and triggers the 'trustedlogin/{ns}/login' hook
 	 *
-	 * @param WP_User $support_user The support user to log in.
+	 * @since 1.0.0
+	 *
+	 * @param WP_User $support_user     The support user to log in.
+	 * @param string  $requested_locale The agent's locale, as sent by the vendor's site.
 	 */
-	private function login( WP_User $support_user ) {
+	private function login( WP_User $support_user, $requested_locale ) {
 
 		if ( ! $support_user->exists() ) {
 			$this->logging->log( sprintf( 'Login failed: Support User #%d does not exist.', $support_user->ID ), __METHOD__, 'error' );
@@ -373,8 +495,21 @@ final class SupportUser {
 			return;
 		}
 
+		// All agents share one support user, so each login sets the language again. WordPress reads this meta key since 4.7.
+		update_user_meta( $support_user->ID, 'locale', $this->get_login_locale( $requested_locale ) );
+
+		$expires_in = (int) $this->get_expiration( $support_user ) - time();
+
+		// WordPress itself ends the session when access expires, also while the vendor's plugin is inactive.
+		$end_session_at_expiry = function ( $length ) use ( $expires_in ) {
+			return min( $length, $expires_in );
+		};
+
 		wp_set_current_user( $support_user->ID, $support_user->user_login );
+
+		add_filter( 'auth_cookie_expiration', $end_session_at_expiry, PHP_INT_MAX );
 		wp_set_auth_cookie( $support_user->ID );
+		remove_filter( 'auth_cookie_expiration', $end_session_at_expiry, PHP_INT_MAX );
 
 		/** Run the hook that fires after a user logs in to trigger any necessary actions. From {@see wp_signon()}. */
 		// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound
@@ -384,6 +519,8 @@ final class SupportUser {
 
 		/**
 		 * Action run when TrustedLogin has logged-in
+		 *
+		 * @since 1.0.0
 		 */
 		do_action(
 			'trustedlogin/' . $this->config->ns() . '/logged_in',
@@ -416,27 +553,23 @@ final class SupportUser {
 			$user_identifier_hash = Encryption::hash( $user_identifier_or_hash );
 		}
 
-		$args = array(
-			'number'     => 1,
-			'meta_key'   => $this->user_identifier_meta_key, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
-			'meta_value' => $user_identifier_hash, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
-		);
+		$user_id = array_search( $user_identifier_hash, $this->get_query()->get_identifiers(), true );
 
-		$user = get_users( $args );
-
-		return empty( $user ) ? null : $user[0];
+		return $user_id ? get_userdata( $user_id ) : null;
 	}
 
 	/**
 	 * Returns the expiration for user access as either a human-readable string or timestamp.
 	 *
+	 * @since 1.0.0
+	 *
 	 * @param WP_User $user The user we're checking.
 	 * @param bool    $human_readable Whether to show expiration as a human_time_diff()-formatted string. Default: false.
-	 * @param bool    $gmt Whether to use GMT timestamp in the human-readable result. Not used if $human_readable is false. Default: false.
+	 * @param bool    $gmt Retained for compatibility. Durations use Unix timestamps in every timezone.
 	 *
 	 * @return int|string|false False if no expiration is set. Expiration timestamp if $human_readable is false. Time diff if $human_readable is true.
 	 */
-	public function get_expiration( WP_User $user, $human_readable = false, $gmt = false ) {
+	public function get_expiration( WP_User $user, $human_readable = false, $gmt = false ) { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.FoundAfterLastUsed -- Keep the public signature for named arguments.
 
 		$expiration = get_user_option( $this->expires_meta_key, $user->ID );
 
@@ -444,8 +577,7 @@ final class SupportUser {
 			return false;
 		}
 
-		// phpcs:ignore WordPress.DateTime.CurrentTimeTimestamp.Requested
-		return $human_readable ? human_time_diff( current_time( 'timestamp', $gmt ), $expiration ) : $expiration;
+		return $human_readable ? human_time_diff( time(), $expiration ) : $expiration;
 	}
 
 	/**
@@ -456,24 +588,28 @@ final class SupportUser {
 	 * @return WP_User[]
 	 */
 	public function get_all() {
-
-		$args = array(
-			'number'       => - 1,
-			'meta_key'     => $this->user_identifier_meta_key,  // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
-			'meta_compare' => 'EXISTS',
-			'meta_value'   => '', // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
-		);
-
-		return get_users( $args );
+		return array_map( 'get_userdata', $this->get_ids() );
 	}
 
+	/**
+	 * Returns the IDs of users who hold this namespace's identifier.
+	 *
+	 * @since 1.12.0
+	 *
+	 * @param bool $network_wide On multisite, include users who are not members of the current site. Default: false.
+	 *
+	 * @return int[]
+	 */
+	public function get_ids( $network_wide = false ) {
+		return array_keys( $this->get_query()->get_identifiers( $network_wide ) );
+	}
 
 	/**
 	 * Returns the identifiers of support users on the current site whose
 	 * access is no longer valid.
 	 *
-	 * A user with no expiration counts as expired: {@see SupportUser::setup()}
-	 * writes it only when cron scheduling succeeded. Users registered within
+	 * A user with no expiration counts as expired. Older grants can lack an
+	 * expiry when scheduling failed. Users registered within
 	 * RECONCILE_GRACE_PERIOD are skipped while their grant may still be syncing.
 	 *
 	 * The expiration is stored per site, so a member of several sites is
@@ -487,7 +623,9 @@ final class SupportUser {
 
 		$identifiers = array();
 
-		foreach ( $this->get_all() as $support_user ) {
+		foreach ( $this->get_query()->get_identifiers() as $user_id => $user_identifier ) {
+			$support_user = get_userdata( $user_id );
+
 			if ( $this->is_active( $support_user ) ) {
 				continue;
 			}
@@ -498,18 +636,6 @@ final class SupportUser {
 				continue;
 			}
 
-			$has_expiration_here = (bool) $this->get_expiration( $support_user );
-
-			if ( ! $has_expiration_here && $this->has_expiration_on_another_site( $support_user->ID ) ) {
-				continue;
-			}
-
-			$user_identifier = get_user_option( $this->user_identifier_meta_key, $support_user->ID );
-
-			if ( ! is_string( $user_identifier ) || '' === $user_identifier ) {
-				continue;
-			}
-
 			$identifiers[] = $user_identifier;
 		}
 
@@ -517,39 +643,11 @@ final class SupportUser {
 	}
 
 	/**
-	 * Whether a user carries this namespace's expiration on a site other
-	 * than the current one.
-	 *
-	 * @param int $user_id User ID.
-	 *
-	 * @return bool
-	 */
-	private function has_expiration_on_another_site( $user_id ) {
-		global $wpdb;
-
-		if ( ! is_multisite() ) {
-			return false;
-		}
-
-		foreach ( array_keys( get_blogs_of_user( $user_id ) ) as $blog_id ) {
-			if ( get_current_blog_id() === (int) $blog_id ) {
-				continue;
-			}
-
-			$expiration = get_user_meta( $user_id, $wpdb->get_blog_prefix( $blog_id ) . $this->expires_meta_key, true );
-
-			if ( $expiration ) {
-				return true;
-			}
-		}
-
-		return false;
-	}
-
-	/**
 	 * Whether a user on this site holds the cloned support role. A grant in
 	 * progress holds it before its identifier meta is written. Always false
 	 * for a stock role, which ordinary users hold too.
+	 *
+	 * @since 1.11.0
 	 *
 	 * @return bool
 	 */
@@ -559,39 +657,7 @@ final class SupportUser {
 			return false;
 		}
 
-		$holders = get_users(
-			array(
-				'role'   => $this->role->get_name(),
-				'number' => 1,
-				'fields' => 'ID',
-			)
-		);
-
-		return ! empty( $holders );
-	}
-
-	/**
-	 * Whether this namespace has a support user on any site. The endpoint is
-	 * one network-wide option.
-	 *
-	 * @return bool
-	 */
-	private function has_support_users_on_network() {
-
-		$args = array(
-			'number'       => 1,
-			'fields'       => 'ID',
-			'meta_key'     => $this->user_identifier_meta_key, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
-			'meta_compare' => 'EXISTS',
-		);
-
-		if ( is_multisite() ) {
-			$args['blog_id'] = 0;
-		}
-
-		$user_ids = get_users( $args );
-
-		return ! empty( $user_ids );
+		return null !== $this->get_query()->get_user_id_with_role( $this->role->get_name() );
 	}
 
 	/**
@@ -614,8 +680,11 @@ final class SupportUser {
 	/**
 	 * Deletes support user(s) with options to delete the TrustedLogin-created user role and endpoint as well
 	 *
+	 * @since 1.0.0
+	 * @since 1.13.0 Returns a `support_user_not_deleted` error when the support user is still on this site.
+	 *
 	 * @used-by SupportUser::maybe_login() Called when user access has expired, but the cron didn't run...
-	 * @used-by Client::revoke_access()
+	 * @used-by Revoker::revoke()
 	 *
 	 * On multisite the user is removed from the current site, and deleted from
 	 * the network only once they belong to no other site.
@@ -628,7 +697,7 @@ final class SupportUser {
 	 * @param bool   $delete_role Should the TrustedLogin-created user role be deleted also? Default: `true`.
 	 * @param bool   $delete_endpoint Should the TrustedLogin endpoint for the site be deleted also? Default: `true`.
 	 *
-	 * @return bool|WP_Error True: Successfully removed user and role; false: There are no support users matching $user_identifier; WP_Error: something went wrong.
+	 * @return bool|WP_Error True: the user is no longer on this site; false: there are no support users matching $user_identifier; WP_Error: the user is still on this site.
 	 */
 	public function delete( $user_identifier = '', $delete_role = true, $delete_endpoint = true ) {
 
@@ -652,16 +721,23 @@ final class SupportUser {
 			return false;
 		}
 
-		$reassign_id_or_null = $this->get_reassign_user_id();
+		$reassign_id_or_null = $this->get_reassign_user_id( $user->ID );
 
 		$this->logging->log( 'Processing user ID ' . $user->ID, __METHOD__, 'debug' );
 
 		// Remove auto-cleanup hook.
-		wp_clear_scheduled_hook( 'trustedlogin/' . $this->config->ns() . '/access/revoke', array( $user_identifier ) );
+		$hook = 'trustedlogin/' . $this->config->ns() . '/access/revoke';
+		wp_clear_scheduled_hook( $hook, array( $user_identifier ) );
+		wp_clear_scheduled_hook( $hook, array( $user_identifier, 'expiry' ) );
 
 		// On multisite this removes the user from the current site only,
 		// reassigning their posts here.
 		$deleted = wp_delete_user( $user->ID, $reassign_id_or_null );
+
+		$still_present = SupportUserQuery::is_on_site( $user->ID );
+		if ( $still_present ) {
+			return new WP_Error( 'support_user_not_deleted', esc_html__( 'The support user was not deleted.', 'trustedlogin' ) );
+		}
 
 		$wpmu_deleted = false;
 
@@ -684,36 +760,37 @@ final class SupportUser {
 		}
 
 		// A grant in progress holds the role before its identifier meta is written.
-		$role_in_use = $this->cloned_role_has_users();
+		$role_in_use = $delete_role && $this->cloned_role_has_users();
 
-		if ( $delete_role && $role_in_use ) {
+		if ( $role_in_use ) {
 			$this->logging->log( 'The support role was kept: another user on this site holds it.', __METHOD__, 'notice' );
 		} elseif ( $delete_role ) {
 			$this->role->delete();
 		}
 
-		$endpoint_in_use = $this->has_support_users_on_network();
+		// The endpoint is one network-wide option.
+		$endpoint_in_use = $delete_endpoint && array() !== $this->get_ids( true );
 
-		if ( $delete_endpoint && $endpoint_in_use ) {
+		if ( $endpoint_in_use ) {
 			$this->logging->log( 'The login endpoint was kept: a support user still exists on the network.', __METHOD__, 'notice' );
 		} elseif ( $delete_endpoint ) {
 			$endpoint = new Endpoint( $this->config, $this->logging );
 			$endpoint->delete();
 		}
 
-		// Short-circuit the safety re-run when no row remains so the
-		// common (no race) case stays cheap. When a concurrent grant
-		// has re-created the user row between get() and
-		// wp_delete_user above, fall through to a single re-run
-		// that honours the caller's $delete_role / $delete_endpoint
-		// (so a delete($id, false, false) caller that explicitly
-		// asked NOT to drop the role / endpoint still gets that
-		// guarantee on the second pass).
-		$user_after_first_pass = $this->get( $user_identifier );
-		if ( null === $user_after_first_pass || empty( $user_after_first_pass ) ) {
+		$remaining_user = $this->get( $user_identifier );
+
+		if ( empty( $remaining_user ) ) {
 			return (bool) $deleted;
 		}
 
+		if ( $remaining_user->ID === $user->ID ) {
+			$this->logging->log( 'User #' . $user->ID . ' was not removed', __METHOD__, 'error' );
+
+			return new WP_Error( 'support_user_not_deleted', esc_html__( 'The support user was not deleted.', 'trustedlogin' ) );
+		}
+
+		// A concurrent grant can create a new support user with this identifier after the first lookup.
 		return $this->delete( $user_identifier, $delete_role, $delete_endpoint );
 	}
 
@@ -736,11 +813,13 @@ final class SupportUser {
 
 		if ( ! empty( $remaining_sites ) ) {
 			delete_user_option( $user_id, $this->expires_meta_key );
+			delete_user_option( $user_id, 'tl_' . $this->config->ns() . '_revoke_id' );
 			delete_user_option( $user_id, $this->created_by_meta_key );
 
 			// The identifier is network-wide; left in place, the other sites'
 			// sweeps would treat this member as an expired support user.
-			if ( ! $this->has_expiration_on_another_site( $user_id ) ) {
+			$has_other_grant = $this->get_query()->has_expiration_on_another_site( $user_id );
+			if ( ! $has_other_grant ) {
 				delete_user_option( $user_id, $this->user_identifier_meta_key, true );
 				delete_user_option( $user_id, $this->site_hash_meta_key, true );
 			}
@@ -759,26 +838,20 @@ final class SupportUser {
 	 * Get the ID of the best-guess appropriate admin user
 	 *
 	 * @since 1.0.0
+	 * @since 1.12.0 Added the `$user_id` parameter.
 	 *
-	 * @return int|null User ID if there are admins, null if not
+	 * @param int $user_id The user being deleted, who can be an administrator too.
+	 *
+	 * @return int|null User ID if there is another admin, null if not
 	 */
-	private function get_reassign_user_id() {
+	private function get_reassign_user_id( $user_id ) {
 
 		if ( ! $this->config->get_setting( 'reassign_posts' ) ) {
 			return null;
 		}
 
 		// TODO: Add a filter to modify who gets auto-reassigned.
-		$admins = get_users(
-			array(
-				'role'    => 'administrator',
-				'orderby' => 'registered',
-				'order'   => 'DESC',
-				'number'  => 1,
-			)
-		);
-
-		$reassign_id = empty( $admins ) ? null : $admins[0]->ID;
+		$reassign_id = $this->get_query()->get_user_id_with_role( 'administrator', $user_id );
 
 		// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_var_export
 		$this->logging->log( 'Reassign user ID: ' . var_export( $reassign_id, true ), __METHOD__, 'info' );
@@ -788,6 +861,8 @@ final class SupportUser {
 
 	/**
 	 * Schedules cron job to auto-revoke, adds user meta with unique ids
+	 *
+	 * @since 1.0.0
 	 *
 	 * @param int       $user_id ID of generated support user.
 	 * @param string    $site_identifier_hash The unique identifier for the WP_User {@see Encryption::get_random_hash()}.
@@ -799,11 +874,12 @@ final class SupportUser {
 	public function setup( $user_id, $site_identifier_hash, $expiration_timestamp, Cron $cron ) {
 
 		if ( $expiration_timestamp && is_int( $expiration_timestamp ) ) {
-			$scheduled = $cron->schedule( $expiration_timestamp, $site_identifier_hash );
-
-			if ( $scheduled ) {
-				update_user_option( $user_id, $this->expires_meta_key, $expiration_timestamp );
+			// The login check and hourly sweep need the expiry even when WordPress refuses the timer.
+			$stored = $this->store_expiration( $user_id, $expiration_timestamp );
+			if ( ! $stored ) {
+				return new WP_Error( 'expiration_not_saved', __( 'The access expiration could not be saved.', 'trustedlogin' ) );
 			}
+			$cron->schedule( $expiration_timestamp, $site_identifier_hash );
 		}
 
 		$user_identifier = Encryption::hash( $site_identifier_hash );
@@ -821,7 +897,24 @@ final class SupportUser {
 	}
 
 	/**
+	 * WordPress returns false both for an unchanged expiry and a failed write.
+	 *
+	 * @since 1.13.0
+	 *
+	 * @param int $user_id              Support user on this site.
+	 * @param int $expiration_timestamp Unix timestamp.
+	 *
+	 * @return bool
+	 */
+	private function store_expiration( $user_id, $expiration_timestamp ) {
+		update_user_option( $user_id, $this->expires_meta_key, $expiration_timestamp );
+		return (int) get_user_option( $this->expires_meta_key, $user_id ) === $expiration_timestamp;
+	}
+
+	/**
 	 * Updates the scheduled cron job to auto-revoke and updates the Support User's meta.
+	 *
+	 * @since 1.0.0
 	 *
 	 * @param int       $user_id ID of generated support user.
 	 * @param string    $site_identifier_hash The unique identifier for the WP_User created {@see Encryption::get_random_hash()}.
@@ -841,13 +934,15 @@ final class SupportUser {
 			$cron = new Cron( $this->config, $this->logging );
 		}
 
-		$rescheduled = $cron->reschedule( $expiration_timestamp, $site_identifier_hash );
+		$legacy_cron = ! method_exists( $cron, 'queue_saas_revoke' );
+		$rescheduled = $legacy_cron
+			? $this->replace_legacy_timer( $site_identifier_hash, $expiration_timestamp )
+			: $cron->reschedule( $expiration_timestamp, $site_identifier_hash );
 
 		if ( $rescheduled ) {
-			$updated_expiration = update_user_option( $user_id, $this->expires_meta_key, $expiration_timestamp );
-
-			if ( ! $updated_expiration ) {
-				$this->logging->log( 'Error updating expiration timestamp user option for user ID ' . $user_id, __METHOD__, 'error' );
+			$stored = $this->store_expiration( $user_id, $expiration_timestamp );
+			if ( ! $stored ) {
+				return new WP_Error( 'expiration_not_saved', __( 'The access expiration could not be saved.', 'trustedlogin' ) );
 			}
 
 			return true;
@@ -857,7 +952,38 @@ final class SupportUser {
 	}
 
 	/**
+	 * A shared PHP prefix can load a Cron that only knows one-argument timers.
+	 * Clear either format and verify the replacement even on WordPress versions
+	 * whose scheduling functions return null on success.
+	 *
+	 * @param string $site_hash Site identifier.
+	 * @param int    $expires   New expiry.
+	 * @return bool
+	 */
+	private function replace_legacy_timer( $site_hash, $expires ) {
+		$hash = Encryption::hash( $site_hash );
+		if ( is_wp_error( $hash ) ) {
+			return false;
+		}
+
+		$hook = 'trustedlogin/' . $this->config->ns() . '/access/revoke';
+		$args = array( $hash, 'expiry' );
+		foreach ( array( array( $hash ), $args ) as $timer ) {
+			$cleared = wp_clear_scheduled_hook( $hook, $timer );
+			$failed  = false === $cleared || wp_next_scheduled( $hook, $timer );
+			if ( $failed ) {
+				return false;
+			}
+		}
+
+		wp_schedule_single_event( $expires, $hook, $args );
+		return false !== wp_next_scheduled( $hook, $args );
+	}
+
+	/**
 	 * Returns the unique identifier for a user, stored in user meta.
+	 *
+	 * @since 1.0.0
 	 *
 	 * @param WP_User|int $user_id_or_object User ID or User object.
 	 *
@@ -887,6 +1013,8 @@ final class SupportUser {
 
 	/**
 	 * Returns the site identifier hash for a user.
+	 *
+	 * @since 1.0.0
 	 *
 	 * @param WP_User|int $user_id_or_object User ID or User object.
 	 *
@@ -919,6 +1047,7 @@ final class SupportUser {
 	 *
 	 * @uses SupportUser::get_user_identifier()
 	 *
+	 * @since 1.0.0
 	 * @since 1.1 Removed second parameter $current_url.
 	 *
 	 * @param WP_User|int|string $user User object, user ID, or "all". If "all", will revoke all users.

@@ -18,11 +18,15 @@ if ( ! defined( 'ABSPATH' ) ) {
  * Hooks into other plugins so TrustedLogin keeps working alongside them.
  *
  * Add each plugin's hooks here, with the plugin's name and why the hook is needed.
+ *
+ * @since 1.12.0
  */
 final class Compatibility {
 
 	/**
 	 * Form instance.
+	 *
+	 * @since 1.12.0
 	 *
 	 * @var Form
 	 */
@@ -30,6 +34,8 @@ final class Compatibility {
 
 	/**
 	 * Compatibility constructor.
+	 *
+	 * @since 1.12.0
 	 *
 	 * @param Form $form Form instance.
 	 */

@@ -19,18 +19,29 @@ use WP_Admin_Bar;
 
 /**
  * Handle all the functionality that is related to the WordPress Dashboard.
+ *
+ * @since 1.0.0
  */
 final class Admin {
 
 	/**
 	 * URL pointing to the "About TrustedLogin" page, shown below the Grant Access dialog
+	 *
+	 * @since 1.0.0
 	 */
 	const ABOUT_TL_URL = 'https://www.trustedlogin.com/about/easy-and-safe/';
 
+	/**
+	 * URL pointing to the "About Live Access" page.
+	 *
+	 * @since 1.0.0
+	 */
 	const ABOUT_LIVE_ACCESS_URL = 'https://www.trustedlogin.com/about/live-access/';
 
 	/**
 	 * Config object.
+	 *
+	 * @since 1.0.0
 	 *
 	 * @var Config
 	 */
@@ -39,12 +50,16 @@ final class Admin {
 	/**
 	 * SupportUser object.
 	 *
+	 * @since 1.0.0
+	 *
 	 * @var SupportUser $support_user
 	 */
 	private $support_user;
 
 	/**
 	 * Form object.
+	 *
+	 * @since 1.5.0
 	 *
 	 * @var Form $form
 	 */
@@ -59,6 +74,8 @@ final class Admin {
 
 	/**
 	 * Admin constructor.
+	 *
+	 * @since 1.0.0
 	 *
 	 * @param Config      $config Config object.
 	 * @param Form        $form Form object.
@@ -244,6 +261,8 @@ final class Admin {
 	/**
 	 * Adds a "Revoke TrustedLogin" menu item to the admin toolbar
 	 *
+	 * @since 1.0.0
+	 *
 	 * @param WP_Admin_Bar $admin_bar The admin bar object.
 	 *
 	 * @return void
@@ -313,6 +332,13 @@ final class Admin {
 
 		$ns = $this->config->ns();
 
+		/**
+		 * Filter: Sets the slug of the Grant Access admin page.
+		 *
+		 * @since 1.1.0
+		 *
+		 * @param string $menu_slug Default: `grant-{ns}-access`.
+		 */
 		$menu_slug = apply_filters( 'trustedlogin/' . $this->config->ns() . '/admin/menu/menu_slug', 'grant-' . $ns . '-access' );
 
 		$menu_title = $this->config->get_setting( 'menu/title', esc_html__( 'Grant Support Access', 'trustedlogin' ) );
@@ -377,6 +403,8 @@ final class Admin {
 
 	/**
 	 * Add admin_notices hooks
+	 *
+	 * @since 1.0.0
 	 *
 	 * @return void
 	 */

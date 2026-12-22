@@ -23,7 +23,7 @@ import { execSync } from 'child_process';
 import { test, expect, BrowserContext, Page } from '@playwright/test';
 import * as fs from 'fs';
 import * as path from 'path';
-import { wpCli, E2E_DIR, fillWpLogin, resetClientState } from './_helpers';
+import { wpCli, E2E_DIR, exchangeAccessKey, fillWpLogin, resetClientState } from './_helpers';
 
 type VendorState = {
     form_id:       string;
@@ -95,25 +95,7 @@ async function grantAndCaptureSecrets( ctx: BrowserContext, loginPath = 'wp-logi
     const key = await vp.evaluate( () => document.querySelector( '.tl-site-key' )!.textContent! );
     await vp.close();
 
-    const out = wpCli(
-        'wp-cli-vendor',
-        `wp_set_current_user( get_user_by( "login", "admin" )->ID );`
-        + `$parts = ( new \\TrustedLogin\\Vendor\\AccessKeyLogin() )->handle( array(`
-        + `  \\TrustedLogin\\Vendor\\AccessKeyLogin::ACCOUNT_ID_INPUT_NAME => "999",`
-        + `  \\TrustedLogin\\Vendor\\AccessKeyLogin::ACCESS_KEY_INPUT_NAME => ${ JSON.stringify( key ) },`
-        // Pass $trusted=true. Connector commit ca4e4b7 made the nonce
-        // check unconditional unless the caller explicitly attests that
-        // CSRF was verified upstream — this is a CLI invocation with no
-        // $_REQUEST nonce, so without the flag handle() rejects with
-        // no_access_key (now flowing through verifyGrantAccessRequest()).
-        + `), true );`
-        + `if ( is_wp_error( $parts ) ) { echo "ERR:" . $parts->get_error_code() . ":" . $parts->get_error_message(); exit; }`
-        + `$first = reset( $parts );`
-        + `echo $first["endpoint"] . "|" . $first["identifier"];`,
-        'compat-whl:handle',
-    );
-    if ( out.startsWith( 'ERR:' ) ) { throw new Error( 'handle() failed: ' + out ); }
-    const [ endpoint, identifier ] = out.split( '|' );
+    const { endpoint, identifier } = await exchangeAccessKey( ctx.browser()!, VENDOR_STATE.vendor_url, key );
     return { endpoint, identifier };
 }
 

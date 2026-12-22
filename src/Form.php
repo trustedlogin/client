@@ -28,18 +28,29 @@ final class Form {
 
 	/**
 	 * URL pointing to the "About TrustedLogin" page, shown below the Grant Access dialog
+	 *
+	 * @since 1.5.0
 	 */
 	const ABOUT_TL_URL = 'https://www.trustedlogin.com/about/easy-and-safe/';
 
+	/**
+	 * URL pointing to the "About Live Access" page, used when the `vendor/about_live_access_url` setting is empty.
+	 *
+	 * @since 1.5.0
+	 */
 	const ABOUT_LIVE_ACCESS_URL = 'https://www.trustedlogin.com/about/live-access/';
 
 	/**
 	 * URL the "Secured by TrustedLogin" badge on the Grant Access screen links to.
+	 *
+	 * @since 1.11.0
 	 */
 	const SECURED_BY_EXPLAINER_URL = 'https://www.trustedlogin.com/what-is-this/?utm_source=grant-screen&utm_medium=badge';
 
 	/**
 	 * Query parameter added when a request is sent on to the site's login page, so it is sent at most once.
+	 *
+	 * @since 1.12.0
 	 */
 	const LOGIN_REDIRECT_PARAM = 'tl_login_redirect';
 
@@ -47,8 +58,9 @@ final class Form {
 	 * Query parameters the Grant Access screen reads. Only these are carried over when a request is sent on to
 	 * the site's login page, or back to the grant screen after logging in.
 	 *
-	 * A property, not a constant, because the SDK still supports PHP 5.3. Add a parameter here when the grant
-	 * screen starts reading a new one.
+	 * Add a parameter here when the grant screen starts reading a new one.
+	 *
+	 * @since 1.12.0
 	 *
 	 * @var string[]
 	 */
@@ -68,12 +80,16 @@ final class Form {
 	/**
 	 * Config object.
 	 *
+	 * @since 1.5.0
+	 *
 	 * @var Config $config
 	 */
 	private $config;
 
 	/**
 	 * SiteAccess object.
+	 *
+	 * @since 1.5.0
 	 *
 	 * @var SiteAccess $site_access
 	 */
@@ -82,6 +98,8 @@ final class Form {
 	/**
 	 * SupportUser object.
 	 *
+	 * @since 1.5.0
+	 *
 	 * @var SupportUser $support_user
 	 */
 	private $support_user;
@@ -89,12 +107,16 @@ final class Form {
 	/**
 	 * Logging object.
 	 *
+	 * @since 1.5.0
+	 *
 	 * @var null|Logging $logging
 	 */
 	private $logging;
 
 	/**
 	 * Support users of each Grant Access screen being rendered, keyed by namespace.
+	 *
+	 * @since 1.11.0
 	 *
 	 * @var array<string, \WP_User[]>
 	 */
@@ -114,6 +136,8 @@ final class Form {
 
 	/**
 	 * Form constructor.
+	 *
+	 * @since 1.5.0
 	 *
 	 * @param Config      $config Config object.
 	 * @param Logging     $logging Logging object.
@@ -172,6 +196,8 @@ final class Form {
 	/**
 	 * If the current request is a valid login screen override, print the TrustedLogin request screen.
 	 *
+	 * @since 1.5.0
+	 *
 	 * @return void
 	 */
 	public function maybe_print_request_screen() {
@@ -182,7 +208,9 @@ final class Form {
 
 		// Once logged-in, take user back to auth request screen.
 		if ( ! is_user_logged_in() ) {
-			$_REQUEST['redirect_to'] = add_query_arg( rawurlencode_deep( $this->get_grant_screen_args() ), wp_login_url() );
+			$args = $this->get_login_route_args() + $this->get_grant_screen_args();
+
+			$_REQUEST['redirect_to'] = add_query_arg( rawurlencode_deep( $args ), $this->get_request_login_url() );
 
 			return;
 		}
@@ -195,9 +223,73 @@ final class Form {
 	}
 
 	/**
+	 * Returns the URL of the page the current request is for, without its query.
+	 *
+	 * The scheme, host and port come from site_url(). The path comes from the request, so a login page that is
+	 * served at a renamed slug, in a subfolder or in its own folder is returned as it was requested, and filters
+	 * on login_url do not change it. Without a request path, or when the request is for wp-login.php outside the
+	 * site's folder (a proxy can remove the folder before the request reaches WordPress), it is the default
+	 * wp-login.php of the site.
+	 *
+	 * @since 1.12.0
+	 *
+	 * @return string
+	 */
+	private function get_request_login_url() {
+		$site_url = site_url();
+		$site     = Utils::parse_url( $site_url );
+		$site     = is_array( $site ) ? $site : array();
+
+		$request_uri   = isset( $_SERVER['REQUEST_URI'] ) ? esc_url_raw( wp_unslash( $_SERVER['REQUEST_URI'] ) ) : '';
+		$request_parts = Utils::parse_url( $request_uri );
+		$request_path  = ( is_array( $request_parts ) && isset( $request_parts['path'] ) ) ? $request_parts['path'] : '';
+
+		$has_path = 0 === strpos( $request_path, '/' ) && 0 !== strpos( $request_path, '//' );
+
+		$site_path       = isset( $site['path'] ) ? rtrim( $site['path'], '/' ) : '';
+		$is_inside_site  = '' === $site_path || 0 === strpos( $request_path, $site_path . '/' );
+		$is_default_page = '/wp-login.php' === substr( $request_path, -13 );
+
+		if ( ! $has_path || ( $is_default_page && ! $is_inside_site ) || ! isset( $site['scheme'], $site['host'] ) ) {
+			return untrailingslashit( $site_url ) . '/wp-login.php';
+		}
+
+		$port = isset( $site['port'] ) ? ':' . $site['port'] : '';
+
+		return $site['scheme'] . '://' . $site['host'] . $port . $request_path;
+	}
+
+	/**
+	 * Returns the request parameters that are also in the site's login URL, with the same value, as unencoded strings.
+	 *
+	 * Without pretty permalinks, plugins that move the login page find it by a parameter, such as "?hidden-login".
+	 *
+	 * @since 1.12.0
+	 *
+	 * @return array<string, string>
+	 */
+	private function get_login_route_args() {
+		wp_parse_str( (string) Utils::get_url_part( wp_login_url(), 'query' ), $login_args );
+
+		$args = array();
+
+		foreach ( $login_args as $param => $value ) {
+			$is_in_request = is_string( $value ) && Utils::get_request_param( $param, null ) === $value;
+
+			if ( $is_in_request ) {
+				$args[ $param ] = $value;
+			}
+		}
+
+		return $args;
+	}
+
+	/**
 	 * Returns the request's Grant Access screen parameters, as unencoded strings.
 	 *
 	 * Only {@see Form::$grant_screen_query_params} are kept. Array values are skipped.
+	 *
+	 * @since 1.12.0
 	 *
 	 * @return array<string, string>
 	 */
@@ -217,6 +309,8 @@ final class Form {
 
 	/**
 	 * Returns whether the request's origin parameter is on the vendor's website.
+	 *
+	 * @since 1.12.0
 	 *
 	 * @see Utils::get_url_site() for how the two URLs are compared.
 	 *
@@ -241,6 +335,8 @@ final class Form {
 	 * the path (and query, for sites without pretty permalinks) from wp_login_url(). It carries
 	 * {@see Form::LOGIN_REDIRECT_PARAM} so the redirect happens at most once.
 	 *
+	 * @since 1.12.0
+	 *
 	 * @param bool $login_page_blocked Whether a plugin is about to block this request to wp-login.php. The request
 	 *                                 is then redirected even though $pagenow is wp-login.php.
 	 *
@@ -263,8 +359,8 @@ final class Form {
 		$request_method = isset( $_SERVER['REQUEST_METHOD'] ) ? strtoupper( sanitize_text_field( wp_unslash( $_SERVER['REQUEST_METHOD'] ) ) ) : 'GET';
 		$is_get_request = in_array( $request_method, array( 'GET', 'HEAD' ), true );
 
-		$is_background_request = wp_doing_ajax()
-			|| wp_doing_cron()
+		$is_background_request = Utils::doing_ajax()
+			|| Utils::doing_cron()
 			|| ( defined( 'REST_REQUEST' ) && REST_REQUEST )
 			|| ( defined( 'WP_CLI' ) && WP_CLI );
 
@@ -284,7 +380,7 @@ final class Form {
 			return '';
 		}
 
-		$login_parts  = wp_parse_url( wp_login_url() );
+		$login_parts  = Utils::parse_url( wp_login_url() );
 		$login_parts  = is_array( $login_parts ) ? $login_parts : array();
 		$login_scheme = isset( $login_parts['scheme'] ) ? strtolower( $login_parts['scheme'] ) : '';
 		$login_path   = isset( $login_parts['path'] ) ? $login_parts['path'] : '';
@@ -294,7 +390,7 @@ final class Form {
 			$login_path = '/';
 		}
 
-		$default_login_path = (string) wp_parse_url( untrailingslashit( get_option( 'siteurl' ) ) . '/wp-login.php', PHP_URL_PATH );
+		$default_login_path = (string) Utils::get_url_part( untrailingslashit( get_option( 'siteurl' ) ) . '/wp-login.php', 'path' );
 
 		$login_page_moved = ( $login_path !== $default_login_path ) || ( '' !== $login_query );
 
@@ -357,6 +453,8 @@ final class Form {
 	/**
 	 * Redirects a logged-in admin from a blocked login URL to the site's login page, once.
 	 *
+	 * @since 1.12.0
+	 *
 	 * @see Form::get_login_screen_redirect_url()
 	 *
 	 * @return void
@@ -370,6 +468,8 @@ final class Form {
 	 *
 	 * Hooked to an action the blocking plugin fires before it serves its 404.
 	 *
+	 * @since 1.12.0
+	 *
 	 * @see Form::get_login_screen_redirect_url()
 	 *
 	 * @return void
@@ -380,6 +480,8 @@ final class Form {
 
 	/**
 	 * Sends an uncached 302 redirect and ends the request. Does nothing when the URL is empty.
+	 *
+	 * @since 1.12.0
 	 *
 	 * @param string $url Redirect URL.
 	 *
@@ -397,6 +499,8 @@ final class Form {
 
 	/**
 	 * Print the TrustedLogin override of the WP Login screen.
+	 *
+	 * @since 1.5.0
 	 *
 	 * @return void
 	 */
@@ -524,6 +628,8 @@ final class Form {
 	/**
 	 * Returns the HTML for the auth header, which shows whether support user has access, and the Revoke Access button.
 	 *
+	 * @since 1.5.0
+	 *
 	 * @return string
 	 */
 	public function get_auth_header_html() {
@@ -555,7 +661,7 @@ final class Form {
 			$req_origin = Utils::get_request_param( 'origin' );
 			if ( $req_origin ) {
 				// Validate: must be an absolute http(s) URL we can parse.
-				$parsed = wp_parse_url( $req_origin );
+				$parsed = Utils::parse_url( $req_origin );
 				if ( $parsed && isset( $parsed['scheme'], $parsed['host'] ) && in_array( $parsed['scheme'], array( 'http', 'https' ), true ) ) {
 					$extra['tl_origin'] = rawurlencode( $req_origin );
 				}
@@ -607,6 +713,24 @@ final class Form {
 		$key = $encryption->get_vendor_public_key();
 
 		return is_wp_error( $key ) ? $key : null;
+	}
+
+	/**
+	 * Returns the message shown when this site's WordPress version is older than {@see Client::MINIMUM_WP_VERSION}.
+	 *
+	 * @since 1.12.0
+	 *
+	 * @param Config $config Configuration of the plugin asking for access.
+	 *
+	 * @return string
+	 */
+	public static function get_unsupported_wp_message( Config $config ) {
+		return sprintf(
+			// translators: %1$s is the plugin's name, %2$s is a WordPress version number, such as "4.5".
+			esc_html__( 'To give %1$s support access to this site, update WordPress to version %2$s or newer.', 'trustedlogin' ),
+			esc_html( $config->get_setting( 'vendor/title' ) ),
+			Client::MINIMUM_WP_VERSION
+		);
 	}
 
 	/**
@@ -680,6 +804,11 @@ final class Form {
 			esc_url( $retry_url ),
 			esc_html__( 'Try reconnecting', 'trustedlogin' )
 		);
+
+		// Reconnecting can't help when WordPress itself needs an update.
+		if ( 'unsupported_wordpress' === $error->get_error_code() ) {
+			$retry_html = '';
+		}
 
 		return array(
 			'response_html' => $response_html,
@@ -765,7 +894,9 @@ final class Form {
 		}
 
 		$preflight_error = null;
-		if ( ! $this->get_support_users() ) {
+		if ( ! Client::is_wp_supported() ) {
+			$preflight_error = new \WP_Error( 'unsupported_wordpress', self::get_unsupported_wp_message( $this->config ) );
+		} elseif ( ! $this->get_support_users() ) {
 			$preflight_error = $this->get_preflight_error();
 		}
 
@@ -839,6 +970,8 @@ final class Form {
 
 		/**
 		 * Filter trustedlogin/{ns}/template/auth
+		 *
+		 * @since 1.0.0
 		 *
 		 * @param string $output_template The Auth form HTML
 		 */
@@ -923,6 +1056,8 @@ final class Form {
 	/**
 	 * Returns the support users, read once per Grant Access screen render.
 	 *
+	 * @since 1.11.0
+	 *
 	 * @return \WP_User[]
 	 */
 	private function get_support_users() {
@@ -937,7 +1072,7 @@ final class Form {
 	/**
 	 * Returns the HTML for the header of the Auth screen, which includes the vendor logo.
 	 *
-	 * @since 1.6.0
+	 * @since 1.5.0
 	 *
 	 * @return string
 	 */
@@ -1006,6 +1141,8 @@ final class Form {
 
 	/**
 	 * Shows the current site URL and, if passed as $_GET['ref'], a support reference ID
+	 *
+	 * @since 1.5.0
 	 *
 	 * @return string Empty string if there is no reference or if the `trustedlogin/{ns}/template/auth/display_reference` filter returns false.
 	 */
@@ -1106,6 +1243,8 @@ final class Form {
 	/**
 	 * Whether a webhook may fire for this grant. True before the first grant
 	 * has synced, when the dashboard URL is not known yet.
+	 *
+	 * @since 1.11.0
 	 *
 	 * @return bool
 	 */
@@ -1271,6 +1410,8 @@ final class Form {
 	/**
 	 * Get role capabilities HTML the Auth form
 	 *
+	 * @since 1.5.0
+	 *
 	 * @return string Empty string if there are no caps defined. Otherwise, HTML of caps in lists.
 	 */
 	private function get_caps_html() {
@@ -1291,6 +1432,8 @@ final class Form {
 
 	/**
 	 * Generate additional/removed capabilities sections.
+	 *
+	 * @since 1.5.0
 	 *
 	 * @param array  $caps_array Associative array of cap => reason why cap is set.
 	 * @param string $heading Text to show for the heading of the caps section.
@@ -1325,6 +1468,8 @@ final class Form {
 
 	/**
 	 * Generates HTML for notices about current server environment perhaps not being accessible.
+	 *
+	 * @since 1.5.0
 	 *
 	 * @return string
 	 */
@@ -1362,6 +1507,8 @@ final class Form {
 	/**
 	 * Returns the logo HTML shown at the top of the Auth form.
 	 *
+	 * @since 1.5.0
+	 *
 	 * @return string
 	 */
 	private function get_logo_html() {
@@ -1386,6 +1533,8 @@ final class Form {
 
 	/**
 	 * Returns the HTML for the footer in the Auth form
+	 *
+	 * @since 1.5.0
 	 *
 	 * @return string
 	 */
@@ -1442,6 +1591,8 @@ final class Form {
 	/**
 	 * Reduces a host to its last two labels (`….pipedream.net`). IP addresses
 	 * and two-label hosts are returned unchanged.
+	 *
+	 * @since 1.11.0
 	 *
 	 * @param string $host Host name.
 	 *
@@ -1583,6 +1734,8 @@ final class Form {
 
 	/**
 	 * Replace placeholders in a template with content.
+	 *
+	 * @since 1.5.0
 	 *
 	 * @param string $template The template to use for the output.
 	 * @param array  $content  The content to replace in the template.
@@ -1779,6 +1932,8 @@ final class Form {
 	/**
 	 * Output the TrustedLogin Button and required scripts
 	 *
+	 * Returns an empty string when {@see Client::is_wp_supported()} is false.
+	 *
 	 * @since 1.0.0
 	 *
 	 * @param array|string $atts {@see get_button()} for configuration array.
@@ -1788,7 +1943,7 @@ final class Form {
 	 */
 	public function generate_button( $atts = array(), $print_and_return = true ) {
 
-		if ( ! current_user_can( 'create_users' ) ) {
+		if ( ! current_user_can( 'create_users' ) || ! Client::is_wp_supported() ) {
 			return '';
 		}
 
@@ -1853,6 +2008,8 @@ final class Form {
 
 	/**
 	 * Generates HTML for a TrustedLogin Grant Access button
+	 *
+	 * @since 1.5.0
 	 *
 	 * @param array $atts {
 	 * Settings for the button.
@@ -2264,6 +2421,8 @@ EOD;
 	 * {@see Endpoint::maybe_login_support()} so the agent gets clear
 	 * feedback instead of landing on wp-admin with no context.
 	 *
+	 * @since 1.10.0
+	 *
 	 * @return void
 	 */
 	public function admin_notice_login_outcome() {
@@ -2323,9 +2482,12 @@ EOD;
 		}
 
 		if ( 'already_logged_in' === $notice ) {
-			// Only surface this to users who actually triggered the flow:
-			// they can land here while authenticated as themselves. Show a
-			// calm informational notice explaining what happened.
+			// Every integration registers this callback, but this message belongs to the WordPress user.
+			static $displayed_notice = false;
+			if ( $displayed_notice ) {
+				return;
+			}
+			$displayed_notice = true;
 			?>
 			<div class="notice notice-info is-dismissible">
 				<p>
@@ -2344,6 +2506,8 @@ EOD;
 
 	/**
 	 * Notice: Shown when a support user is manually revoked by admin;
+	 *
+	 * @since 1.5.0
 	 *
 	 * @return void
 	 */
@@ -2375,6 +2539,8 @@ EOD;
 
 	/**
 	 * Is this a login screen and should TrustedLogin override the login screen for the current namespace?
+	 *
+	 * @since 1.5.0
 	 *
 	 * @return bool
 	 */

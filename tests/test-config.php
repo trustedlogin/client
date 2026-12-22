@@ -9,9 +9,38 @@ use TrustedLogin\Config;
  */
 class TrustedLoginConfigTest extends WP_UnitTestCase {
 
+	public function test_asset_urls_are_resolved_only_for_path_defaults() {
+		$calls = 0;
+		$filter = static function ( $url, $path, $plugin ) use ( &$calls ) {
+			if ( basename( $plugin ) !== 'Config.php' ) {
+				return $url;
+			}
+			++$calls;
+			return 'https://assets.example.test/vendor-' . $calls;
+		};
+		add_filter( 'plugins_url', $filter, 10, 3 );
+
+		try {
+			$config = new Config( array( 'vendor' => array( 'namespace' => 'test-vendor' ) ) );
+			$this->assertSame( 'test-vendor', $config->ns() );
+			$this->assertSame( WEEK_IN_SECONDS, $config->get_setting( 'decay' ) );
+			$this->assertNull( $config->get_setting( 'vendor/logo_url' ) );
+			$this->assertSame( 0, $calls );
+
+			$this->assertSame( 'https://assets.example.test/vendor-1/assets/trustedlogin.css', $config->get_setting( 'paths/css' ) );
+			$this->assertSame( 'https://assets.example.test/vendor-2/assets/trustedlogin.js', $config->get_setting( 'paths/js' ) );
+			$paths = $config->get_setting( 'paths' );
+			$this->assertSame( 'https://assets.example.test/vendor-3/assets/trustedlogin.js', $paths['js'] );
+			$defaults = $config->get_default_settings();
+			$this->assertSame( 'https://assets.example.test/vendor-4/assets/trustedlogin.css', $defaults['paths']['css'] );
+		} finally {
+			remove_filter( 'plugins_url', $filter, 10 );
+		}
+	}
+
 	/**
-	 * @covers \TrustedLogin\Config::__construct
-	 * @covers \TrustedLogin\Config::validate
+	 * @see \TrustedLogin\Config::__construct
+	 * @see \TrustedLogin\Config::validate
 	 */
 	public function test_config_vendor_stuff() {
 
@@ -54,8 +83,8 @@ class TrustedLoginConfigTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @covers \TrustedLogin\Config::__construct
-	 * @covers \TrustedLogin\Config::validate
+	 * @see \TrustedLogin\Config::__construct
+	 * @see \TrustedLogin\Config::validate
 	 */
 	public function test_config_urls() {
 
@@ -94,8 +123,8 @@ class TrustedLoginConfigTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @covers \TrustedLogin\Config::__construct
-	 * @covers \TrustedLogin\Config::validate
+	 * @see \TrustedLogin\Config::__construct
+	 * @see \TrustedLogin\Config::validate
 	 */
 	public function test_config_namespace_length() {
 
@@ -144,7 +173,7 @@ class TrustedLoginConfigTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @covers \TrustedLogin\Config::__construct
+	 * @see \TrustedLogin\Config::__construct
 	 * @expectedException \TypeError
 	 * @expectedExceptionCode 406
 	 */
@@ -154,7 +183,7 @@ class TrustedLoginConfigTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @covers \TrustedLogin\Config::__construct
+	 * @see \TrustedLogin\Config::__construct
 	 * @expectedException \Exception
 	 * @expectedExceptionCode 400
 	 */
@@ -165,7 +194,7 @@ class TrustedLoginConfigTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @covers \TrustedLogin\Config::__construct
+	 * @see \TrustedLogin\Config::__construct
 	 * @expectedException \Exception
 	 * @expectedExceptionCode 400
 	 */
@@ -176,7 +205,7 @@ class TrustedLoginConfigTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @covers \TrustedLogin\Config::__construct
+	 * @see \TrustedLogin\Config::__construct
 	 * @expectedException \Exception
 	 * @expectedExceptionCode 400
 	 */
@@ -187,7 +216,7 @@ class TrustedLoginConfigTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @covers \TrustedLogin\Config::get_setting()
+	 * @see \TrustedLogin\Config::get_setting()
 	 */
 	public function test_get_setting() {
 
@@ -249,7 +278,7 @@ class TrustedLoginConfigTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @covers Config::get_expiration_timestamp
+	 * @see Config::get_expiration_timestamp
 	 */
 	function test_get_expiration_timestamp() {
 
@@ -282,7 +311,7 @@ class TrustedLoginConfigTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @covers Config::get_setting
+	 * @see Config::get_setting
 	 * Test the "create_ticket" setting.
 	 */
 	function test_get_setting_create_ticket() {
@@ -323,7 +352,7 @@ class TrustedLoginConfigTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @covers \TrustedLogin\Config::validate
+	 * @see \TrustedLogin\Config::validate
 	 *
 	 * When clone_role is false, the SDK uses the integrator's existing
 	 * role directly — caps/add and caps/remove are forbidden because
@@ -357,7 +386,7 @@ class TrustedLoginConfigTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @covers \TrustedLogin\Config::validate
+	 * @see \TrustedLogin\Config::validate
 	 *
 	 * caps/remove under clone_role:false is the same hazard as caps/add —
 	 * removing a cap would strip it from every user with that role.

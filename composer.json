@@ -57,7 +57,21 @@
     ],
     "test": "phpunit",
     "test:unit": "phpunit --configuration=phpunit-unit.xml",
-    "test:integration": "phpunit --configuration=phpunit.xml.dist"
+    "test:integration": "phpunit --configuration=phpunit.xml.dist",
+    "test:compat": "tests/compat/run.sh",
+    "test:compat:static": "tests/compat/static.sh",
+    "test:coverage": [
+      "Composer\\Config::disableProcessTimeout",
+      "tests/quality/run.sh coverage"
+    ],
+    "test:mutation": [
+      "Composer\\Config::disableProcessTimeout",
+      "tests/quality/run.sh mutation"
+    ],
+    "test:quality": [
+      "Composer\\Config::disableProcessTimeout",
+      "tests/quality/run.sh all"
+    ]
   },
   "config": {
     "allow-plugins": {

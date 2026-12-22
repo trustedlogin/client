@@ -36,6 +36,43 @@ If `WP_TESTS_DIR` isn't set, `tests/bootstrap.php` will fail loudly. Bootstrap a
 
 > Why no Docker wrapper here: the test infra is intentionally TrustedLogin-native. If you maintain a multi-PHP-version Docker setup elsewhere, run it from outside the repo against `composer test:unit` / `composer test:integration` — but nothing in this repo's tooling depends on it.
 
+### Tests of the lines a branch changes
+
+Two reports say whether the tests guard the lines a branch changes in `src/`. Run them before opening a pull request that changes `src/`.
+
+```bash
+composer test:coverage   # which changed lines no test runs
+composer test:mutation   # which small breaks to the changed lines no test catches
+composer test:quality    # both, with one run of the tests
+```
+
+Each compares the working tree with `origin/develop`. Name another base after `--`: `composer test:quality -- origin/main`. Run `git fetch` first so the base is current.
+
+- **Coverage** runs the integration suite on multisite and on a single site, then the unit suite, and lists the changed lines none of them ran. A line that only one of the three ran is listed too.
+- **Mutation testing** uses [Infection](https://infection.github.io/). It makes one small change at a time to a changed line (`true` becomes `false`, `>` becomes `>=`, a call is removed) and runs the multisite tests that reach the line. A change no test notices is listed as "not caught". Write a test that fails on it, or decide that no user or integrator could see the difference (log text, a cast).
+
+Both reports read `git diff`:
+
+- `git add` a new file before the run, or neither report sees it.
+- A renamed file counts as a new file, so all of its lines are reported.
+- A branch that only removes lines has nothing to measure.
+
+They need the integration suite's setup, git, PHP with Xdebug or PCOV, and PHP 8.3 or newer for Infection. Run them on the host: the wp-env test container has no git. The first mutation run downloads the pinned Infection release to `tests/quality/.cache/` and checks its checksum.
+
+| Setting | Meaning | Default |
+|---|---|---|
+| `TL_PHP` | PHP that runs the tests | `php` |
+| `TL_INFECTION_PHP` | PHP that runs Infection and the tests of each mutant | `TL_PHP` |
+| `TL_INFECTION` | Infection to run | the pinned release |
+| `TL_THREADS` | Test runs at one time during mutation testing | `max` |
+| `TL_TOTALS_ONLY` | `1` prints the totals without file names, lines or mutants | off |
+
+The `Test quality` workflow runs both reports on pull requests that change `src/` and writes the numbers to the run's summary. The run is public, so it sets `TL_TOTALS_ONLY`; run the commands locally to see the lines. A low number never fails the check.
+
+A test run that sets `TEST_TOKEN` gets its own database tables through `tests/quality/wp-tests-config.php`. `tests/quality/run.sh` sets it for each integration suite, and Infection for each of its test runs. The names are the same in every checkout, so two checkouts that run the reports at the same time need separate databases. Each run leaves its `wptests_<token>_` tables in the database, and the next run reuses them.
+
+`tests/quality/selftest.sh` checks the two report scripts against a sample repository and a sample Infection log. Run it after changing `tests/quality/changed-lines.php` or `tests/quality/mutants.php`.
+
 ### Linting + static analysis
 
 ```bash
@@ -146,6 +183,8 @@ ANSI escape sequences from PHPUnit's progress bar can confuse some shell environ
 ### Annotations
 
 Tests can group via `@group <name>` on the docblock. Existing groups: `@group login-attempts`, `@group unit`. Filter by group on the command line with `--group <name>`.
+
+Name the code a test exercises with `@see`. `@covers` limits recorded coverage to the code it names, so every other line the test runs reads as untested. The `Test annotations` check fails a pull request whose tests use `@covers`, and `tests/quality/run.sh` stops for the same reason.
 
 ## Stub patterns for the unit suite
 
@@ -348,10 +387,11 @@ For `test-grant-security.php` style integration tests, the real-Client pattern h
 
 ### Multisite test-environment quirks
 
-`WP_TESTS_MULTISITE=1` is set in `phpunit.xml.dist`. That means:
+`phpunit.xml.dist` sets `WP_MULTISITE=1`, so the integration tests run on multisite by default. That means:
 
 - A user created with `factory()->user->create(['role' => 'administrator'])` is a regular site admin without `delete_users`. In multisite, that cap requires super-admin. Tests that exercise revoke / delete must call `grant_super_admin($user_id)` after `wp_set_current_user`.
 - `email_exists()` checks the network-wide users table, so support-user creation with the same vendor email collides across sites.
+- `WP_MULTISITE=0 vendor/bin/phpunit` runs them on a single site, and CI runs both. A test that needs a second site skips itself there.
 
 ### `SupportUser::get()` identifier-length contract
 
@@ -396,13 +436,14 @@ Returning `false` from `wp_redirect` skips the actual `header()` call and lets t
 
 ## Test layering — what goes where
 
-The suite is split across three layers, and each layer has a specific job. When picking where to put a new test, ask: **does this test require the production wire path, or is it really an integration test?**
+The suite is split across four layers, and each layer has a specific job. When picking where to put a new test, ask: **does this test require the production wire path, or is it really an integration test?**
 
 | Layer | Lives in | Tests | Use when |
 |---|---|---|---|
 | Unit | `tests/Unit/` (own bootstrap) | Isolated PHP logic, no WP | Pure functions, parsing, data shape |
 | Integration | `tests/test-*.php` (PHPUnit + WP_UnitTestCase) | SDK behavior in real WP | "Does this method do the right thing in PHP?" |
 | E2E | `tests/e2e/tests/*.spec.ts` (Playwright + Apache + wp-cron) | Production wire path | "Does this work for a real admin in a browser, or when wp-cron actually fires?" |
+| Compatibility | `tests/compat/` (Docker, PHP 5.6) | The SDK on the oldest WordPress versions | "Does a page still load, and is access still removed, on WordPress 4.1?" |
 
 ### When something belongs in PHPUnit, not e2e
 

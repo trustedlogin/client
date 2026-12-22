@@ -8,7 +8,8 @@
 	convertWarningsToExceptions="true"
 	>
 	<php>
-		<const name="WP_TESTS_MULTISITE" value="1" />
+		<!-- Run with WP_MULTISITE=0 in the environment to test a single site. -->
+		<env name="WP_MULTISITE" value="1" />
 	</php>
 	<testsuites>
 		<testsuite name="default">

@@ -22,6 +22,7 @@ tests/                  export-ignore
 phpunit.xml.dist        export-ignore
 phpunit-unit.xml        export-ignore
 .phpunit-watcher.yml    export-ignore
+infection.json5         export-ignore
 
 # Static-analysis tooling configs.
 .phpcs.xml.dist         export-ignore
