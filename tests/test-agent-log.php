@@ -128,6 +128,31 @@ class TrustedLoginAgentLogTest extends AgentTestCase {
 		$this->assertSame( $ids, $seen );
 	}
 
+	public function test_the_older_calls_of_an_access_on_a_later_page_can_be_opened() {
+		global $wpdb;
+
+		for ( $i = 0; $i < 45; $i++ ) {
+			$this->mint();
+		}
+
+		$wpdb->query( $wpdb->prepare( "UPDATE {$this->agent->storage()->table( 'grants' )} SET status = 'ended', ended_at = %d, end_emailed = 1", time() ) );
+		$_GET['tl_agent_list_page'] = '2';
+
+		preg_match( '/data-grant="([0-9a-f]+)"/', $this->agent->screen()->top_html( array(), '' ), $match );
+
+		for ( $i = 0; $i < 30; $i++ ) {
+			$this->agent->ledger()->write( $match[1], 'denied', 'denied:' . $i );
+		}
+
+		preg_match( '/href="([^"]*tl_agent_log_page=2[^"]*)"/', $this->agent->screen()->top_html( array(), '' ), $link );
+		parse_str( (string) wp_parse_url( html_entity_decode( $link[1] ), PHP_URL_QUERY ), $_GET );
+
+		$html = $this->agent->screen()->top_html( array(), '' );
+
+		$this->assertStringContainsString( 'data-grant="' . $match[1] . '"', $html );
+		$this->assertStringContainsString( '<details id="tl-agent-log-' . $match[1] . '" open>', $html );
+	}
+
 	public function test_end_all_is_offered_when_the_open_access_is_on_another_page() {
 		for ( $i = 0; $i < 21; $i++ ) {
 			$this->mint();

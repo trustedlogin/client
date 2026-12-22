@@ -88,7 +88,13 @@ final class CallLog {
 		}
 
 		$html .= '</tbody></table>';
-		$html .= self::pager( $page, $total, self::PER_PAGE, 'tl_agent_log_page', array( 'tl_agent_log' => $id ), 'tl-agent-log-' . $id, $title );
+		$args  = array_filter(
+			array(
+				'tl_agent_list_page' => self::query_arg( 'tl_agent_list_page' ),
+				'tl_agent_log'       => $id,
+			)
+		);
+		$html .= self::pager( $page, $total, self::PER_PAGE, 'tl_agent_log_page', $args, 'tl-agent-log-' . $id, $title );
 
 		$denied = (int) $row['denied_count'];
 		if ( $denied > 0 ) {
