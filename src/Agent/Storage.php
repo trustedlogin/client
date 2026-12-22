@@ -22,7 +22,15 @@ if ( ! defined( 'ABSPATH' ) ) {
  */
 final class Storage {
 
+	/**
+	 * Version of the tables this copy creates. Later versions only add
+	 * columns and indexes, so a copy also works with tables that a newer copy
+	 * in another plugin of the same vendor created.
+	 */
 	const SCHEMA_VERSION = '6';
+
+	/** Seconds until a database check that failed runs again. */
+	const RECHECK_SECONDS = 300;
 
 	const RETENTION_DAYS = 90;
 
@@ -114,7 +122,7 @@ final class Storage {
 
 		$status = get_option( $this->option( 'agent_status' ) );
 
-		if ( self::SCHEMA_VERSION !== get_option( $this->option( 'agent_schema' ) ) || ! is_array( $status ) ) {
+		if ( $this->schema_is_older() || ! is_array( $status ) ) {
 			return __( 'Agent access has not been set up on this site yet.', 'trustedlogin' );
 		}
 
@@ -123,6 +131,15 @@ final class Storage {
 		}
 
 		return '';
+	}
+
+	/**
+	 * Whether the tables are missing or older than this copy needs.
+	 *
+	 * @return bool
+	 */
+	private function schema_is_older(): bool {
+		return version_compare( (string) get_option( $this->option( 'agent_schema' ), '0' ), self::SCHEMA_VERSION, '<' );
 	}
 
 	/**
@@ -182,24 +199,65 @@ final class Storage {
 
 	/**
 	 * Creates or migrates the tables when needed, then checks engine,
-	 * autocommit and statement shapes. Stores the result.
+	 * autocommit and statement shapes. Stores the result. A failed check runs
+	 * again after five minutes, so a site works once its owner fixed the cause.
 	 *
-	 * @param bool $force Re-run the checks even when the schema is current.
+	 * @param bool $force Re-run the checks also when they passed.
 	 *
 	 * @return string Empty on success, otherwise why agents are unavailable.
 	 */
 	public function install( bool $force = false ): string {
-		global $wpdb;
-
 		if ( ! $this->names_fit() ) {
 			return $this->unavailable_reason();
 		}
 
-		$current = get_option( $this->option( 'agent_schema' ) );
+		$is_older   = $this->schema_is_older();
+		$status     = get_option( $this->option( 'agent_status' ) );
+		$is_settled = is_array( $status ) && ( ! empty( $status['ok'] ) || time() - (int) $status['checked_at'] < self::RECHECK_SECONDS );
 
-		if ( ! $force && self::SCHEMA_VERSION === $current && is_array( get_option( $this->option( 'agent_status' ) ) ) ) {
+		if ( ! $force && ! $is_older && $is_settled ) {
 			return $this->unavailable_reason();
 		}
+
+		// Tables from a newer copy stay as they are: dbDelta() would change their columns back.
+		if ( $is_older || self::SCHEMA_VERSION === get_option( $this->option( 'agent_schema' ) ) ) {
+			$this->create_tables();
+			update_option( $this->option( 'agent_schema' ), self::SCHEMA_VERSION, false );
+		}
+
+		return $this->store_check();
+	}
+
+	/**
+	 * Checks the tables and stores the result.
+	 *
+	 * @return string Empty on success, otherwise why agents are unavailable.
+	 */
+	private function store_check(): string {
+		$reason = $this->check();
+
+		update_option(
+			$this->option( 'agent_status' ),
+			array(
+				'ok'         => '' === $reason,
+				'reason'     => $reason,
+				'checked_at' => time(),
+			),
+			false
+		);
+
+		return $reason;
+	}
+
+	/**
+	 * Creates the tables, or adds what an older version of them lacks.
+	 *
+	 * @return void
+	 */
+	private function create_tables(): void {
+		global $wpdb;
+
+		$current = get_option( $this->option( 'agent_schema' ) );
 
 		require_once ABSPATH . 'wp-admin/includes/upgrade.php';
 
@@ -325,21 +383,6 @@ final class Storage {
 				$this->option( 'keyfetch' )
 			)
 		);
-
-		$reason = $this->check();
-
-		update_option( $this->option( 'agent_schema' ), self::SCHEMA_VERSION, false );
-		update_option(
-			$this->option( 'agent_status' ),
-			array(
-				'ok'         => '' === $reason,
-				'reason'     => $reason,
-				'checked_at' => time(),
-			),
-			false
-		);
-
-		return $reason;
 	}
 
 	/**

@@ -171,6 +171,60 @@ class TrustedLoginAgentLimitsTest extends AgentTestCase {
 		$this->assertSame( '', $this->agent->storage()->install( true ) );
 	}
 
+	public function test_a_failed_database_check_runs_again_after_five_minutes() {
+		$storage = $this->agent->storage();
+		$grant   = $this->mint( array( 'get-settings' ) );
+		$failed  = array(
+			'ok'         => false,
+			'reason'     => 'The database check failed.',
+			'checked_at' => time() - 290,
+		);
+
+		update_option( $storage->option( 'agent_status' ), $failed );
+		$this->agent->cron();
+		$this->assertSame( 'The database check failed.', $storage->unavailable_reason() );
+
+		$failed['checked_at'] = time() - 300;
+		update_option( $storage->option( 'agent_status' ), $failed );
+		$this->agent->cron();
+		$this->assertSame( '', $storage->unavailable_reason() );
+		$this->assertSame( 200, $this->call( $grant, 'get-settings' )[0] );
+	}
+
+	public function test_a_site_with_tables_from_a_newer_copy_keeps_them_and_answers() {
+		global $wpdb;
+
+		$storage = $this->agent->storage();
+		$grants  = $storage->table( 'grants' );
+		$grant   = $this->mint( array( 'get-settings' ) );
+		$newer   = (string) ( 1 + (int) $storage::SCHEMA_VERSION );
+
+		$wpdb->query( "ALTER TABLE {$grants} MODIFY reference varchar(180) NOT NULL DEFAULT 'newer', ADD from_newer int NOT NULL DEFAULT 7" );
+		update_option( $storage->option( 'agent_schema' ), $newer );
+		$table = $wpdb->get_row( "SHOW CREATE TABLE {$grants}", ARRAY_N )[1];
+
+		$this->assertSame( 200, $this->call( $grant, 'get-settings' )[0] );
+
+		$this->agent->cron();
+		$this->assertSame( '', $storage->install( true ) );
+
+		$this->assertSame( $newer, get_option( $storage->option( 'agent_schema' ) ) );
+		$this->assertSame( $table, $wpdb->get_row( "SHOW CREATE TABLE {$grants}", ARRAY_N )[1] );
+		$this->assertSame( 200, $this->call( $grant, 'get-settings' )[0] );
+	}
+
+	public function test_a_site_with_older_tables_answers_after_the_update() {
+		$storage = $this->agent->storage();
+		$grant   = $this->mint( array( 'get-settings' ) );
+
+		update_option( $storage->option( 'agent_schema' ), '5' );
+		$this->assertSame( 'not_configured', $this->call( $grant, 'get-settings' )[1]['code'] );
+
+		$this->agent->cron();
+		$this->assertSame( 200, $this->call( $grant, 'get-settings' )[0] );
+		$this->assertSame( $storage::SCHEMA_VERSION, get_option( $storage->option( 'agent_schema' ) ) );
+	}
+
 	public function test_the_admin_who_granted_access_gets_one_email_when_it_ends() {
 		$grant = $this->mint( array( 'get-settings' ), array( 'reference' => 'TICKET-MAIL' ) );
 
