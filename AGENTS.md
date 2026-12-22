@@ -141,6 +141,23 @@ Because the SQL and the result can still change, check every user a query return
 
 A change to a lookup or to an identifier read needs a test that fails without it. Run the tests on multisite (the default) and on single site (see `tests/AGENTS.md`, Multisite test-environment quirks).
 
+## Agent access
+
+`src/Agent` needs **PHP 7.2 and WordPress 5.7**, so it may use newer PHP and WordPress features than the rest of the SDK. Its files load only when the site has both and the vendor set `agent/enabled` to `true`; `Client::agent_supported()` and the constructor of `Client` decide that. Keep every name in `src/Agent` out of code that runs on other sites. `Client::agent()` loads the module on request, so a vendor can remove the agent tables after turning agent access off.
+
+The tests are `tests/test-agent-*.php`, in the integration suite and in the group `agent`:
+
+```bash
+vendor/bin/phpunit --group agent                                  # multisite
+WP_MULTISITE=0 vendor/bin/phpunit --group agent                   # single site
+vendor/bin/phpunit --filter TrustedLoginAgentRouteTest            # one class
+composer lint:agent-compat                                        # PHP 7.2 syntax
+```
+
+They need `WP_TESTS_DIR` like the other integration tests (`tests/AGENTS.md`). Run both, because `tl-php-errors` is offered only on a single site. `tests/AGENTS.md`, Agent tests, explains how to write one.
+
+`tests/agent-local/sdk-agent-run.sh` drives the Grant Support Access page in a browser. It needs a local customer site in Docker, so CI does not run it.
+
 ## Testing traps
 
 - **`update_user_option()` prefixes the meta key with the blog name unless you pass `$global = true`.** `SupportUser::setup()` passes it for the identifier and site-hash keys but not for `expires`/`created_by`. A fixture that seeds meta without the flag writes `wp_tl_{ns}_id` while the code queries `tl_{ns}_id`, so `get_all()` returns nothing and the test fails for a reason that has nothing to do with the code under test.
@@ -183,9 +200,10 @@ Two rules, so an old site is never broken and never keeps a support user it shou
 
 **Every call to a WordPress function or method newer than 4.1 needs a guard**, also in code that only runs on 4.5+. Put the fallback in `Utils` when more than one place needs it. Use `Utils::doing_ajax()`, `Utils::doing_cron()`, `Utils::parse_url()` and `Utils::get_url_part()` instead of `wp_doing_ajax()` (4.7), `wp_doing_cron()` (4.8), `wp_parse_url()` (4.4) and its component argument (4.7). Read the version with `Utils::get_wp_version()`, because plugins that hide the version overwrite the global.
 
-Two checks run on every PR that changes the SDK (`.github/workflows/oldest-wordpress.yml`):
+Three checks run on every PR that changes the SDK (`.github/workflows/oldest-wordpress.yml`):
 
-- `composer test:compat:static` runs PHPStan against the WordPress 4.1 source and fails on any unguarded newer function or method.
-- `composer test:compat` runs the SDK on WordPress 4.1, 4.4 and 4.5 with PHP 5.6 in Docker: every page loads, and expiry, revoking and uninstalling remove the support user. Pass versions to run others: `composer test:compat -- 4.3`.
+- `composer test:compat:static` runs PHPStan against the WordPress 4.1 source and fails on any unguarded newer function or method. It checks `src/Agent` against WordPress 5.7.
+- `composer test:compat` runs the SDK on WordPress 4.1, 4.4, 4.5 and 5.7 with PHP 5.6 in Docker: every page loads, expiry, revoking and uninstalling remove the support user, and no agent code loads. Pass versions to run others: `composer test:compat -- 4.3`.
+- The agent tests run on WordPress 5.7 with PHP 7.2.
 
 **Raising the 4.5 minimum** can happen in a minor release, never in a patch. Change `MINIMUM_WP_VERSION`, `minimum_supported_wp_version` in `.phpcs.xml.dist`, the default versions in `tests/compat/run.sh`, the changelog, the README and the docs site together. Raising 4.1 or the PHP minimum needs a major release.

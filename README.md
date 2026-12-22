@@ -30,8 +30,8 @@ Make sure to install [wp-env](https://developer.wordpress.org/block-editor/refer
 - `composer format` Fixes any code that is able to be automatically fixed
 - `composer test` Runs PHPUnit tests
 - `composer phpstan` Runs PHPStan static analysis
-- `composer test:compat` Runs the SDK on WordPress 4.1, 4.4 and 4.5 (needs Docker)
-- `composer test:compat:static` Finds calls to functions that WordPress 4.1 doesn't have
+- `composer test:compat` Runs the SDK on WordPress 4.1, 4.4, 4.5 and 5.7 with PHP 5.6 (needs Docker)
+- `composer test:compat:static` Finds calls to functions that WordPress 4.1 doesn't have, or 5.7 for agent access
 
 #### WordPress 4.5+ support
 

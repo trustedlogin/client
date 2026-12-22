@@ -36,6 +36,24 @@ If `WP_TESTS_DIR` isn't set, `tests/bootstrap.php` will fail loudly. Bootstrap a
 
 > Why no Docker wrapper here: the test infra is intentionally TrustedLogin-native. If you maintain a multi-PHP-version Docker setup elsewhere, run it from outside the repo against `composer test:unit` / `composer test:integration` — but nothing in this repo's tooling depends on it.
 
+### Agent tests
+
+`tests/test-agent-*.php` test agent access. Extend `TrustedLogin\Tests\Helpers\AgentTestCase`: before each test it starts a vendor's plugin with agent access on (`$this->client`, `$this->agent`), creates the agent tables, publishes a signing key and logs in the administrator.
+
+| To do this | Use |
+|---|---|
+| Create a grant | `$this->mint( $operations, $changes )` |
+| Create one on the Grant form, with support access | `$this->grant_with_agent( $operations )` |
+| Send a signed call | `$this->call( $grant, $operation, $input )`, which returns the HTTP status, decoded body and raw body |
+| Send calls at the same time, or change something while one runs | `$this->call_at_once( $signed_calls, $during )` |
+| Read what the site recorded | `$this->grant_row( $id )`, `$this->event_names( $id )`, `$this->mails` |
+
+- **Calls go through the site's REST server in the test's process**, with real headers, body and signature. `call_at_once()` starts a PHP process for each call (`tests/Helpers/agent-process.php`), because calls in one process can't overlap.
+- **There is no transaction around a test.** The agent module needs each statement committed, and other processes read the rows. `AgentTestCase` puts back the options, users and user meta and drops the agent tables. A test that writes to another table cleans it up itself.
+- **Nothing reaches the network.** `AgentSite::answer()` answers for the vendor's site, the TrustedLogin service and the site itself, and blocks the rest. Add an answer there when the SDK sends a new kind of request.
+- **A value that two processes share goes through `AgentSite::read()` and `AgentSite::write()`.** `get_option()` returns what this process has cached.
+- **To run them on the oldest versions**, use PHP 7.2 and WordPress 5.7 in a copy of the repository, and run `tests/compat/agent-dependencies.sh` there first. The test library of WordPress 5.7 knows `setUp()` and not `set_up()`.
+
 ### Tests of the lines a branch changes
 
 Two reports say whether the tests guard the lines a branch changes in `src/`. Run them before opening a pull request that changes `src/`.
@@ -182,7 +200,7 @@ ANSI escape sequences from PHPUnit's progress bar can confuse some shell environ
 
 ### Annotations
 
-Tests can group via `@group <name>` on the docblock. Existing groups: `@group login-attempts`, `@group unit`. Filter by group on the command line with `--group <name>`.
+Tests can group via `@group <name>` on the docblock. Existing groups: `@group agent`, `@group login-attempts`, `@group unit`. Filter by group on the command line with `--group <name>`.
 
 Name the code a test exercises with `@see`. `@covers` limits recorded coverage to the code it names, so every other line the test runs reads as untested. The `Test annotations` check fails a pull request whose tests use `@covers`, and `tests/quality/run.sh` stops for the same reason.
 
@@ -443,7 +461,7 @@ The suite is split across four layers, and each layer has a specific job. When p
 | Unit | `tests/Unit/` (own bootstrap) | Isolated PHP logic, no WP | Pure functions, parsing, data shape |
 | Integration | `tests/test-*.php` (PHPUnit + WP_UnitTestCase) | SDK behavior in real WP | "Does this method do the right thing in PHP?" |
 | E2E | `tests/e2e/tests/*.spec.ts` (Playwright + Apache + wp-cron) | Production wire path | "Does this work for a real admin in a browser, or when wp-cron actually fires?" |
-| Compatibility | `tests/compat/` (Docker, PHP 5.6) | The SDK on the oldest WordPress versions | "Does a page still load, and is access still removed, on WordPress 4.1?" |
+| Compatibility | `tests/compat/` (Docker, PHP 5.6) | The SDK on the oldest WordPress and PHP versions | "Does a page still load, and is access still removed, on WordPress 4.1?" |
 
 ### When something belongs in PHPUnit, not e2e
 
