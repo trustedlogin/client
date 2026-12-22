@@ -133,6 +133,15 @@ final class Guard {
 	}
 
 	/**
+	 * Everything the guard refused.
+	 *
+	 * @return string[] `sql`, `switch_blog`, `output`, `http` or `mail`, each once.
+	 */
+	public function refused(): array {
+		return array_values( array_unique( $this->refused ) );
+	}
+
+	/**
 	 * Blocks every statement that is not a plain read. Blocking a write to a
 	 * transient does not fail the call: WordPress deletes a transient that is
 	 * over when code reads it, and code that reads one often stores it again.
