@@ -151,6 +151,21 @@ class TrustedLoginAgentUninstallTest extends AgentTestCase {
 		$this->assertSame( array( 401, 'unauthorized' ), $this->code_of_call( $grant ) );
 	}
 
+	public function test_the_uninstall_code_of_the_guide_leaves_nothing_at_the_service() {
+		$guide = file_get_contents( dirname( __DIR__ ) . '/docs/agent-access.md' );
+
+		$this->assertSame( 1, preg_match( '/```php\n([^`]*Client::uninstall\([^`]*)```/', $guide, $match ) );
+
+		$this->grant_with_agent();
+		$this->assertCount( 1, AgentSite::read_list( AgentSite::ENVELOPES ) );
+
+		$settings = AgentSite::settings();
+		eval( str_replace( '\ProBlockBuilder\\', '\\', $match[1] ) );
+
+		$this->assertSame( array(), AgentSite::read_list( AgentSite::ENVELOPES ), 'The vendor cannot start a run.' );
+		$this->assertFalse( $this->agent->storage()->installed() );
+	}
+
 	public function test_uninstall_reports_no_tables_on_a_site_without_agent_access() {
 		$this->agent->uninstall();
 

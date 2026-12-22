@@ -283,11 +283,18 @@ add_filter( 'trustedlogin/pro-block-builder/agent/builtin_operations', function 
 
 ## Remove the data
 
-`Client::uninstall()` ends agent access and removes the agent tables, together with everything else the Client stored. If your plugin's `uninstall.php` calls it already, you are done. While another installed plugin of yours with the same namespace uses the tables, they stay.
+`Client::uninstall()` ends agent access and removes the agent tables, together with everything else the Client stored. While another installed plugin of yours with the same namespace uses the tables, they stay.
+
+Call it from your plugin's `uninstall.php`, with the same `Config` your plugin starts the Client with:
 
 ```php
-\ProBlockBuilder\TrustedLogin\Client::uninstall( 'pro-block-builder' );
+// The settings your plugin gives to new Client( $config ).
+$config = new \ProBlockBuilder\TrustedLogin\Config( $settings );
+
+\ProBlockBuilder\TrustedLogin\Client::uninstall( $config );
 ```
+
+Don't pass only the namespace. The API key in the `Config` is needed to tell TrustedLogin that access has ended. Without it, TrustedLogin keeps the details of the access until it expires, your team can still start a run, and every call then fails.
 
 ## Tell your customers
 
