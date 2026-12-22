@@ -370,21 +370,33 @@ class TrustedLoginAgentDatabaseTest extends AgentTestCase {
 
 		$grant = $this->mint();
 		$lost  = 0;
+		$other = new wpdb( DB_USER, DB_PASSWORD, DB_NAME, DB_HOST );
 
 		$this->before_statement(
 			self::STATEMENTS[ $statement ],
-			static function ( $query ) use ( $wpdb, $is_done, &$lost ) {
+			static function ( $query ) use ( $wpdb, $other, $is_done, &$lost ) {
 				if ( $is_done ) {
 					$wpdb->dbh->query( $query );
 				}
 
-				$lost  = $wpdb->dbh->thread_id;
-				$other = new wpdb( DB_USER, DB_PASSWORD, DB_NAME, DB_HOST );
+				$lost = $wpdb->dbh->thread_id;
 				$other->dbh->query( "KILL {$lost}" );
 			}
 		);
 
-		$answer  = $this->call( $grant );
+		// PHP warns about the lost connection, and PHPUnit makes an exception of each warning.
+		$phpunit = set_error_handler(
+			static function ( $level, $message, ...$where ) use ( &$phpunit ) {
+				return 0 === strpos( $message, 'mysqli_' ) || $phpunit( $level, $message, ...$where );
+			}
+		);
+
+		try {
+			$answer = $this->call( $grant );
+		} finally {
+			restore_error_handler();
+		}
+
 		$row     = $this->grant_row( $grant['id'] );
 		$events  = $this->event_names( $grant['id'] );
 		$charged = $this->count_rows( 'admissions', $grant['id'], 'charged = 1' );
