@@ -206,6 +206,8 @@ The guard catches mistakes. It is not a sandbox, and your code can get around it
 
 Everything an action returns goes to your company and to the AI service you named.
 
+Pause Mode on TrustedLogin.com stops new runs and new logins. It does not stop a run that has already called an action, or log out a person who is already on a customer's site. To stop an open run, end it on the Agents screen of the Connector.
+
 ## Test an action
 
 `OperationCheck` runs an action the way an agent's call does: with no user logged in, with the same limits on your code and the same checks of the result. It needs no grant, no Connector and no signature. It compares the site before and after, and reports what your code changed.
