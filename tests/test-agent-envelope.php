@@ -320,6 +320,127 @@ class TrustedLoginAgentEnvelopeTest extends AgentTestCase {
 		$this->assertSame( 'bot', $this->grant_row( $handle['grant_id'] )['actor_policy'] );
 	}
 
+	/**
+	 * Starts the plugin with one more action, whose description has this length.
+	 *
+	 * @param int $length Characters.
+	 */
+	private function start_with_a_long_action( $length ) {
+		$hook = 'trustedlogin/acme-support/agent/register_operations';
+
+		remove_all_actions( $hook );
+		add_action(
+			$hook,
+			static function ( $registrar ) use ( $length ) {
+				$registrar->add(
+					'long-action',
+					array(
+						'label'         => 'Long',
+						'description'   => str_repeat( 'd', $length ),
+						'output_schema' => array(
+							'type'                 => 'object',
+							'additionalProperties' => false,
+							'properties'           => array( 'ok' => array( 'type' => 'boolean' ) ),
+						),
+						'permission'    => '__return_true',
+						'execute'       => '__return_empty_array',
+					)
+				);
+			}
+		);
+
+		$this->client = AgentSite::start();
+		$this->agent  = $this->client->agent();
+	}
+
+	/**
+	 * What the page adds up before the customer grants access: the room in the handle that two actions leave.
+	 *
+	 * @return int Bytes. Less than 0 when they don't fit.
+	 */
+	private function room_left() {
+		$page = new DOMDocument();
+		$page->loadHTML( $this->agent->screen()->grant_option_html(), LIBXML_NOERROR );
+
+		$box   = $page->getElementsByTagName( 'div' )->item( 0 );
+		$sizes = json_decode( $box->getAttribute( 'data-sizes' ), true );
+
+		return (int) $box->getAttribute( 'data-room' ) - $sizes['long-action'] - $sizes['tl-environment'];
+	}
+
+	public function test_a_handle_the_service_would_not_keep_is_not_sealed() {
+		$ticked = array( 'long-action', 'tl-environment' );
+
+		$this->start_with_a_long_action( 100 );
+		$longest = 100 + $this->room_left();
+
+		$this->start_with_a_long_action( $longest );
+		$this->assertSame( 0, $this->room_left() );
+		$this->grant_with_agent( $ticked, 3 * DAY_IN_SECONDS );
+
+		$handle = end( AgentSite::$envelopes )['metaData']['tl_agent'];
+
+		$this->assertSame( $ticked, array_keys( $this->handle()['operations'] ) );
+		$this->assertLessThanOrEqual( 16384, strlen( json_encode( array( 'tl_agent' => $handle ) ) ) );
+		$this->assertGreaterThan( 16380, strlen( json_encode( array( 'tl_agent' => $handle ) ) ) );
+
+		$this->client->revoke_access( 'all' );
+		$this->start_with_a_long_action( $longest + 1 );
+		$this->assertSame( -1, $this->room_left() );
+		$this->assertIsArray( $this->grant_support_access( $ticked, 3 * DAY_IN_SECONDS ), 'Support access works.' );
+
+		$this->assertNull( $this->handle() );
+		$this->assertSame( 0, $this->agent->grants()->count_open() );
+		$this->assertStringContainsString( 'AI agent access was not added: The actions you ticked are too large', $this->agent->screen()->popup_top_html() );
+	}
+
+	/**
+	 * Descriptions are not part of what the customer allowed, so an update of the plugin can make them longer.
+	 */
+	public function test_agent_access_ends_when_it_became_too_large_to_send_again() {
+		$this->start_with_a_long_action( 100 );
+		$grant = $this->grant_with_agent( array( 'long-action' ) );
+		$this->start_with_a_long_action( 20000 );
+
+		// The service still has the envelope with the agent access.
+		AgentSite::$refuse_envelopes = 500;
+		$this->assertFalse( $this->allow_agent( array( 'long-action' ) )['success'] );
+		AgentSite::$refuse_envelopes = 0;
+		$this->assertSame( 'active', $this->grant_row( $grant['id'] )['status'] );
+
+		$this->assertIsArray( $this->grant_support_access() );
+		$this->assertNull( $this->handle() );
+		$this->assertSame( array( 'ended', 'delivery failed' ), array_values( array_intersect_key( $this->grant_row( $grant['id'] ), array_flip( array( 'status', 'end_reason' ) ) ) ) );
+		$this->assertStringContainsString( 'AI agent access ended', $this->agent->screen()->popup_top_html() );
+	}
+
+	public function test_agent_access_ends_when_support_access_is_sent_while_the_agent_tables_do_not_work() {
+		$storage = $this->agent->storage();
+		$grant   = $this->grant_with_agent();
+
+		update_option(
+			$storage->option( 'agent_status' ),
+			array(
+				'ok'         => false,
+				'reason'     => 'The database check failed.',
+				'checked_at' => time(),
+			)
+		);
+		$this->assertIsArray( $this->grant_support_access() );
+
+		$this->assertNull( $this->handle() );
+		$this->assertSame( 'ended', $this->grant_row( $grant['id'] )['status'] );
+	}
+
+	public function test_agent_access_is_sent_again_after_an_update_changes_the_tables() {
+		$grant = $this->grant_with_agent();
+
+		update_option( $this->agent->storage()->option( 'agent_schema' ), '5' );
+		$this->assertIsArray( $this->grant_support_access() );
+
+		$this->assertSame( $grant['id'], $this->handle()['grant_id'] );
+	}
+
 	public function test_no_agent_grant_lasts_longer_than_72_hours() {
 		$this->collect_deliveries();
 		$this->grant_support_access();

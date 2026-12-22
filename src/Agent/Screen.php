@@ -59,6 +59,23 @@ function ( $, ns ) {
 		} ).get();
 	}
 
+	// Why the ticked actions can't be sent. The site checks this too.
+	function problem() {
+		var names = operations();
+		var sizes = $box.data( 'sizes' );
+		var size  = 0;
+
+		names.forEach( function ( name ) {
+			size += sizes[ name ];
+		} );
+
+		if ( size > $box.data( 'room' ) ) {
+			return $box.attr( 'data-too-large' );
+		}
+
+		return names.length ? '' : $box.attr( 'data-choose' );
+	}
+
 	function fields() {
 		return {
 			tl_agent: {
@@ -107,7 +124,7 @@ function ( $, ns ) {
 		$code.find( '[role="status"]' ).text( $( this ).attr( 'data-copied' ) );
 	} );
 
-	// The message can ask for an action to be ticked.
+	// The message can ask for an action to be ticked or unticked.
 	$box.on( 'change', 'input[name="tl_agent[operations][]"]', function () {
 		say( '' );
 	} );
@@ -121,10 +138,12 @@ function ( $, ns ) {
 			return;
 		}
 
-		if ( ! operations().length ) {
+		var text = problem();
+
+		if ( text ) {
 			event.preventDefault();
 			event.stopImmediatePropagation();
-			say( $box.attr( 'data-choose' ) );
+			say( text );
 			$box.find( 'input[name="tl_agent[operations][]"]' ).first().trigger( 'focus' );
 			return;
 		}
@@ -873,12 +892,16 @@ JS;
 
 		$this->enqueue_script();
 
+		$room       = $this->agent->handle_room( $names );
 		$data       = array(
 			'tl-namespace' => $ns,
 			'ajaxurl'      => admin_url( 'admin-ajax.php' ),
 			'nonce'        => wp_create_nonce( 'tl_nonce-' . get_current_user_id() ),
 			'page'         => esc_url_raw( remove_query_arg( array( Endpoint::REVOKE_SUPPORT_QUERY_PARAM, '_wpnonce' ) ) ),
 			'choose'       => __( 'Choose at least one action the agent can run, or untick the AI agent box.', 'trustedlogin' ),
+			'sizes'        => wp_json_encode( $room['sizes'] ),
+			'room'         => (string) $room['room'],
+			'too-large'    => Agent::too_large_text(),
 			'busy'         => __( 'Allowing AI agent access...', 'trustedlogin' ),
 			'failed'       => __( 'AI agent access was not added. Try again in a few minutes.', 'trustedlogin' ),
 		);

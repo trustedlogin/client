@@ -2,7 +2,7 @@
 
 #### 🚀 Added
 
-- Agent access: a customer can let your support team's AI agent, or a bot you run, call read-only actions on their site. You write the actions, and the Client brings three of its own. The customer ticks the ones they allow on the Grant Support Access page, reads every call in a log there, and can pause or end access at any time. Access ends with support access, and after 72 hours at most. A bot needs a code that the customer reads on that page and sends you with the access key. It is off until you turn it on. It requires PHP 7.2, WordPress 5.7 and HTTPS on the customer's site, and TrustedLogin Connector 2.2.0 or newer on yours.
+- Agent access: a customer can let your support team's AI agent, or a bot you run, call read-only actions on their site. You write the actions, and the Client brings three of its own. The customer ticks the ones they allow on the Grant Support Access page, reads every call in a log there, and can pause or end access at any time. Access ends with support access, and after 72 hours at most. It pauses after a time without use that the customer chooses, counted from the agent's first action. A bot needs a code that the customer reads on that page and sends you with the access key. It is off until you turn it on. It requires PHP 7.2, WordPress 5.7 and HTTPS on the customer's site, and TrustedLogin Connector 2.2.0 or newer on yours.
 - [Text for the "External services" part of your plugin's readme](docs/external-services.md), which WordPress.org asks for. It says what TrustedLogin sends, to whom and when, with and without agent access.
 
 #### 🛠 Changed
@@ -31,7 +31,7 @@
 
 #### 💻 Developer Updates
 
-- To turn on agent access, set `agent/enabled` to `true` and name the AI service that reads the results in `agent/ai_provider`. Without that name the customer gets no agent option. `agent/actors` says who may use the access. Register your actions on `trustedlogin/{namespace}/agent/register_operations`. The [guide to agent access](docs/agent-access.md) has an example, the rules for what an action may return, and every setting and filter.
+- To turn on agent access, set `agent/enabled` to `true` and name the AI service that reads the results in `agent/ai_provider`. Without that name the customer gets no agent option. `agent/actors` says who may use the access. Register your actions on `trustedlogin/{namespace}/agent/register_operations`. The [guide to agent access](docs/agent-access.md) has an example, the rules for what an action may return, how large your actions can be together, and every setting and filter.
 - New `TrustedLogin\Agent\OperationCheck` class for your own tests. It runs an agent action and reports the result an agent would get, why there is none, and each table, option and file that your code changed.
 - `Client::uninstall()` also ends agent access and removes its tables. The report has a new `agent_tables` count.
 - Use `Client::is_available( $config )` to hide your own Grant Access links. When plugins share a PHP namespace, check that the method is callable first. See the example in the README.

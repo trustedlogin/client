@@ -159,6 +159,7 @@ Rules for the Grant Support Access page:
 - **Only the customer allows access.** `Agent::map_meta_cap()` refuses the grant capability to every support login, of any vendor. Check that capability for anything that allows, resumes or widens access. A support login may pause and end.
 - **Vendors print the page where they like.** Agent forms post to `admin-post.php` and go back to the page they came from. Use `Screen::page_url()` only for a link in an email or a redirect that has no such page.
 - **"Allow AI agent access" leaves support access as it is.** It has an AJAX action of its own, `tl_{ns}_allow_agent`, which only the copy that acts for agents answers. The Grant action can reach an older copy, which extends support access. `Client::allow_agent()` never creates or extends a support login and never removes one when the request fails.
+- **The customer never has agent access that the vendor did not get.** The service keeps a handle of at most 16 KB (`Agent::MAX_HANDLE_METADATA`), so a larger one is not sealed, and the box adds up the ticked actions before it sends anything. An envelope that goes out without the handle of an open grant ends that grant once the service has it, because it replaces the one with the handle.
 - **A new refusal code, end reason or pause reason needs words** in `CallLog::reason_text()`, `Agent::end_reason_text()` or `CallLog::pause_reason_text()`. `tests/test-agent-log.php` fails for a refusal code without them.
 
 Rules for `Route` and the statements it runs:

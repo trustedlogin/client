@@ -40,6 +40,12 @@ final class Agent {
 	const ENVELOPE_META_KEY = 'tl_agent';
 
 	/**
+	 * The largest metadata with only the handle in it that the TrustedLogin
+	 * service always keeps, in bytes of PHP's JSON text.
+	 */
+	const MAX_HANDLE_METADATA = 16384;
+
+	/**
 	 * Seconds a run check-in waits for the TrustedLogin service. The service
 	 * tries its own database for up to 6 seconds before it answers. A check-in
 	 * that gives up sooner can be counted there and fail here.
@@ -157,6 +163,14 @@ final class Agent {
 	 * @var string
 	 */
 	private $sent_handle = '';
+
+	/**
+	 * Whether the envelope this request sends lacks the handle of an open
+	 * grant.
+	 *
+	 * @var bool
+	 */
+	private $is_handle_missing = false;
 
 	/**
 	 * Constructor.
@@ -1192,7 +1206,7 @@ final class Agent {
 		$kept        = is_array( $answer ) && isset( $answer['metaDataKept'] ) ? $answer['metaDataKept'] : null;
 
 		if ( is_array( $kept ) && ! in_array( self::ENVELOPE_META_KEY, $kept, true ) ) {
-			$this->on_handle_lost();
+			$this->end_unreachable( __( 'TrustedLogin could not store the AI agent access, so agents can\'t use this site. Support access works. You can allow the agent again later.', 'trustedlogin' ) );
 		}
 
 		return $response;
@@ -1200,12 +1214,14 @@ final class Agent {
 
 	/**
 	 * Ends the agent access of the support login, because the TrustedLogin
-	 * service stored its envelope without the handle. The vendor can't start
-	 * a run on this site then, also not with an earlier grant.
+	 * service has its envelope without the handle. The vendor can't start a
+	 * run on this site then, also not with an earlier grant.
+	 *
+	 * @param string $text What the customer reads.
 	 *
 	 * @return void
 	 */
-	private function on_handle_lost(): void {
+	private function end_unreachable( string $text ): void {
 		$this->on_envelope_refused();
 
 		$support = $this->active_support();
@@ -1214,7 +1230,7 @@ final class Agent {
 			$this->grants->end_with_support( $support['id'], 0, 'delivery failed' );
 		}
 
-		$this->screen->flash( 'error', __( 'TrustedLogin could not store the AI agent access, so agents can\'t use this site. Support access works. You can allow the agent again later.', 'trustedlogin' ) );
+		$this->screen->flash( 'error', $text );
 	}
 
 	/**
@@ -1231,11 +1247,17 @@ final class Agent {
 
 	/**
 	 * Ends the earlier grants of the support login once the TrustedLogin
-	 * service has the envelope with the grant this request made.
+	 * service has the envelope with the grant this request made, or all of
+	 * them when the envelope has no handle.
 	 *
 	 * @return void
 	 */
 	public function on_envelope_taken(): void {
+		if ( $this->is_handle_missing ) {
+			$this->is_handle_missing = false;
+			$this->end_unreachable( __( 'AI agent access ended, because this site could not send it to the support team again. Support access works. You can allow the agent again.', 'trustedlogin' ) );
+		}
+
 		if ( $this->undelivered ) {
 			$this->grants->replace_for_support( (string) $this->undelivered['support_id'], (string) $this->undelivered['id'] );
 			$this->undelivered = null;
@@ -1253,7 +1275,8 @@ final class Agent {
 	 * @return mixed
 	 */
 	public function envelope_meta( $metadata ) {
-		$this->undelivered = null;
+		$this->undelivered       = null;
+		$this->is_handle_missing = false;
 
 		if ( ! is_array( $metadata ) || ! $this->is_owner() ) {
 			return $metadata;
@@ -1279,21 +1302,23 @@ final class Agent {
 			}
 		}
 
-		if ( ! $this->storage->ready() ) {
+		if ( ! $this->storage->installed() ) {
 			return $metadata;
 		}
 
-		$row = $this->undelivered ?? $this->grants->open_for_support( $support['id'] );
+		$problem = $this->storage->install();
+		$row     = $this->undelivered ?? $this->grants->open_for_support( $support['id'] );
 
 		if ( ! $row ) {
 			return $metadata;
 		}
 
 		$this->registry->load();
-		$sealed = $this->seal_handle( $row );
+		$sealed = '' === $problem ? $this->seal_handle( $row ) : new WP_Error( 'not_configured', $problem );
 
 		if ( is_wp_error( $sealed ) ) {
 			$this->logging->log( 'Agent grant handle not added to the envelope: ' . $sealed->get_error_code(), __METHOD__, 'error' );
+			$this->is_handle_missing = true;
 			return $metadata;
 		}
 
@@ -1363,24 +1388,99 @@ final class Agent {
 			return new WP_Error( 'no_operations', __( 'This site no longer offers any of the allowed actions.', 'trustedlogin' ) );
 		}
 
-		$sealed = $this->seal(
-			array(
-				'actor_policy'       => (string) $row['actor_policy'],
-				'agent_code'         => (string) $row['agent_code'],
-				'audience'           => (string) $row['audience'],
-				'blog_id'            => (int) $row['blog_id'],
-				'expires_at'         => (int) $row['expires_at'],
-				'grant_id'           => (string) $row['id'],
-				'inactivity_seconds' => (int) $row['inactivity_seconds'],
-				'key_id'             => (string) $row['key_id'],
-				'ns'                 => $this->ns(),
-				'operations'         => (object) $defs,
-				'site_url'           => Codec::normalize_audience( get_site_url() ),
-				'v'                  => 1,
-			)
-		);
+		$handle = $this->handle( $row, $defs );
+
+		if ( strlen( Codec::canonical_json( $handle ) ) > self::max_handle_size() ) {
+			return new WP_Error( 'handle_too_large', self::too_large_text() );
+		}
+
+		$sealed = $this->seal( $handle );
 
 		return is_wp_error( $sealed ) ? $sealed : Codec::b64url_encode( $sealed );
+	}
+
+	/**
+	 * What the vendor needs to call a grant.
+	 *
+	 * @param array $row  Grant row.
+	 * @param array $defs Operation definitions.
+	 *
+	 * @return array
+	 */
+	private function handle( array $row, array $defs ): array {
+		return array(
+			'actor_policy'       => (string) $row['actor_policy'],
+			'agent_code'         => (string) $row['agent_code'],
+			'audience'           => (string) $row['audience'],
+			'blog_id'            => (int) $row['blog_id'],
+			'expires_at'         => (int) $row['expires_at'],
+			'grant_id'           => (string) $row['id'],
+			'inactivity_seconds' => (int) $row['inactivity_seconds'],
+			'key_id'             => (string) $row['key_id'],
+			'ns'                 => $this->ns(),
+			'operations'         => (object) $defs,
+			'site_url'           => Codec::normalize_audience( get_site_url() ),
+			'v'                  => 1,
+		);
+	}
+
+	/**
+	 * How many bytes a handle can have before it is sealed. Sealing adds a
+	 * fixed number, and base64url makes 4 characters of 3 bytes.
+	 *
+	 * @return int
+	 */
+	private static function max_handle_size(): int {
+		$room = self::MAX_HANDLE_METADATA - strlen( (string) wp_json_encode( array( self::ENVELOPE_META_KEY => '' ) ) );
+
+		return intdiv( $room * 3, 4 ) - SODIUM_CRYPTO_BOX_SEALBYTES;
+	}
+
+	/**
+	 * How many bytes each operation takes in the handle, and how many there
+	 * are for the ones the customer allows. The page adds them up before
+	 * access is granted.
+	 *
+	 * @param string[] $names Registered operations.
+	 *
+	 * @return array{sizes: int[], room: int}
+	 */
+	public function handle_room( array $names ): array {
+		$sizes = array();
+
+		foreach ( $names as $name ) {
+			$op = $this->registry->get( $name );
+
+			// With a comma after it, and without the braces around it.
+			$sizes[ $name ] = strlen( Codec::canonical_json( array( $name => $this->operation_def( $op, $op['hash'] ) ) ) ) - 1;
+		}
+
+		// Values as long as those of a real grant.
+		$row = array(
+			'actor_policy'       => $this->actor_policy(),
+			'agent_code'         => Codec::random_code(),
+			'audience'           => Codec::site_audience(),
+			'blog_id'            => get_current_blog_id(),
+			'expires_at'         => time(),
+			'id'                 => Codec::random_id(),
+			'inactivity_seconds' => Grants::MAX_INACTIVITY,
+			'key_id'             => Codec::key_id( '' ),
+		);
+
+		return array(
+			'sizes' => $sizes,
+			// The last operation has no comma.
+			'room'  => self::max_handle_size() - strlen( Codec::canonical_json( $this->handle( $row, array() ) ) ) + 1,
+		);
+	}
+
+	/**
+	 * Says that the allowed operations don't fit in the handle.
+	 *
+	 * @return string
+	 */
+	public static function too_large_text(): string {
+		return __( 'The actions you ticked are too large to send to the support team together. Untick one or more of them.', 'trustedlogin' );
 	}
 
 	/**

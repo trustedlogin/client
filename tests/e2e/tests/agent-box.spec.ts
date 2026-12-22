@@ -16,7 +16,8 @@ const SCRIPT = SOURCE.match( /<<<'JS'\n([\s\S]*?)\nJS;/ )![ 1 ];
 
 const BOX = `<!doctype html><title>Agent box</title>
 <div class="tl-agent-option" data-tl-namespace="acme" data-ajaxurl="${ SITE }/wp-admin/admin-ajax.php" data-nonce="n1"
-	data-page="${ SITE }/agent-box?allowed" data-choose="Choose at least one action" data-busy="Busy" data-failed="Failed">
+	data-page="${ SITE }/agent-box?allowed" data-choose="Choose at least one action" data-busy="Busy" data-failed="Failed"
+	data-sizes='{"tl-environment":600,"tl-plugins":401}' data-room="1000" data-too-large="Untick one or more">
 	<label><input type="checkbox" name="tl_agent[enabled]" value="1"> Let Acme use an AI agent</label>
 	<div class="tl-agent-option__details" hidden>
 		<label><input type="checkbox" name="tl_agent[operations][]" value="tl-environment"> Environment</label>
@@ -60,6 +61,24 @@ test( 'the request to choose an action goes away when one is ticked', async ( { 
 	await page.getByLabel( 'Environment' ).check();
 	await expect( text ).toHaveText( '' );
 	expect( sent ).toHaveLength( 0 );
+} );
+
+test( 'actions that are too large together are not sent', async ( { page } ) => {
+	const sent = await openBox( page, 201, { success: true } );
+	const text = page.getByRole( 'alert' );
+
+	await page.getByLabel( 'Environment' ).check();
+	await page.getByLabel( 'Plugins' ).check();
+	await page.getByRole( 'button', { name: 'Allow AI agent access' } ).click();
+	await expect( text ).toHaveText( 'Untick one or more' );
+
+	await page.getByLabel( 'Plugins' ).uncheck();
+	await expect( text ).toHaveText( '' );
+	expect( sent ).toHaveLength( 0 );
+
+	await page.getByRole( 'button', { name: 'Allow AI agent access' } ).click();
+	await page.waitForURL( `${ SITE }/agent-box?allowed` );
+	expect( sent[ 0 ].getAll( 'tl_agent[operations][]' ) ).toEqual( [ 'tl-environment' ] );
 } );
 
 test( 'the button sends the ticked actions to an action of its own', async ( { page } ) => {

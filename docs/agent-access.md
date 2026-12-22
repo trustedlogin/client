@@ -155,6 +155,14 @@ The schema has to name everything that can leave the site, so the customer's tic
 ),
 ```
 
+### The size of your actions
+
+TrustedLogin passes the list of allowed actions to your website in one sealed text of at most 16 KB. That leaves about 11,000 bytes for the name, `label`, `description` and `input_schema` of all the actions a customer ticks. The output schema and the warning do not count. When the ticked actions are larger, the page asks the customer to untick some before anything is sent. So keep descriptions short, and test the page with all your actions ticked.
+
+When an update of your plugin makes the list too large, agent access ends the next time the customer extends support access. The page tells them.
+
+### Mistakes in an action
+
 An action that breaks a rule is not registered. WordPress reports it with `_doing_it_wrong()`, so turn on `WP_DEBUG` while you write one.
 
 ## What the SDK enforces
