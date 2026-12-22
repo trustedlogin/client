@@ -176,7 +176,7 @@ class TrustedLoginAgentErrorCleaningTest extends WP_UnitTestCase {
 			'include_path'                    => array( "PHP Fatal error:  Uncaught Error: Failed opening required 'x.php' (include_path='.:/usr/share/php:/home/example/private/lib:/home/example/public_html'){$in}", array( "Failed opening required 'x.php'", $at ), array( '/usr', '/home', 'public_html' ) ),
 			'open_basedir'                    => array( "PHP Warning:  File(/etc/x/y/z) is not within the allowed path(s): (/home/example/public_html:/home/example/tmp:/var/www/vhosts/acme.com/private){$in}", array( 'allowed path(s)', $at ), array( '/etc', '/home', '/var', 'vhosts' ) ),
 			'folder with a space'             => array( "PHP Warning:  require(/Users/John Smith/Local Sites/shop/a.php): Failed to open stream in /Users/John Smith/Local Sites/shop/b.php on line 2", array( '[path]/shop/a.php', '[path]/shop/b.php on line 2' ), array( 'John', 'Smith', 'Local' ) ),
-			'path in escaped JSON'            => array( "PHP Warning:  {\\\"file\\\":\\\"\\/home\\/acme\\/private\\/lib\\/a.php\\\"} and \\/home\\/acme\\/public_html\\/wp-content\\/a.php{$in}", array( '[path]/lib/a.php', './wp-content/a.php', $at ), array( 'home', 'private' ) ),
+			'path in escaped JSON'            => array( "PHP Warning:  {\\\"file\\\":\\\"\\/home\\/example\\/private\\/lib\\/a.php\\\"} and \\/home\\/example\\/public_html\\/wp-content\\/a.php{$in}", array( '[path]/lib/a.php', './wp-content/a.php', $at ), array( 'home', 'private' ) ),
 			'path in a file address'          => array( "PHP Warning:  file:///home/example/private/lib/a.txt and phar:///home/example/private/lib/b.phar/c.php{$in}", array( '[path]/lib/a.txt', $at ), array( '/home', 'private' ) ),
 			'anonymous class'                 => array( "PHP Fatal error:  Uncaught Error: Call to undefined method class@anonymous\0/home/example/private/lib/a.php:3\$0::go(){$in}", array( 'class@anonymous', 'lib/a.php:3', '::go()', $at ), array( '/home', 'private' ) ),
 		);
@@ -435,7 +435,7 @@ Stack trace:
 	}
 
 	public function test_names_of_the_database_are_removed_as_words() {
-		$settings = array( 'names' => array( 'WordPress', 'database', 'acme' ) );
+		$settings = array( 'names' => array( 'WordPress', 'database', 'acme', 'example' ) );
 		$sql      = "{time} WordPress database error Table 'acme.wp_x' doesn't exist for query SELECT 'Jane' made by a";
 		$file     = '{time} PHP Warning:  Unknown host database, acme-shop in ' . self::ROOT . 'wp-content/plugins/acme/acme.php on line 7';
 
