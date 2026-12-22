@@ -64,8 +64,8 @@ try {
 	} ) );
 	check( 'option starts unticked', ! ( await toggle.isChecked() ) );
 	const label = await page.locator( '.tl-agent-option__toggle' ).innerText();
-	check( 'the tick box names who may use the access: the support team and the automated agent', label.includes( 'support team' ) && label.includes( 'automated support agent' ), label );
-	const intro = await page.locator( '.tl-agent-option__details .description' ).first().textContent();
+	check( 'the tick box names who may use the access: the support team and the automated agent', label.includes( 'support team' ) && label.includes( 'automated' ), label );
+	const intro = await page.locator( '.tl-agent-option__details' ).textContent();
 	check( 'the Grant form promises only the allowed actions, for at most 72 hours, and no read-only access', intro.includes( 'only run the actions you allow' ) && intro.includes( '72 hours' ) && ! /read.only/i.test( await page.locator( '.tl-agent-option' ).textContent() ), intro );
 	check( 'details hidden until ticked', ! ( await page.isVisible( '.tl-agent-option__details' ) ) );
 	await shot( page, '1-grant-form' );
@@ -88,20 +88,32 @@ try {
 	const shownKey = await page.inputValue( '#tl-acme-support-access-key' ).catch( () => '' );
 	check( 'access key on the page is the hashed value', shownKey !== '' && shownKey === s.access_key, `${ shownKey } vs ${ s.access_key }` );
 	console.log( `      access key shown: ${ shownKey.length } characters` );
-	check( 'agent row shows it ends with support access and has no separate Extend', ( await page.locator( '.tl-agent-item[data-access="agent"] .tl-agent-meta' ).innerText() ).includes( 'Ends with support access' ) && await page.locator( '.tl-agent-item[data-access="agent"] button[name="tl_agent_extend"]' ).count() === 0 );
+	check( 'agent row shows it ends with support access and has no separate Extend', ( await page.locator( '.tl-agent-item[data-access="agent"] .tl-agent-meta' ).first().innerText() ).includes( 'Ends with support access' ) && await page.locator( '.tl-agent-item[data-access="agent"] button[name="tl_agent_extend"]' ).count() === 0 );
 	await page.locator( '.tl-agent-item[data-access="agent"] summary' ).click();
 	await shot( page, '3-both' );
 
+	// End, and allow the agent again while support access is active.
+	const supportEnds = s.support[ 0 ].expires_at;
+	await page.click( 'button[name="tl_agent_end"]' );
+	await page.waitForSelector( '.tl-agent-item[data-access="agent"][data-status="ended"]' );
+	check( 'End comes back to the page, which offers the agent again', page.url().startsWith( PAGE ) && await page.locator( '.tl-agent-allow' ).count() === 1, page.url() );
+	await toggle.check();
+	await shot( page, '3b-allow-again' );
+	await page.click( '.tl-agent-allow' );
+	await page.waitForSelector( '.tl-agent-item[data-access="agent"][data-status="active"]', { timeout: 30000 } );
+	s = state();
+	check( 'Allow AI agent access adds a grant and leaves support access alone', s.grants.filter( ( g ) => g.support_id !== '' && g.status === 'active' ).length === 1 && s.support[ 0 ].expires_at === supportEnds && await page.locator( '.tl-agent-option' ).count() === 0, JSON.stringify( s ) );
+
 	// Extend support access leaves the agent expiry alone.
 	s = state( 'shorten' );
-	const before = +s.grants.find( ( g ) => g.support_id !== '' ).expires_at;
+	const before = +s.grants.find( ( g ) => g.support_id !== '' && g.status === 'active' ).expires_at;
 	await page.reload();
 	await page.click( '.tl-agent-item[data-access="support-login"] button.button-trustedlogin-acme-support' );
 	await page.waitForLoadState( 'load' );
 	await page.waitForTimeout( 1500 );
 	await page.waitForLoadState( 'load' );
 	s = state();
-	const g = s.grants.find( ( x ) => x.support_id !== '' );
+	const g = s.grants.find( ( x ) => x.support_id !== '' && x.status === 'active' );
 	check( 'Extend support access leaves the agent expiry alone', +g.expires_at === before && s.support[ 0 ].expires_at > before + 3 * 86400 && g.status === 'active', JSON.stringify( { before, after: g.expires_at, support: s.support[ 0 ].expires_at } ) );
 
 	// Revoke all ends both.

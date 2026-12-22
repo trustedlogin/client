@@ -17,6 +17,7 @@ regression() {
 browser() {
 	# Service API calls are answered by the site's tl-local-saas-stub.php mu-plugin.
 	[ -f "$E2E/customer/wp-content/mu-plugins/tl-local-saas-stub.php" ] || { echo "FAIL  tl-local-saas-stub.php is missing; refusing to run the support-login flow"; status=1; return; }
+	grep -q "ai_provider" "$E2E/customer/wp-content/plugins/acme-support/acme-support.php" || { echo "FAIL  acme-support.php sets no agent/ai_provider, so the page offers no agent access. Add 'ai_provider' => array( 'name' => 'Example AI', 'privacy_url' => 'https://ai.example.com/privacy' )"; status=1; return; }
 	cp "$HERE/sdk-agent-test-keys.php" "$MU_KEYS"
 	trap 'rm -f "$MU_KEYS"' EXIT
 	echo "=== sdk-agent-browser.mjs"
