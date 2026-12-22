@@ -7,6 +7,7 @@
 
 namespace TrustedLogin\Agent;
 
+use TrustedLogin\Client;
 use TrustedLogin\Endpoint;
 use WP_Error;
 
@@ -24,6 +25,106 @@ final class Screen {
 	const INACTIVITY = array( 3600, 14400, 28800, 86400, 259200 );
 
 	const LEGACY_PAGE_PREFIX = 'trustedlogin-agent-';
+
+	/**
+	 * Opens the agent box and adds its fields to the request of the Grant
+	 * button. "Allow AI agent access" sends that request itself.
+	 */
+	const SCRIPT = <<<'JS'
+function ( $, ns ) {
+	'use strict';
+
+	var $box     = $( '.tl-agent-option[data-tl-namespace="' + ns + '"]' ).first();
+	var $toggle  = $box.find( 'input[name="tl_agent[enabled]"]' );
+	var $details = $box.find( '.tl-agent-option__details' );
+	var action   = 'tl_' + ns + '_gen_support';
+
+	function sync() {
+		var ticked = $toggle.prop( 'checked' );
+
+		$details.prop( 'hidden', ! ticked );
+		$toggle.attr( 'aria-expanded', ticked ? 'true' : 'false' );
+	}
+
+	function say( text ) {
+		$box.find( '.tl-agent-option__status' ).text( text );
+	}
+
+	function fields() {
+		return {
+			enabled: 1,
+			operations: $box.find( 'input[name="tl_agent[operations][]"]:checked' ).map( function () {
+				return this.value;
+			} ).get(),
+			inactivity: $box.find( 'select[name="tl_agent[inactivity]"]' ).val()
+		};
+	}
+
+	function allow( $button ) {
+		$button.prop( 'disabled', true );
+		say( $box.attr( 'data-busy' ) );
+
+		$.ajax( {
+			url: $box.attr( 'data-ajaxurl' ),
+			type: 'POST',
+			dataType: 'json',
+			timeout: 60000,
+			data: { action: action, vendor: ns, _nonce: $box.attr( 'data-nonce' ), tl_agent_only: 1 }
+		} ).done( function ( response ) {
+			if ( response && response.success ) {
+				window.location.href = $box.attr( 'data-page' );
+				return;
+			}
+			fail( response );
+		} ).fail( function ( request ) {
+			fail( request.responseJSON );
+		} );
+
+		function fail( response ) {
+			$button.prop( 'disabled', false );
+			say( response && response.data && response.data.message ? response.data.message : $box.attr( 'data-failed' ) );
+		}
+	}
+
+	$toggle.on( 'change', sync );
+	sync();
+
+	// Runs before the click handler of trustedlogin.js, so it can stop a click.
+	document.addEventListener( 'click', function ( event ) {
+		var $button  = $( event.target ).closest( '.tl-agent-allow, .button-trustedlogin-' + ns );
+		var is_allow = $button.hasClass( 'tl-agent-allow' );
+
+		if ( ! $button.length || ( is_allow && ! $.contains( $box[ 0 ], $button[ 0 ] ) ) || ! $toggle.prop( 'checked' ) ) {
+			return;
+		}
+
+		if ( ! fields().operations.length ) {
+			event.preventDefault();
+			event.stopImmediatePropagation();
+			say( $box.attr( 'data-choose' ) );
+			$box.find( 'input[name="tl_agent[operations][]"]' ).first().trigger( 'focus' );
+			return;
+		}
+
+		say( '' );
+
+		if ( is_allow ) {
+			allow( $button );
+		}
+	}, true );
+
+	$.ajaxPrefilter( function ( options, original ) {
+		if ( ! original.data || action !== original.data.action || ! $toggle.prop( 'checked' ) ) {
+			return;
+		}
+
+		options.data += '&' + $.param( {
+			tl_agent: fields(),
+			_wp_http_referer: window.location.pathname + window.location.search
+		} );
+	} );
+}
+JS;
 
 	/**
 	 * Module.
@@ -652,11 +753,14 @@ final class Screen {
 
 	/**
 	 * The tick box for agent access on the Grant form, and what it opens. Empty for a
-	 * user without the grant capability.
+	 * user without the grant capability. While support access is active it has
+	 * a button of its own, and is empty when agent access is open.
+	 *
+	 * @param bool $has_support Whether support access is active.
 	 *
 	 * @return string
 	 */
-	public function grant_option_html(): string {
+	public function grant_option_html( bool $has_support = false ): string {
 		$this->prepare();
 
 		if ( ! current_user_can( $this->agent->grant_capability() ) || ! $this->agent->storage()->available() ) {
@@ -666,6 +770,10 @@ final class Screen {
 		$names = array_keys( $this->agent->registry()->all() );
 
 		if ( ! $names ) {
+			return '';
+		}
+
+		if ( $has_support && $this->agent->storage()->ready() && $this->agent->grants()->count_open() ) {
 			return '';
 		}
 
@@ -688,10 +796,26 @@ final class Screen {
 			'any'   => __( 'Let %s use an AI agent on this site, run by its support team or automated', 'trustedlogin' ),
 		);
 
+		$this->enqueue_script();
+
+		$data       = array(
+			'tl-namespace' => $ns,
+			'ajaxurl'      => admin_url( 'admin-ajax.php' ),
+			'nonce'        => wp_create_nonce( 'tl_nonce-' . get_current_user_id() ),
+			'page'         => esc_url_raw( remove_query_arg( array( Endpoint::REVOKE_SUPPORT_QUERY_PARAM, '_wpnonce' ) ) ),
+			'choose'       => __( 'Choose at least one action the agent can run, or untick the AI agent box.', 'trustedlogin' ),
+			'busy'         => __( 'Allowing AI agent access...', 'trustedlogin' ),
+			'failed'       => __( 'AI agent access was not added. Try again in a few minutes.', 'trustedlogin' ),
+		);
+		$attributes = '';
+		foreach ( $data as $key => $value ) {
+			$attributes .= ' data-' . $key . '="' . esc_attr( $value ) . '"';
+		}
+
 		// The customer ticks the box; it never starts ticked.
-		$html  = '<div class="tl-agent tl-agent-' . esc_attr( $ns ) . ' tl-agent-option" data-tl-namespace="' . esc_attr( $ns ) . '">';
+		$html  = '<div class="tl-agent tl-agent-' . esc_attr( $ns ) . ' tl-agent-option"' . $attributes . '>';
 		$html .= '<label class="tl-agent-option__toggle"><input type="checkbox" name="tl_agent[enabled]" value="1" aria-controls="' . esc_attr( $details ) . '" /> <strong>' . esc_html( sprintf( $labels[ $this->agent->actor_policy() ], $vendor ) ) . '</strong></label>';
-		$html .= '<div class="tl-agent-option__details" id="' . esc_attr( $details ) . '">';
+		$html .= '<div class="tl-agent-option__details" hidden id="' . esc_attr( $details ) . '">';
 		/* translators: %d: number of hours. */
 		$html .= '<p class="description">' . esc_html( sprintf( __( 'The agent can only run the actions you allow below, for up to %d hours and never longer than support access. Every request is recorded on this page, and you can pause or end agent access at any time.', 'trustedlogin' ), (int) ( Grants::MAX_SECONDS / HOUR_IN_SECONDS ) ) ) . '</p>';
 		$html .= '<p class="description">' . $this->disclosure_html( $this->agent->actor_policy() ) . '</p>';
@@ -702,9 +826,31 @@ final class Screen {
 
 		$html .= $this->operations_list( $names, 'tl_agent[operations][]', __( 'Actions the agent can run', 'trustedlogin' ) );
 		$html .= '<p class="tl-agent-choosers">' . $this->inactivity_select( 'tl_agent[inactivity]' ) . '</p>';
+		if ( $has_support ) {
+			$html .= '<p><button type="button" class="button button-primary tl-agent-allow">' . esc_html__( 'Allow AI agent access', 'trustedlogin' ) . '</button></p>';
+		}
+		$html .= '<p class="tl-agent-option__status" role="alert"></p>';
 		$html .= '</div></div>';
 
 		return $html;
+	}
+
+	/**
+	 * Adds the script of the agent box to the page. It is not part of
+	 * trustedlogin.js, because the page can load that file from an older copy
+	 * of the SDK in another plugin of the vendor.
+	 *
+	 * @return void
+	 */
+	private function enqueue_script(): void {
+		$handle = 'trustedlogin-agent-' . $this->agent->ns();
+
+		if ( ! wp_script_is( $handle, 'registered' ) ) {
+			wp_register_script( $handle, false, array( 'jquery' ), Client::VERSION, true );
+			wp_add_inline_script( $handle, sprintf( '( %s )( jQuery, %s );', self::SCRIPT, wp_json_encode( $this->agent->ns() ) ) );
+		}
+
+		wp_enqueue_script( $handle );
 	}
 
 	/**

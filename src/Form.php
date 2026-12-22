@@ -922,7 +922,7 @@ final class Form {
 			'reference'               => $this->get_reference_html(),
 			'admin_debug'             => $this->get_admin_debug_html(),
 			'terms_of_service'        => $this->get_terms_of_service_html(),
-			'agent_option'            => ( $agent_screen && ! $this->get_support_users() ) ? self::AGENT_OPTION_SLOT : '',
+			'agent_option'            => ( $agent_screen && ! $preflight_error ) ? self::AGENT_OPTION_SLOT : '',
 		);
 
 		$auth_screen_template = '
@@ -977,7 +977,7 @@ final class Form {
 		// template is filtered through wp_kses(). A template without the
 		// slot gets the option above the form.
 		if ( '' !== $content['agent_option'] ) {
-			$option_html = $agent_screen->grant_option_html();
+			$option_html = $agent_screen->grant_option_html( (bool) $this->get_support_users() );
 
 			if ( false !== strpos( $form_html, self::AGENT_OPTION_SLOT ) ) {
 				$form_html = str_replace( self::AGENT_OPTION_SLOT, $option_html, $form_html );

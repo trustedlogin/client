@@ -25,16 +25,6 @@ if ( ! defined( 'ABSPATH' ) ) {
 final class AgentAccess {
 
 	/**
-	 * Name of the global that lists the copies of the SDK with agent access on, by namespace.
-	 *
-	 * Two plugins of one vendor can each bring a copy with its own PHP prefix, so copies share no class.
-	 * Every version of the SDK reads and writes this global.
-	 *
-	 * @since 1.13.0
-	 */
-	const COPIES = 'trustedlogin_agent_copies';
-
-	/**
 	 * Namespace.
 	 *
 	 * @since 1.13.0
@@ -55,7 +45,10 @@ final class AgentAccess {
 	}
 
 	/**
-	 * Adds the agent module of this copy of the SDK to the list.
+	 * Adds the agent module of this copy of the SDK to the global list of copies with agent access on.
+	 *
+	 * Two plugins of one vendor can each bring a copy with its own PHP prefix, so copies share no class.
+	 * Every version of the SDK reads and writes this global.
 	 *
 	 * @since 1.13.0
 	 *
@@ -63,7 +56,7 @@ final class AgentAccess {
 	 * @param object $agent Agent module.
 	 */
 	public static function add_copy( $ns, $agent ) {
-		$GLOBALS[ self::COPIES ][ $ns ][] = array(
+		$GLOBALS['trustedlogin_agent_copies'][ $ns ][] = array(
 			'version' => Client::VERSION,
 			'agent'   => $agent,
 		);
@@ -81,7 +74,7 @@ final class AgentAccess {
 	 * @return object|null Null when no copy has agent access on.
 	 */
 	public static function get_owner( $ns ) {
-		$copies = isset( $GLOBALS[ self::COPIES ][ $ns ] ) ? $GLOBALS[ self::COPIES ][ $ns ] : array();
+		$copies = isset( $GLOBALS['trustedlogin_agent_copies'][ $ns ] ) ? $GLOBALS['trustedlogin_agent_copies'][ $ns ] : array();
 		$owner  = null;
 
 		foreach ( $copies as $copy ) {

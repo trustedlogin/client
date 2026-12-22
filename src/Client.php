@@ -439,6 +439,12 @@ final class Client {
 		}
 
 		$user_id = $this->support_user->exists();
+		$agent   = AgentAccess::get_owner( $this->config->ns() );
+
+		// The customer allows the agent and nothing else.
+		if ( $agent && $agent->is_agent_only_request() ) {
+			return $this->add_agent_access( $user_id );
+		}
 
 		// If the user exists already, extend access.
 		if ( $user_id ) {
@@ -620,15 +626,39 @@ final class Client {
 	}
 
 	/**
-	 * Extends the access duration for an existing Support User
+	 * Sends support access to TrustedLogin again with the agent access the customer allows in this request.
 	 *
-	 * @since 1.0.0
+	 * When support access ends doesn't change.
 	 *
-	 * @param int $user_id The existing Support User ID.
+	 * @since 1.13.0
+	 *
+	 * @param int|false $user_id The existing Support User ID.
 	 *
 	 * @return array|WP_Error
 	 */
-	private function extend_access( $user_id ) {
+	private function add_agent_access( $user_id ) {
+		$user       = $user_id ? get_userdata( $user_id ) : false;
+		$expiration = $user ? (int) $this->support_user->get_expiration( $user ) : 0;
+
+		if ( $expiration <= time() ) {
+			return new WP_Error( 'no_support_access', __( 'Support access has ended. Reload the page to grant it again.', 'trustedlogin' ), array( 'status_code' => 409 ) );
+		}
+
+		return $this->extend_access( $user_id, $expiration );
+	}
+
+	/**
+	 * Extends the access duration for an existing Support User
+	 *
+	 * @since 1.0.0
+	 * @since 1.13.0 Added $kept_expiration parameter.
+	 *
+	 * @param int $user_id         The existing Support User ID.
+	 * @param int $kept_expiration When support access ends, to send it again without extending it.
+	 *
+	 * @return array|WP_Error
+	 */
+	private function extend_access( $user_id, $kept_expiration = 0 ) {
 
 		// Check SSL BEFORE any local mutation. If we extend the user's
 		// expiration first and only then notice we can't reach the SaaS,
@@ -642,7 +672,7 @@ final class Client {
 
 		timer_start();
 
-		$expiration_timestamp = $this->config->get_expiration_timestamp( null, true );
+		$expiration_timestamp = $kept_expiration ? $kept_expiration : $this->config->get_expiration_timestamp( null, true );
 
 		$site_identifier_hash = $this->support_user->get_site_hash( $user_id );
 
@@ -669,7 +699,7 @@ final class Client {
 			return new WP_Error( 'revoke_cancellation_failed', __( 'The pending revoke could not be cancelled. Please try again.', 'trustedlogin' ) );
 		}
 
-		$return_data = $this->sync_extension( $user_id, $site_identifier_hash, $secret_id, $expiration_timestamp );
+		$return_data = $this->sync_extension( $user_id, $site_identifier_hash, $secret_id, $expiration_timestamp, (bool) $kept_expiration );
 		if ( is_wp_error( $return_data ) ) {
 			// TrustedLogin still holds the grant of a support user who was removed.
 			$removed    = ! SupportUserQuery::is_on_site( $user_id );
@@ -693,6 +723,10 @@ final class Client {
 		}
 
 		unset( $lock );
+
+		if ( $kept_expiration ) {
+			return $return_data;
+		}
 
 		/**
 		 * Action performed when access is extended.
@@ -722,10 +756,11 @@ final class Client {
 	 * @param string $site_identifier_hash Local site hash.
 	 * @param string $secret_id            Grant ID.
 	 * @param int    $expiration_timestamp New UTC deadline.
+	 * @param bool   $is_kept              Whether that is the deadline support access has now.
 	 * @return array|WP_Error
 	 */
-	private function sync_extension( $user_id, $site_identifier_hash, $secret_id, $expiration_timestamp ) {
-		$extended = $this->support_user->extend( $user_id, $site_identifier_hash, $expiration_timestamp, $this->cron );
+	private function sync_extension( $user_id, $site_identifier_hash, $secret_id, $expiration_timestamp, $is_kept = false ) {
+		$extended = $is_kept ? true : $this->support_user->extend( $user_id, $site_identifier_hash, $expiration_timestamp, $this->cron );
 
 		if ( is_wp_error( $extended ) ) {
 			return $extended;
@@ -778,6 +813,11 @@ final class Client {
 			$this->logging->log( sprintf( 'There was an issue extending access (%s): %s', $updated->get_error_code(), $updated->get_error_message() ), __METHOD__, 'error' );
 
 			$this->end_undelivered_agent_access();
+
+			// TrustedLogin still has support access as it was.
+			if ( $is_kept ) {
+				return $updated;
+			}
 
 			// Remove the user the way a revoke does: content goes to an administrator and the timers are cleared.
 			$this->support_user->delete( $this->support_user->get_user_identifier( $user_id ), true, true );

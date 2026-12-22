@@ -105,6 +105,19 @@ final class Grants {
 	}
 
 	/**
+	 * How many agent grants are open on this site.
+	 *
+	 * @return int
+	 */
+	public function count_open(): int {
+		global $wpdb;
+
+		$table = $this->table();
+
+		return (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$table} WHERE status IN ('active','paused') AND expires_at > %d AND blog_id = %d", time(), get_current_blog_id() ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Agent table.
+	}
+
+	/**
 	 * Whether a request id was already used on this site.
 	 *
 	 * @param string $request_id Request id.
