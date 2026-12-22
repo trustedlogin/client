@@ -264,6 +264,24 @@ final class SupportUser {
 
 		$user_id_of_email = email_exists( $user_email );
 
+		if ( $user_id_of_email && $this->was_removed_from_site( $user_id_of_email, $allow_existing_user_match ) ) {
+			$other_sites = get_blogs_of_user( $user_id_of_email, true );
+
+			if ( ! empty( $other_sites ) ) {
+				$added = add_user_to_blog( get_current_blog_id(), $user_id_of_email, $role->name );
+
+				return is_wp_error( $added ) ? $added : $user_id_of_email;
+			}
+
+			// The new support user needs this email address and username.
+			require_once ABSPATH . 'wp-admin/includes/user.php';
+			require_once ABSPATH . 'wp-admin/includes/ms.php';
+
+			if ( wpmu_delete_user( $user_id_of_email ) ) {
+				$user_id_of_email = false;
+			}
+		}
+
 		if ( $user_id_of_email ) {
 			$this->logging->log( 'Support User not created; a user with that email already exists: ' . $user_email, __METHOD__, 'warning' );
 
@@ -297,6 +315,30 @@ final class SupportUser {
 		$this->logging->log( 'Support User #' . $new_user_id, __METHOD__, 'info' );
 
 		return $new_user_id;
+	}
+
+	/**
+	 * Whether an account on the network is a support user of this namespace whom somebody removed from the current site.
+	 *
+	 * WordPress keeps the account when a site administrator removes or deletes a user on a multisite network. A support
+	 * user with access to another site doesn't count: a new grant would replace the identifier they log in with there.
+	 *
+	 * @since 1.13.0
+	 *
+	 * @param int  $user_id        The user with the support user's email address.
+	 * @param bool $has_site_email Whether that address is only used for support users of this site.
+	 *
+	 * @return bool
+	 */
+	private function was_removed_from_site( $user_id, $has_site_email ) {
+
+		if ( ! is_multisite() || SupportUserQuery::is_on_site( $user_id ) ) {
+			return false;
+		}
+
+		$is_support_user = $has_site_email || get_user_option( $this->user_identifier_meta_key, $user_id );
+
+		return $is_support_user && ! $this->get_query()->has_expiration_on_another_site( $user_id );
 	}
 
 	/**
