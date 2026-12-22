@@ -316,10 +316,31 @@ class TrustedLoginAgentGuardTest extends AgentTestCase {
 		$this->assertSame( 'the answer', $answer[1]['result']['text'] );
 	}
 
-	public function test_an_operation_that_ends_the_output_buffer_returns_nothing() {
+	public function test_what_an_operation_sends_from_the_guards_own_buffer_is_thrown_away() {
 		$grant = $this->grant_operation(
 			static function () {
-				ob_end_flush();
+				echo 'PRINTED';
+				ob_flush();
+				echo 'AND MORE';
+				ob_clean();
+
+				return 'the answer';
+			}
+		);
+
+		list( $answer, $printed ) = $this->call_and_listen( $grant );
+
+		$this->assertSame( '', $printed );
+		$this->assert_answered( $answer );
+	}
+
+	/**
+	 * @dataProvider ways_to_end_the_buffer
+	 */
+	public function test_an_operation_that_ends_the_output_buffer_returns_nothing( callable $end ) {
+		$grant = $this->grant_operation(
+			static function () use ( $end ) {
+				$end();
 
 				return 'the answer';
 			}
@@ -330,6 +351,25 @@ class TrustedLoginAgentGuardTest extends AgentTestCase {
 		$this->assertSame( '', $printed );
 		$this->assertSame( array( 503, 'withheld' ), array( $answer[0], $answer[1]['code'] ) );
 		$this->assertContains( 'outcome(withheld:guard:output)', $this->event_names( $grant['id'] ) );
+	}
+
+	public function ways_to_end_the_buffer() {
+		return array(
+			'sends it'                    => array( 'ob_end_flush' ),
+			'throws it away'              => array( 'ob_end_clean' ),
+			'and opens another in return' => array(
+				static function () {
+					ob_end_clean();
+					ob_start();
+				},
+			),
+			'sends it and opens another'  => array(
+				static function () {
+					ob_end_flush();
+					ob_start();
+				},
+			),
+		);
 	}
 
 	/**

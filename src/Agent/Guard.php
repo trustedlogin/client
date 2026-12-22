@@ -64,11 +64,7 @@ final class Guard {
 		$this->buffers  = ob_get_level();
 
 		// The callback answers for this buffer also when PHP stops and sends what is left in it.
-		ob_start(
-			static function () {
-				return '';
-			}
-		);
+		ob_start( array( $this, 'throw_away' ) );
 
 		add_filter( 'query', array( $this, 'filter_query' ), PHP_INT_MAX );
 		add_filter( 'pre_http_request', array( $this, 'refuse_http' ), PHP_INT_MAX, 3 );
@@ -100,14 +96,26 @@ final class Guard {
 			restore_current_blog();
 		}
 
-		if ( ob_get_level() <= $this->buffers ) {
-			// The operation ended the buffer, so text may have been sent.
-			$this->refused[] = 'output';
-		}
-
 		while ( ob_get_level() > $this->buffers && ob_end_clean() ) {
 			continue;
 		}
+	}
+
+	/**
+	 * Empties the guard's output buffer. When the operation ends the buffer,
+	 * text it prints afterwards is sent, also when it opens a new one.
+	 *
+	 * @param string $text Text.
+	 * @param int    $what What PHP does with the buffer.
+	 *
+	 * @return string
+	 */
+	public function throw_away( $text, $what ): string { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter -- Output callback signature.
+		if ( $this->active && ( $what & PHP_OUTPUT_HANDLER_FINAL ) ) {
+			$this->refused[] = 'output';
+		}
+
+		return '';
 	}
 
 	/**
