@@ -80,11 +80,12 @@ final class AgentSite {
 	/**
 	 * Starts the vendor's plugin on this site.
 	 *
-	 * @param array $agent Changes to the vendor's `agent` settings.
+	 * @param array $agent    Changes to the vendor's `agent` settings.
+	 * @param array $settings Changes to its other settings.
 	 *
 	 * @return Client
 	 */
-	public static function start( array $agent = array() ): Client {
+	public static function start( array $agent = array(), array $settings = array() ): Client {
 		self::$requests         = array();
 		self::$envelopes        = array();
 		self::$refuse_envelopes = 0;
@@ -106,7 +107,7 @@ final class AgentSite {
 		add_filter( 'pre_http_request', array( __CLASS__, 'answer' ), PHP_INT_MAX - 10, 3 );
 		add_action( 'trustedlogin/' . self::NS . '/agent/register_operations', array( __CLASS__, 'register_operations' ) );
 
-		$client = new Client( self::config( $agent ) );
+		$client = new Client( new Config( array_merge( self::settings( $agent ), $settings ) ) );
 
 		// Every request starts with a new REST server, which registers the routes of the plugins loaded now.
 		$GLOBALS['wp_rest_server'] = null;

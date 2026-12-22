@@ -7,6 +7,7 @@
 
 namespace TrustedLogin\Agent;
 
+use TrustedLogin\Endpoint;
 use WP_Error;
 
 // Exit if accessed directly.
@@ -65,7 +66,19 @@ final class Screen {
 		// WordPress 7.2, and as "access denied" before that.
 		add_action( 'wp_admin_page_not_found', array( $this, 'redirect_legacy_page' ), 1 );
 		add_action( 'admin_page_access_denied', array( $this, 'redirect_legacy_page' ), 1 );
-		add_action( 'admin_init', array( $this, 'handle_post' ) );
+
+		// A vendor can print the page anywhere, so the forms post to admin-post.php.
+		add_action( 'admin_post_' . $this->post_action(), array( $this, 'handle_post' ) );
+		add_action( 'admin_post_nopriv_' . $this->post_action(), array( $this, 'handle_post' ) );
+	}
+
+	/**
+	 * The `action` field of the agent forms.
+	 *
+	 * @return string
+	 */
+	private function post_action(): string {
+		return 'trustedlogin_agent_' . $this->agent->ns();
 	}
 
 	/**
@@ -81,17 +94,73 @@ final class Screen {
 	}
 
 	/**
-	 * URL of the Grant Support Access page.
+	 * Whether the SDK adds the page to the admin menu.
+	 *
+	 * @return bool
+	 */
+	private function has_menu(): bool {
+		$config = $this->agent->config();
+
+		return $config->get_setting( 'menu' ) && false !== $config->get_setting( 'menu/slug', null );
+	}
+
+	/**
+	 * URL of the Grant Support Access page. When the vendor prints it on a page
+	 * of its own: the page where access was last given, or the Dashboard.
 	 *
 	 * @param array $args Query args to add.
 	 *
 	 * @return string
 	 */
 	public function page_url( array $args = array() ): string {
+		if ( ! $this->has_menu() ) {
+			return add_query_arg( $args, (string) get_option( $this->agent->storage()->option( 'agent_page' ), admin_url() ) );
+		}
+
 		$parent = $this->agent->config()->get_setting( 'menu/slug', null );
 		$base   = ( is_string( $parent ) && '.php' === substr( $parent, -4 ) ) ? $parent : 'admin.php';
 
 		return add_query_arg( array_merge( array( 'page' => $this->page_slug() ), $args ), admin_url( $base ) );
+	}
+
+	/**
+	 * The page this request was sent from, without what would repeat an action
+	 * or open a request link again.
+	 *
+	 * @return string Empty when it is not known.
+	 */
+	private function previous_page(): string {
+		$page = (string) wp_get_referer();
+
+		return '' === $page ? '' : remove_query_arg( array( 'tl_req', 'tl_sig', Endpoint::REVOKE_SUPPORT_QUERY_PARAM, '_wpnonce' ), $page );
+	}
+
+	/**
+	 * Remembers the page access is given on, for links to it, when only the
+	 * vendor knows its address.
+	 *
+	 * @return void
+	 */
+	public function remember_page(): void {
+		$page = $this->previous_page();
+
+		if ( '' !== $page && ! $this->has_menu() ) {
+			update_option( $this->agent->storage()->option( 'agent_page' ), \WP_Http::make_absolute_url( $page, admin_url() ), false );
+		}
+	}
+
+	/**
+	 * Redirects to the page with the form that was posted, and ends the request.
+	 *
+	 * @param array $args Query args to add.
+	 *
+	 * @return void
+	 */
+	private function go_back( array $args = array() ): void {
+		$page = $this->previous_page();
+
+		wp_safe_redirect( '' === $page ? $this->page_url( $args ) : add_query_arg( $args, $page ) );
+		exit;
 	}
 
 	/**
@@ -185,7 +254,7 @@ final class Screen {
 	}
 
 	/**
-	 * Handles agent form posts made from the page.
+	 * Handles the agent forms of the page.
 	 *
 	 * @return void
 	 */
@@ -194,23 +263,24 @@ final class Screen {
 			return;
 		}
 
-		// phpcs:disable WordPress.Security.NonceVerification.Missing -- Nonces are checked per action below.
-		if ( empty( $_POST['tl_agent_ns'] ) || $this->agent->ns() !== sanitize_text_field( wp_unslash( $_POST['tl_agent_ns'] ) ) || empty( $_POST['tl_agent_action'] ) ) {
-			return;
+		if ( ! is_user_logged_in() ) {
+			wp_safe_redirect( wp_login_url( $this->previous_page() ) );
+			exit;
 		}
 
-		$action   = sanitize_key( wp_unslash( $_POST['tl_agent_action'] ) );
+		// phpcs:disable WordPress.Security.NonceVerification.Missing -- Nonces are checked per action below.
+		$action   = isset( $_POST['tl_agent_action'] ) ? sanitize_key( wp_unslash( $_POST['tl_agent_action'] ) ) : '';
 		$grant_id = isset( $_POST['grant_id'] ) ? sanitize_key( wp_unslash( $_POST['grant_id'] ) ) : '';
 		// phpcs:enable
 
 		$this->prepare();
 
+		check_admin_referer( $this->post_action() . '_' . $action . '_' . $grant_id );
+
 		if ( 'grant' === $action ) {
 			$this->handle_grant();
 			return;
 		}
-
-		check_admin_referer( 'tl_agent_' . $action . '_' . $grant_id );
 
 		$grants  = $this->agent->grants();
 		$user_id = get_current_user_id();
@@ -237,8 +307,7 @@ final class Screen {
 			$this->flash( 'error', __( 'That change could not be made. The grant may have changed in the meantime.', 'trustedlogin' ) );
 		}
 
-		wp_safe_redirect( $this->page_url() );
-		exit;
+		$this->go_back();
 	}
 
 	/**
@@ -247,8 +316,6 @@ final class Screen {
 	 * @return void
 	 */
 	private function handle_grant(): void {
-		check_admin_referer( 'tl_agent_grant_' . $this->agent->ns() );
-
 		if ( ! current_user_can( $this->agent->grant_capability() ) ) {
 			wp_die( esc_html__( 'You do not have permission to grant agent access.', 'trustedlogin' ), 403 );
 		}
@@ -269,20 +336,16 @@ final class Screen {
 
 		if ( is_wp_error( $row ) ) {
 			$this->flash( 'error', $row->get_error_message() );
-			wp_safe_redirect(
-				$this->page_url(
-					array(
-						'tl_req' => $req,
-						'tl_sig' => $sig,
-					)
+			$this->go_back(
+				array(
+					'tl_req' => $req,
+					'tl_sig' => $sig,
 				)
 			);
-			exit;
 		}
 
 		$this->flash( 'success', __( 'Agent access granted.', 'trustedlogin' ) );
-		wp_safe_redirect( $this->page_url() );
-		exit;
+		$this->go_back();
 	}
 
 	/**
@@ -475,10 +538,7 @@ final class Screen {
 		}
 		$html .= '</p>';
 
-		$html .= '<form method="post" action="' . esc_url( $this->page_url() ) . '">';
-		$html .= wp_nonce_field( 'tl_agent_grant_' . $this->agent->ns(), '_wpnonce', true, false );
-		$html .= '<input type="hidden" name="tl_agent_ns" value="' . esc_attr( $this->agent->ns() ) . '" />';
-		$html .= '<input type="hidden" name="tl_agent_action" value="grant" />';
+		$html .= $this->form_start( 'grant', '' );
 		$html .= '<input type="hidden" name="tl_req" value="' . esc_attr( $req ) . '" />';
 		$html .= '<input type="hidden" name="tl_sig" value="' . esc_attr( $sig ) . '" />';
 
@@ -784,6 +844,22 @@ final class Screen {
 	}
 
 	/**
+	 * The start of a form that {@see Screen::handle_post()} handles.
+	 *
+	 * @param string $action   Action.
+	 * @param string $grant_id Grant id, or empty.
+	 *
+	 * @return string
+	 */
+	private function form_start( string $action, string $grant_id ): string {
+		return '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">'
+			. wp_nonce_field( $this->post_action() . '_' . $action . '_' . $grant_id, '_wpnonce', true, false )
+			. '<input type="hidden" name="action" value="' . esc_attr( $this->post_action() ) . '" />'
+			. '<input type="hidden" name="tl_agent_action" value="' . esc_attr( $action ) . '" />'
+			. '<input type="hidden" name="grant_id" value="' . esc_attr( $grant_id ) . '" />';
+	}
+
+	/**
 	 * A one-button form for a grant action.
 	 *
 	 * @param string $action   Action.
@@ -794,11 +870,7 @@ final class Screen {
 	 * @return string
 	 */
 	private function action_form( string $action, string $grant_id, string $text, string $classes ): string {
-		return '<form method="post" action="' . esc_url( $this->page_url() ) . '">'
-			. wp_nonce_field( 'tl_agent_' . $action . '_' . $grant_id, '_wpnonce', true, false )
-			. '<input type="hidden" name="tl_agent_ns" value="' . esc_attr( $this->agent->ns() ) . '" />'
-			. '<input type="hidden" name="tl_agent_action" value="' . esc_attr( $action ) . '" />'
-			. '<input type="hidden" name="grant_id" value="' . esc_attr( $grant_id ) . '" />'
+		return $this->form_start( $action, $grant_id )
 			. '<button type="submit" class="' . esc_attr( $classes ) . '" name="tl_agent_' . esc_attr( $action ) . '">' . esc_html( $text ) . '</button></form>';
 	}
 }

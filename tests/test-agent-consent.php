@@ -96,18 +96,16 @@ class TrustedLoginAgentConsentTest extends AgentTestCase {
 
 		$this->assertStringNotContainsString( 'tl_agent_grant', $this->agent->screen()->request_panel_html() );
 
-		$_POST    = array(
-			'tl_agent_ns'     => AgentSite::NS,
-			'tl_agent_action' => 'grant',
-			'tl_req'          => $link['req'],
-			'tl_sig'          => $link['sig'],
-			'operations'      => array( 'tl-environment' ),
-			'_wpnonce'        => wp_create_nonce( 'tl_agent_grant_' . AgentSite::NS ),
-		);
-		$_REQUEST = $_POST;
-
 		try {
-			$this->redirect_of( array( $this->agent->screen(), 'handle_post' ) );
+			$this->post_agent_form(
+				'grant',
+				'',
+				array(
+					'tl_req'     => $link['req'],
+					'tl_sig'     => $link['sig'],
+					'operations' => array( 'tl-environment' ),
+				)
+			);
 		} catch ( WPDieException $stopped ) {
 			$this->assertStringContainsString( 'You do not have permission', $stopped->getMessage() );
 		}

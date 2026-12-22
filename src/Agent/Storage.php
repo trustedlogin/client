@@ -697,7 +697,7 @@ final class Storage {
 			}
 		}
 
-		foreach ( array( 'agent_schema', 'agent_status', 'agent_copies', 'keys', 'keyfetch' ) as $suffix ) {
+		foreach ( array( 'agent_schema', 'agent_status', 'agent_copies', 'agent_page', 'keys', 'keyfetch' ) as $suffix ) {
 			delete_option( $this->option( $suffix ) );
 		}
 

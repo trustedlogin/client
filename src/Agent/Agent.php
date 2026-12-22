@@ -382,6 +382,7 @@ final class Agent {
 		}
 
 		$this->storage->remember_copy();
+		$this->screen->remember_page();
 
 		return true;
 	}

@@ -627,20 +627,29 @@ abstract class AgentTestCase extends \WP_UnitTestCase {
 	 *
 	 * @param string $action   Action.
 	 * @param string $grant_id Grant.
+	 * @param array  $fields   Other fields.
 	 *
-	 * @return string Where the page redirects to.
+	 * @return string Where the site redirects to.
 	 */
-	protected function post_agent_form( string $action, string $grant_id = '' ): string {
-		$_POST = array(
-			'tl_agent_ns'     => AgentSite::NS,
-			'tl_agent_action' => $action,
-			'grant_id'        => $grant_id,
-			'_wpnonce'        => wp_create_nonce( 'tl_agent_' . $action . '_' . $grant_id ),
+	protected function post_agent_form( string $action, string $grant_id = '', array $fields = array() ): string {
+		$_POST = array_merge(
+			array(
+				'action'          => 'trustedlogin_agent_' . AgentSite::NS,
+				'tl_agent_action' => $action,
+				'grant_id'        => $grant_id,
+				'_wpnonce'        => wp_create_nonce( 'trustedlogin_agent_' . AgentSite::NS . '_' . $action . '_' . $grant_id ),
+			),
+			$fields
 		);
 
 		$_REQUEST = $_POST;
 
-		$location = $this->redirect_of( array( $this->agent->screen(), 'handle_post' ) );
+		// As wp-admin/admin-post.php does.
+		$location = $this->redirect_of(
+			static function () {
+				do_action( is_user_logged_in() ? "admin_post_{$_POST['action']}" : "admin_post_nopriv_{$_POST['action']}" );
+			}
+		);
 
 		$_POST    = array();
 		$_REQUEST = array();
