@@ -223,6 +223,26 @@ final class AgentSite {
 		);
 
 		$registrar->add(
+			'sdk-test-stop',
+			array(
+				'label'         => 'Test: prints text and stops PHP',
+				'input_schema'  => array(
+					'type'                 => 'object',
+					'additionalProperties' => false,
+					'properties'           => array(
+						'how' => array(
+							'type' => 'string',
+							'enum' => array( 'exit', 'json', 'memory', 'time' ),
+						),
+					),
+				),
+				'output_schema' => $output( array( 'stopped' => array( 'type' => 'boolean' ) ) ),
+				'permission'    => '__return_true',
+				'execute'       => array( __CLASS__, 'stop' ),
+			)
+		);
+
+		$registrar->add(
 			'sdk-test-salt',
 			array(
 				'label'         => 'Test: returns a salt',
@@ -258,6 +278,45 @@ final class AgentSite {
 				},
 			)
 		);
+	}
+
+	/**
+	 * The operation `sdk-test-stop`. Another plugin has work to save at the end of the request.
+	 *
+	 * @param \TrustedLogin\Agent\Grant $grant Grant.
+	 * @param array                     $input Input.
+	 *
+	 * @return void
+	 */
+	public static function stop( $grant, $input ) {
+		add_action(
+			'shutdown',
+			static function () {
+				self::write( self::CANARY, 'saved by another plugin' );
+			}
+		);
+
+		echo 'PRINTED BY THE OPERATION';
+
+		switch ( $input['how'] ) {
+			case 'exit':
+				exit;
+			case 'json':
+				wp_send_json( array( 'printed' => 'PRINTED BY THE OPERATION' ) );
+				break;
+			case 'memory':
+				ini_set( 'memory_limit', (string) ( memory_get_usage( true ) + 16 * MB_IN_BYTES ) );
+				$rows = array();
+				while ( true ) {
+					$rows[] = str_repeat( 'x', 100 ) . count( $rows );
+				}
+				break;
+			case 'time':
+				set_time_limit( 1 );
+				while ( true ) {
+					continue;
+				}
+		}
 	}
 
 	/**

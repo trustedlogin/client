@@ -61,6 +61,21 @@ final class AgentProcess {
 	}
 
 	/**
+	 * Waits for the end of a process that stops before it answers.
+	 *
+	 * @return string What it printed.
+	 */
+	public function output(): string {
+		$output = (string) stream_get_contents( $this->pipes[1] );
+
+		fclose( $this->pipes[0] );
+		fclose( $this->pipes[1] );
+		proc_close( $this->process );
+
+		return $output;
+	}
+
+	/**
 	 * Reads lines until one starts with a word.
 	 *
 	 * @param string $word Word.

@@ -104,6 +104,13 @@ final class Agent {
 	private $grants;
 
 	/**
+	 * Guard around operation code.
+	 *
+	 * @var Guard
+	 */
+	private $guard;
+
+	/**
 	 * Route.
 	 *
 	 * @var Route
@@ -140,6 +147,7 @@ final class Agent {
 		$this->registry = new Registry( $config->ns(), new Builtins() );
 		$this->ledger   = new Ledger( $this->storage );
 		$this->grants   = new Grants( $this->storage, $this->ledger );
+		$this->guard    = new Guard();
 		$this->route    = new Route( $this );
 		$this->screen   = new Screen( $this );
 	}
@@ -247,6 +255,15 @@ final class Agent {
 	}
 
 	/**
+	 * Guard around operation code.
+	 *
+	 * @return Guard
+	 */
+	public function guard(): Guard {
+		return $this->guard;
+	}
+
+	/**
 	 * Agent parts of the Grant Support Access page.
 	 *
 	 * @return Screen
@@ -341,11 +358,10 @@ final class Agent {
 	 * @return array{ok: bool, value?: mixed, json?: string, error?: string}
 	 */
 	public function run_operation( array $op, Grant $grant, array $input ): array {
-		$guard   = new Guard();
 		$encoded = null;
 		$error   = '';
 
-		$guard->start();
+		$this->guard->start();
 		try {
 			$allowed = call_user_func( $op['permission'], $grant, $input );
 			if ( true === $allowed ) {
@@ -363,10 +379,10 @@ final class Agent {
 		} catch ( \Throwable $e ) {
 			$error = 'exception';
 		} finally {
-			$guard->stop();
+			$this->guard->stop();
 		}
 
-		if ( $guard->refused_sql() ) {
+		if ( $this->guard->refused_sql() ) {
 			$error = 'guard:sql';
 		}
 

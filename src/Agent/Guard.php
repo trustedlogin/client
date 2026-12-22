@@ -16,6 +16,10 @@ if ( ! defined( 'ABSPATH' ) ) {
  * While started, refuses SQL other than reads, outbound HTTP, mail, and site
  * switches. It catches mistakes in registered read operations; it does not
  * stop file writes, object cache writes, raw sockets or direct mysqli use.
+ *
+ * It ends with the operation, also when the operation ends the request: PHP
+ * skips `finally` after exit() and fatal errors, so the guard stops itself
+ * before any other plugin's work on the `shutdown` action.
  */
 final class Guard {
 
@@ -46,20 +50,26 @@ final class Guard {
 		add_filter( 'pre_http_request', array( $this, 'refuse_http' ), PHP_INT_MAX, 3 );
 		add_filter( 'pre_wp_mail', array( $this, 'refuse_mail' ), PHP_INT_MAX );
 		add_action( 'switch_blog', array( $this, 'refuse_switch' ), PHP_INT_MAX );
+		add_action( 'shutdown', array( $this, 'stop' ), PHP_INT_MIN );
 	}
 
 	/**
-	 * Turns the guard off.
+	 * Turns the guard off. Does nothing when it is off.
 	 *
 	 * @return void
 	 */
 	public function stop(): void {
+		if ( ! $this->active ) {
+			return;
+		}
+
+		$this->active = false;
+
 		remove_filter( 'query', array( $this, 'filter_query' ), PHP_INT_MAX );
 		remove_filter( 'pre_http_request', array( $this, 'refuse_http' ), PHP_INT_MAX );
 		remove_filter( 'pre_wp_mail', array( $this, 'refuse_mail' ), PHP_INT_MAX );
 		remove_action( 'switch_blog', array( $this, 'refuse_switch' ), PHP_INT_MAX );
-
-		$this->active = false;
+		remove_action( 'shutdown', array( $this, 'stop' ), PHP_INT_MIN );
 	}
 
 	/**
@@ -88,10 +98,6 @@ final class Guard {
 	 * @return string The query, or an empty string, which wpdb does not run.
 	 */
 	public function filter_query( $query ) {
-		if ( ! $this->active ) {
-			return $query;
-		}
-
 		if ( self::is_read( (string) $query ) ) {
 			return $query;
 		}

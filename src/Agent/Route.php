@@ -319,7 +319,7 @@ final class Route {
 			return $response;
 		}
 
-		register_shutdown_function( array( $this, 'shutdown' ), $this->ctx['admission_id'], $grant['id'] );
+		register_shutdown_function( array( $this, 'shutdown' ), $this->ctx );
 
 		// 6a. Run check-in. The first call of each run on a grant made with
 		// support access checks the run in with the TrustedLogin service, so
@@ -431,22 +431,7 @@ final class Route {
 		$status = $this->release( $grant['id'], $outcome );
 
 		// 14. Outcome event, written after the release decision.
-		$this->agent->ledger()->write(
-			$grant['id'],
-			'outcome',
-			'outcome:' . $this->ctx['admission_id'],
-			array_merge(
-				$this->event_fields(),
-				array(
-					'canonical'     => '',
-					'body'          => '',
-					'signature'     => '',
-					'result_status' => $status['result_status'],
-					'output_bytes'  => $status['released'] ? strlen( $outcome['json'] ) : 0,
-					'output_hash'   => $status['released'] ? hash( 'sha256', $outcome['json'] ) : '',
-				)
-			)
-		);
+		$this->write_outcome( $status['result_status'], $status['released'] ? $outcome['json'] : null );
 
 		// When the calls are used up, the last charged call to finish ends the
 		// grant, after its own release, so no call loses its result.
@@ -742,6 +727,33 @@ final class Route {
 	}
 
 	/**
+	 * Records how the current admission ended.
+	 *
+	 * @param string      $result_status Result.
+	 * @param string|null $json          Released output, or null when nothing was released.
+	 *
+	 * @return void
+	 */
+	private function write_outcome( string $result_status, ?string $json = null ): void {
+		$this->agent->ledger()->write(
+			$this->ctx['grant_id'],
+			'outcome',
+			'outcome:' . $this->ctx['admission_id'],
+			array_merge(
+				$this->event_fields(),
+				array(
+					'canonical'     => '',
+					'body'          => '',
+					'signature'     => '',
+					'result_status' => $result_status,
+					'output_bytes'  => strlen( (string) $json ),
+					'output_hash'   => null === $json ? '' : hash( 'sha256', $json ),
+				)
+			)
+		);
+	}
+
+	/**
 	 * Fields recorded on intent and denied events.
 	 *
 	 * @return array
@@ -812,12 +824,20 @@ final class Route {
 	}
 
 	/**
-	 * Marks the current admission aborted and frees its slot.
+	 * Marks the current admission aborted, if it is still running, and frees
+	 * its slot.
 	 *
-	 * @return void
+	 * @return bool Whether it was still running.
 	 */
-	private function abort_admission(): void {
-		$this->shutdown( $this->ctx['admission_id'], $this->ctx['grant_id'] );
+	private function abort_admission(): bool {
+		global $wpdb;
+
+		$adm = $this->agent->storage()->table( 'admissions' );
+
+		$aborted = $wpdb->query( $wpdb->prepare( "UPDATE {$adm} SET state = 'aborted' WHERE id = %s AND state = 'running'", $this->ctx['admission_id'] ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Agent table.
+		$this->free_slot();
+
+		return 1 === $aborted;
 	}
 
 	/**
@@ -837,28 +857,21 @@ final class Route {
 	}
 
 	/**
-	 * Step 17: a still-running admission is aborted and its slot freed. Runs
-	 * in code on every early exit and again at shutdown; both are idempotent.
+	 * Step 17: at the end of the request, aborts an admission that is still
+	 * running and frees its slot. That happens when PHP stopped in the middle
+	 * of the call.
 	 *
-	 * @param string $admission_id Admission.
-	 * @param string $grant_id     Grant.
+	 * @param array $ctx Context of the admitted call.
 	 *
 	 * @return void
 	 */
-	public function shutdown( string $admission_id, string $grant_id ): void {
-		global $wpdb;
+	public function shutdown( array $ctx ): void {
+		$this->agent->guard()->stop();
 
-		if ( '' === $admission_id ) {
-			return;
+		$this->ctx = $ctx;
+
+		if ( $this->abort_admission() ) {
+			$this->write_outcome( 'withheld:stopped' );
 		}
-
-		$storage = $this->agent->storage();
-		$adm     = $storage->table( 'admissions' );
-		$slots   = $storage->table( 'slots' );
-
-		// phpcs:disable WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Agent tables.
-		$wpdb->query( $wpdb->prepare( "UPDATE {$adm} SET state = 'aborted' WHERE id = %s AND state = 'running'", $admission_id ) );
-		$wpdb->query( $wpdb->prepare( "UPDATE {$slots} SET holder = '' WHERE grant_id = %s AND holder = %s", $grant_id, $admission_id ) );
-		// phpcs:enable
 	}
 }
