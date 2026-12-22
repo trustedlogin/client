@@ -373,7 +373,8 @@ final class Registry {
 
 	/**
 	 * Validates input against an operation's schema and returns it with
-	 * defaults filled and undeclared fields removed.
+	 * defaults filled, undeclared fields removed and every value in the type
+	 * the schema gives it. The validation also accepts `"false"` for a boolean.
 	 *
 	 * @param array $op    Operation.
 	 * @param mixed $input Decoded input (an array from a JSON object).
@@ -401,6 +402,12 @@ final class Registry {
 
 		if ( is_wp_error( $valid ) ) {
 			return new WP_Error( 'invalid_input', $valid->get_error_message() );
+		}
+
+		$input = rest_sanitize_value_from_schema( $input, $schema, 'input' );
+
+		if ( is_wp_error( $input ) ) {
+			return new WP_Error( 'invalid_input', $input->get_error_message() );
 		}
 
 		return self::prune( $input, $schema );

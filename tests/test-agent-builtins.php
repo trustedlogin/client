@@ -446,6 +446,41 @@ class TrustedLoginAgentBuiltinsTest extends AgentTestCase {
 		$this->assertNotSame( $hash, Registry::hash( 'a', $german, $english ) );
 	}
 
+	public function test_input_has_the_types_of_the_schema() {
+		$operation = array(
+			'input_schema' => array(
+				'type'                 => 'object',
+				'additionalProperties' => false,
+				'properties'           => array(
+					'drafts' => array( 'type' => 'boolean' ),
+					'ids'    => array(
+						'type'  => 'array',
+						'items' => array( 'type' => 'integer' ),
+					),
+					'number' => array(
+						'type'    => 'integer',
+						'default' => '7',
+					),
+				),
+			),
+		);
+
+		$input = array(
+			'drafts' => 'false',
+			'ids'    => '1,2',
+		);
+
+		$this->assertSame(
+			array(
+				'drafts' => false,
+				'ids'    => array( 1, 2 ),
+				'number' => 7,
+			),
+			Registry::prepare_input( $operation, $input )
+		);
+		$this->assertWPError( Registry::prepare_input( $operation, array( 'drafts' => 'no idea' ) ) );
+	}
+
 	public function test_output_with_a_secret_of_the_site_is_withheld_in_every_form() {
 		$name = is_multisite() ? 'update_site_option' : 'update_option';
 		$salt = 'q3/Wm&v<K9"p2 z!';

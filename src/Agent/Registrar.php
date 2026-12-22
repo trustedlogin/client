@@ -64,7 +64,7 @@ final class Registrar {
 	 *
 	 *     @type string   $label            Shown on the grant screen.
 	 *     @type string   $description      Shown on the grant screen.
-	 *     @type array    $input_schema     JSON schema of the input object.
+	 *     @type array    $input_schema     JSON schema of the input object. The input has the types it gives.
 	 *     @type array    $output_schema    JSON schema of the output object, see above.
 	 *     @type callable $permission       ( $grant, array $input ): true|WP_Error.
 	 *     @type callable $execute          ( $grant, array $input ): array|WP_Error.
