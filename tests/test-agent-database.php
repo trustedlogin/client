@@ -505,6 +505,23 @@ class TrustedLoginAgentDatabaseTest extends AgentTestCase {
 		$this->assertContains( 'outcome(withheld:withheld)', $this->event_names( $grant['id'] ) );
 	}
 
+	public function test_a_grant_that_cannot_be_read_after_an_error_is_not_called_ended() {
+		$grant = $this->mint();
+
+		// The admission fails, and so does the read of the grant after it.
+		$this->before_statement( '/^INSERT INTO \S+_admissions /' );
+		$this->before_statement(
+			'/^THE DATABASE CANCELS THIS$/',
+			function () use ( $grant ) {
+				$this->before_statement( "/^SELECT \* FROM \S+_grants WHERE id = '{$grant['id']}'/" );
+			}
+		);
+
+		$this->assert_refused( 429, 'busy', $this->call( $grant ) );
+		$this->assertSame( 'active', $this->grant_row( $grant['id'] )['status'] );
+		$this->assert_answered( $this->call( $grant ) );
+	}
+
 	public function test_an_object_cache_with_old_values_gives_no_result_after_a_revoke() {
 		$grant = $this->grant_with_agent();
 		$call  = array_merge( $grant, array( 'run_ref' => 'run-1' ) );
