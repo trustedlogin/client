@@ -114,6 +114,8 @@ class TrustedLoginAgentGrantTest extends AgentTestCase {
 	}
 
 	public function test_the_page_shows_what_the_link_asks_for() {
+		$this->collect_deliveries();
+
 		$html = $this->page( $this->request_link() );
 
 		$this->assertStringContainsString( 'id="tl-agent-request"', $html );
@@ -144,6 +146,8 @@ class TrustedLoginAgentGrantTest extends AgentTestCase {
 	}
 
 	public function test_the_request_promises_only_the_ticked_actions() {
+		$this->collect_deliveries();
+
 		$link           = $this->request_link( array( 'actor_type' => 'staff' ) );
 		$_GET['tl_req'] = $link['req'];
 		$_GET['tl_sig'] = $link['sig'];
@@ -157,6 +161,8 @@ class TrustedLoginAgentGrantTest extends AgentTestCase {
 
 	public function test_the_page_warns_only_when_the_site_cannot_reach_its_agent_address() {
 		$warning = 'could not reach its own agent address';
+
+		$this->collect_deliveries();
 
 		$this->assertTrue( $this->agent->screen()->loopback_ok() );
 		$this->assertStringNotContainsString( $warning, $this->page( $this->request_link() ) );
@@ -289,11 +295,29 @@ class TrustedLoginAgentGrantTest extends AgentTestCase {
 		);
 	}
 
-	public function test_a_production_site_cannot_deliver_a_request_link_grant() {
-		$answer = ( new UnavailableDelivery() )->deliver( 'acme-support', 'x' );
+	public function test_a_request_link_changes_nothing_on_a_site_that_cannot_deliver_it() {
+		$request = $this->request_link();
+		$html    = $this->page( $request );
 
-		$this->assertWPError( $answer );
-		$this->assertSame( 'delivery_unavailable', $answer->get_error_code() );
+		$this->assertInstanceOf( UnavailableDelivery::class, $this->agent->delivery(), 'The tests run as a production site.' );
+		$this->assertStringContainsString( 'cannot be used on this site yet', $html );
+		$this->assertStringNotContainsString( 'name="tl_agent_grant"', $html );
+
+		$fields = array(
+			'tl_req'     => $request['req'],
+			'tl_sig'     => $request['sig'],
+			'operations' => array( 'tl-environment' ),
+		);
+		$this->post_agent_form( 'grant', '', $fields );
+
+		$this->assertStringContainsString( 'cannot be used on this site yet', $this->page() );
+		$this->assertSame( array(), $this->agent->grants()->all() );
+		$this->assertSame( array(), $this->mails );
+
+		$this->collect_deliveries();
+		$this->post_agent_form( 'grant', '', $fields );
+
+		$this->assertCount( 1, $this->agent->grants()->all(), 'The link was not used up.' );
 	}
 
 	public function test_a_customer_can_pause_resume_and_end_a_grant() {

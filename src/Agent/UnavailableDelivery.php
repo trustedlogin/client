@@ -26,6 +26,6 @@ final class UnavailableDelivery implements Delivery {
 	 * @return \WP_Error
 	 */
 	public function deliver( string $ns, string $sealed ) {
-		return new \WP_Error( 'delivery_unavailable', __( 'Delivery unavailable: this site cannot send agent access to the vendor yet.', 'trustedlogin' ) );
+		return new \WP_Error( 'delivery_unavailable', __( 'A link that asks for AI agent access cannot be used on this site yet. Nothing was changed. You can allow an AI agent in the form on this page instead.', 'trustedlogin' ) );
 	}
 }

@@ -349,7 +349,7 @@ final class Screen {
 	}
 
 	/**
-	 * Fetches the key list and verifies a link.
+	 * Fetches the key list and verifies a link, when this site can use one.
 	 *
 	 * @param string $req Payload.
 	 * @param string $sig Signature.
@@ -357,6 +357,12 @@ final class Screen {
 	 * @return array|WP_Error
 	 */
 	private function verify_link( string $req, string $sig ) {
+		$problem = $this->agent->link_problem();
+
+		if ( '' !== $problem ) {
+			return new WP_Error( 'delivery_unavailable', $problem );
+		}
+
 		$key_list = $this->agent->keys()->fetch();
 
 		if ( is_wp_error( $key_list ) ) {

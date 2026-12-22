@@ -114,6 +114,11 @@ final class Grants {
 	public function request_used( string $request_id ): bool {
 		global $wpdb;
 
+		// The first grant creates the tables.
+		if ( ! $this->storage->installed() ) {
+			return false;
+		}
+
 		$table = $this->table();
 
 		return null !== $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$table} WHERE request_id = %s", $request_id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Agent table.

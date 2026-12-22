@@ -99,6 +99,19 @@ class TrustedLoginAgentEnvelopeTest extends AgentTestCase {
 		$this->assertSame( 0, $this->count_tables() );
 	}
 
+	public function test_opening_the_first_request_link_of_a_site_causes_no_database_error() {
+		$this->collect_deliveries();
+
+		$link           = $this->request_link();
+		$_GET['tl_req'] = $link['req'];
+		$_GET['tl_sig'] = $link['sig'];
+		$errors         = $GLOBALS['EZSQL_ERROR'] ?? array();
+
+		$this->assertStringContainsString( 'name="tl_agent_grant"', $this->agent->screen()->request_panel_html() );
+		$this->assertSame( $errors, $GLOBALS['EZSQL_ERROR'] ?? array() );
+		$this->assertSame( 0, $this->count_tables() );
+	}
+
 	public function test_the_box_is_never_ticked_for_the_customer() {
 		$ticked = '/<input[^>]*name="tl_agent\[enabled\]"[^>]*checked/';
 

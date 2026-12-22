@@ -597,6 +597,18 @@ final class Agent {
 	}
 
 	/**
+	 * Why request links cannot be used on this site, for the customer. A grant
+	 * from a link needs a way to the vendor of its own.
+	 *
+	 * @return string Empty when they can.
+	 */
+	public function link_problem(): string {
+		$delivery = $this->delivery();
+
+		return $delivery instanceof UnavailableDelivery ? $delivery->deliver( '', '' )->get_error_message() : '';
+	}
+
+	/**
 	 * The support login a new agent grant lives with: its identifier and
 	 * expiry, or null when there is no active support login.
 	 *
@@ -873,6 +885,12 @@ final class Agent {
 	 * @return array|WP_Error Grant row.
 	 */
 	public function grant( array $link, array $operations, int $inactivity ) {
+		$problem = $this->link_problem();
+
+		if ( '' !== $problem ) {
+			return new WP_Error( 'delivery_unavailable', $problem );
+		}
+
 		$problem = $this->address_problem();
 
 		if ( '' !== $problem ) {
