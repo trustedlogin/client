@@ -126,7 +126,8 @@ final class Ajax {
 			$error_data  = $response->get_error_data();
 			$status_code = isset( $error_data['status_code'] ) ? $error_data['status_code'] : 500;
 
-			wp_send_json_error( array( 'message' => $response->get_error_message() ), $status_code );
+			// The page shows the message as text, and errors of the service are escaped for HTML.
+			wp_send_json_error( array( 'message' => wp_specialchars_decode( $response->get_error_message(), ENT_QUOTES ) ), $status_code );
 		}
 
 		wp_send_json_success( $response, 201 );

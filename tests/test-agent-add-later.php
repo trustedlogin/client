@@ -192,6 +192,13 @@ class TrustedLoginAgentAddLaterTest extends AgentTestCase {
 		);
 	}
 
+	public function test_the_customer_reads_an_error_of_the_service_as_text() {
+		$this->grant_support_access();
+		AgentSite::$refuse_envelopes = 503;
+
+		$this->assertSame( "The support team's site is temporarily unreachable. Please try again in a few minutes.", $this->allow_agent()['data']['message'] );
+	}
+
 	/**
 	 * A plugin with an SDK from before agent access answers the Grant action when it loads first.
 	 */
