@@ -443,6 +443,24 @@ class TrustedLoginAgentGrantTest extends AgentTestCase {
 		$this->assertSame( 'ended', $this->grant_row( $grant['id'] )['status'] );
 	}
 
+	public function test_open_grants_are_listed_before_the_newest_50_ended_ones() {
+		global $wpdb;
+
+		$open = $this->mint()['id'];
+		$this->change_grant( $open, array( 'created_at' => time() - HOUR_IN_SECONDS ) );
+
+		for ( $i = 0; $i < 51; $i++ ) {
+			$this->mint();
+		}
+
+		$wpdb->query( $wpdb->prepare( "UPDATE {$this->agent->storage()->table( 'grants' )} SET status = 'ended', ended_at = %d, end_emailed = 1 WHERE id <> %s", time(), $open ) );
+
+		$html = $this->agent->screen()->top_html( array(), '' );
+
+		$this->assertStringContainsString( 'data-grant="' . $open . '" data-status="active"', $html );
+		$this->assertStringContainsString( 'name="tl_agent_end_all"', $html );
+	}
+
 	public function test_end_all_says_when_access_could_not_be_ended() {
 		global $wpdb;
 

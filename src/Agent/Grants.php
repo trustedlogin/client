@@ -90,7 +90,7 @@ final class Grants {
 	}
 
 	/**
-	 * Lists grants, newest first.
+	 * Lists grants: open ones first, then the newest.
 	 *
 	 * @param int $limit Rows.
 	 *
@@ -101,7 +101,7 @@ final class Grants {
 
 		$table = $this->table();
 
-		return (array) $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$table} WHERE blog_id = %d ORDER BY created_at DESC LIMIT %d", get_current_blog_id(), $limit ), ARRAY_A ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Agent table.
+		return (array) $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$table} WHERE blog_id = %d ORDER BY status = 'ended', created_at DESC LIMIT %d", get_current_blog_id(), $limit ), ARRAY_A ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Agent table.
 	}
 
 	/**
