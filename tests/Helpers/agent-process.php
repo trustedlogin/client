@@ -2,13 +2,14 @@
 /**
  * A PHP process of its own that a test starts, on the test's database.
  *
- * Usage: php agent-process.php <call|calls|load|disabled|agents-off|uninstall|errors>
+ * Usage: php agent-process.php <call|calls|sql|load|disabled|agents-off|uninstall|errors>
  *
  * Prints READY once WordPress runs, waits for a line of JSON, and prints RESULT with its answer as JSON.
  *
  * - call: sends the signed call it gets. Lets a test send calls at the same time.
  * - calls: sends the signed calls it gets, one after the other. Answers with the code of each refusal and the
  *   database errors.
+ * - sql: sends one statement (`sql`) to the database. Answers with the rows it changed (`changed`) and the error.
  * - disabled: turns TrustedLogin off with its constant, then deletes a user (`delete`) or runs the hourly job (`hourly`).
  * - agents-off: does the same with the vendor's plugin after it turned agent access off.
  * - uninstall: deletes a plugin (`plugin`) as WordPress does, with the SDK of a plugin folder (`runs_from`). Answers
@@ -48,7 +49,7 @@ if ( 'disabled' === $argv[1] ) {
 	}
 } elseif ( 'agents-off' === $argv[1] ) {
 	AgentSite::start( array( 'enabled' => false ) );
-} elseif ( ! in_array( $argv[1], array( 'load', 'uninstall', 'errors' ), true ) ) {
+} elseif ( ! in_array( $argv[1], array( 'load', 'uninstall', 'errors', 'sql' ), true ) ) {
 	AgentSite::start();
 }
 
@@ -77,6 +78,11 @@ if ( 'call' === $argv[1] ) {
 	}
 
 	$answer['errors'] = wp_list_pluck( (array) $GLOBALS['EZSQL_ERROR'], 'error_str' );
+} elseif ( 'sql' === $argv[1] ) {
+	$answer = array(
+		'changed' => $GLOBALS['wpdb']->query( $given['sql'] ),
+		'error'   => $GLOBALS['wpdb']->last_error,
+	);
 } elseif ( in_array( $argv[1], array( 'disabled', 'agents-off' ), true ) ) {
 	if ( ! empty( $given['delete'] ) ) {
 		require_once ABSPATH . 'wp-admin/includes/user.php';

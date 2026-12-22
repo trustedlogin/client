@@ -138,5 +138,6 @@ class TrustedLoginAgentAddressTest extends AgentTestCase {
 		$this->move_site_to( 'https://tl-customer.test', 'https://tl-customer.test/wp' );
 
 		$this->assertSame( '', $this->agent->address_problem() );
+		$this->assert_answered( $this->call( $this->mint() ) );
 	}
 }

@@ -20,28 +20,6 @@ require_once __DIR__ . '/Helpers/AgentTestCase.php';
  */
 class TrustedLoginAgentRouteTest extends AgentTestCase {
 
-	/**
-	 * Fails unless a call was refused with this status and code.
-	 *
-	 * @param int    $status Expected HTTP status.
-	 * @param string $code   Expected code.
-	 * @param array  $answer Answer of the call.
-	 */
-	private function assert_refused( $status, $code, array $answer ) {
-		$this->assertSame( array( $status, $code ), array( $answer[0], isset( $answer[1]['code'] ) ? $answer[1]['code'] : 'answered' ) );
-		$this->assertFalse( $answer[1]['ok'] );
-	}
-
-	/**
-	 * Fails unless a call was answered.
-	 *
-	 * @param array $answer Answer of the call.
-	 */
-	private function assert_answered( array $answer ) {
-		$this->assertSame( 200, $answer[0], $answer[2] );
-		$this->assertTrue( $answer[1]['ok'] );
-	}
-
 	public function test_an_unsigned_request_is_refused_and_leaves_no_trace() {
 		$grant  = $this->mint();
 		$events = $this->events( $grant['id'] );
@@ -53,6 +31,32 @@ class TrustedLoginAgentRouteTest extends AgentTestCase {
 
 		$this->assert_refused( 400, 'bad_request', AgentSite::call( $unsigned ) );
 		$this->assertSame( $events, $this->events( $grant['id'] ) );
+	}
+
+	public function test_a_call_with_a_wrong_signature_does_not_make_the_site_fetch_keys() {
+		$grant = $this->mint();
+		$gate  = $this->agent->storage()->option( 'keyfetch' );
+		$this->cache_keys( $this->key, 'active', time() - 700 );
+
+		$this->assert_refused( 401, 'unauthorized', $this->call( $grant, 'tl-environment', array(), array( 'sign_with' => self::new_key()['secret'] ) ) );
+
+		$this->assertSame( array( 0, '0' ), array( (int) AgentSite::read( AgentSite::KEY_LIST_SERVED ), AgentSite::read( $gate ) ) );
+		$this->assertCount( 0, $this->events( $grant['id'], 'denied' ) );
+	}
+
+	public function test_a_call_with_the_login_of_a_user_is_refused() {
+		$grant = $this->mint();
+
+		add_filter(
+			'rest_pre_dispatch',
+			static function ( $answer ) {
+				wp_set_current_user( 1 );
+
+				return $answer;
+			}
+		);
+
+		$this->assert_refused( 400, 'bad_request', $this->call( $grant ) );
 	}
 
 	public function test_a_signed_call_is_answered_counted_and_recorded() {
@@ -207,6 +211,15 @@ class TrustedLoginAgentRouteTest extends AgentTestCase {
 		$this->assertContains( 'denied(replay)', $this->event_names( $grant['id'] ) );
 	}
 
+	public function test_a_request_does_not_work_again_after_the_grant_ended() {
+		$grant  = $this->mint();
+		$signed = $this->sign( $grant, 'tl-environment' );
+
+		$this->assert_answered( AgentSite::call( $signed ) );
+		$this->agent->grants()->end( $grant['id'], 'customer' );
+		$this->assert_refused( 409, 'ended', AgentSite::call( $signed ) );
+	}
+
 	public function test_only_granted_operations_run_with_valid_input() {
 		$grant = $this->mint( array( 'tl-environment', 'sdk-test-slow' ) );
 		$staff = array(
@@ -275,6 +288,85 @@ class TrustedLoginAgentRouteTest extends AgentTestCase {
 
 		$this->assert_refused( 503, 'withheld', $answers[0] );
 		$this->assertSame( 'active', $this->grant_row( $grant['id'] )['status'] );
+	}
+
+	/**
+	 * @dataProvider changes_during_a_call
+	 */
+	public function test_a_result_is_withheld_after_a_change_during_the_call( $code, callable $change ) {
+		$grant = $this->mint();
+
+		$this->before_statement(
+			"/^INSERT INTO \S+_events.*'intent'/s",
+			function () use ( $change ) {
+				$change->call( $this );
+			}
+		);
+
+		$this->assert_refused( 503, $code, $this->call( $grant ) );
+		$this->assertCount( 1, $this->events( $grant['id'], 'outcome' ) );
+		$this->assertNotContains( 'outcome(released)', $this->event_names( $grant['id'] ) );
+	}
+
+	public function changes_during_a_call() {
+		return array(
+			'the vendor revoked its key'       => array(
+				'withheld',
+				function () {
+					$this->cache_keys( $this->key, 'revoked' );
+				},
+			),
+			'the vendor no longer lists it'    => array(
+				'withheld',
+				function () {
+					$this->cache_keys( self::new_key() );
+				},
+			),
+			'the key list became too old'      => array(
+				'withheld',
+				function () {
+					$this->cache_keys( $this->key, 'active', time() - 601 );
+				},
+			),
+			'the time for the action ran out'  => array(
+				'deadline',
+				function () {
+					global $wpdb;
+
+					$wpdb->query( $wpdb->prepare( "UPDATE {$this->agent->storage()->table( 'admissions' )} SET deadline_at = %d", time() ) );
+				},
+			),
+		);
+	}
+
+	public function test_an_action_does_not_run_when_the_site_cannot_record_it() {
+		$ran = 0;
+
+		$this->agent->registry()->register(
+			'counted',
+			array(
+				'label'         => 'Counts how often it runs',
+				'output_schema' => array(
+					'type'                 => 'object',
+					'additionalProperties' => false,
+				),
+				'permission'    => '__return_true',
+				'execute'       => static function () use ( &$ran ) {
+					++$ran;
+
+					return array();
+				},
+			)
+		);
+
+		$grant = $this->mint( array( 'counted' ) );
+		$this->before_statement( "/^INSERT INTO \S+_events.*'intent'/s" );
+
+		$this->assert_refused( 503, 'not_configured', $this->call( $grant, 'counted' ) );
+		$this->assertSame( 0, $ran );
+
+		$this->assert_answered( $this->call( $grant, 'counted' ) );
+		$this->assertSame( 1, $ran );
 	}
 
 	public function test_one_call_left_lets_one_of_two_calls_run() {
@@ -435,6 +527,53 @@ class TrustedLoginAgentRouteTest extends AgentTestCase {
 		$this->assertSame( 'admission limit', $this->grant_row( $grant['id'] )['end_reason'] );
 	}
 
+	public function test_requests_for_unknown_actions_use_up_the_limit_too() {
+		$grant = $this->mint();
+		$this->change_grant( $grant['id'], array( 'adm_cap' => 5 ) );
+
+		for ( $i = 0; $i < 5; $i++ ) {
+			$this->assert_refused( 400, 'unknown_operation', $this->call( $grant, 'no-such-op' ) );
+		}
+
+		$this->assert_refused( 429, 'admission_limit', $this->call( $grant, 'no-such-op' ) );
+		$this->assert_refused( 409, 'ended', $this->call( $grant, 'no-such-op' ) );
+		$this->assertSame( 5, $this->count_rows( 'admissions', $grant['id'] ) );
+		$this->assertSame( 0, (int) $this->grant_row( $grant['id'] )['call_count'] );
+	}
+
+	public function test_a_request_sent_600_times_more_fills_500_lines_of_the_log_and_no_more() {
+		global $wpdb;
+
+		add_filter(
+			'trustedlogin/' . AgentSite::NS . '/agent/calls_per_minute',
+			static function () {
+				return 999;
+			}
+		);
+
+		$grant  = $this->mint();
+		$signed = $this->sign( $grant, 'tl-environment' );
+		$this->assert_answered( AgentSite::call( $signed ) );
+
+		$codes = array();
+		for ( $i = 0; $i < 600; $i++ ) {
+			$codes[] = AgentSite::call( $signed )[1]['code'];
+		}
+
+		$events = $this->agent->storage()->table( 'events' );
+		$denied = $wpdb->get_row( $wpdb->prepare( "SELECT COUNT(*) AS n, COUNT( DISTINCT request_id ) AS requests FROM {$events} WHERE grant_id = %s AND kind = 'denied'", $grant['id'] ), ARRAY_A );
+
+		$this->assertSame( array( 'replay' => 600 ), array_count_values( $codes ) );
+		$this->assertSame(
+			array(
+				'n'        => '500',
+				'requests' => '500',
+			),
+			$denied
+		);
+		$this->assertSame( 100, (int) $this->grant_row( $grant['id'] )['denied_count'] );
+	}
+
 	public function test_after_500_refusals_the_log_only_counts_them() {
 		$grant = $this->mint();
 		$this->change_grant( $grant['id'], array( 'denied_logged' => 500 ) );
@@ -541,35 +680,6 @@ class TrustedLoginAgentRouteTest extends AgentTestCase {
 
 		$this->assertSame( array( true, false ), $list( $now ) );
 		$this->assertSame( array( true, false ), $list( $now + 60 ), 'Also when the vendor\'s clock is a minute fast.' );
-	}
-
-	/**
-	 * Runs code once, before a statement is sent to the database.
-	 *
-	 * @param string        $pattern Matches the statement.
-	 * @param callable|null $before  Code. Without it, the database answers the statement with an error.
-	 */
-	private function before_statement( $pattern, $before = null ) {
-		$GLOBALS['wpdb']->suppress_errors( true );
-
-		add_filter(
-			'query',
-			$listen = static function ( $query ) use ( &$listen, $pattern, $before ) {
-				if ( ! preg_match( $pattern, $query ) ) {
-					return $query;
-				}
-
-				remove_filter( 'query', $listen );
-
-				if ( ! $before ) {
-					return 'THE DATABASE CANCELS THIS';
-				}
-
-				call_user_func( $before, $query );
-
-				return $query;
-			}
-		);
 	}
 
 	/**

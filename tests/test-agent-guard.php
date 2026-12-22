@@ -85,13 +85,19 @@ class TrustedLoginAgentGuardTest extends AgentTestCase {
 	public function test_an_operation_that_switches_to_another_site_is_refused_on_its_own_site() {
 		$this->with_another_site(
 			function ( $site ) {
-				$grant = $this->grant_operation(
-					static function () use ( $site ) {
-						return get_blog_option( $site, 'blogname' );
+				$goes_on = false;
+				$grant   = $this->grant_operation(
+					static function () use ( $site, &$goes_on ) {
+						switch_to_blog( $site );
+						$goes_on = true;
+
+						return get_option( 'blogname' );
 					}
 				);
 
 				$answer = $this->call( $grant, 'mistake' );
+
+				$this->assertFalse( $goes_on, 'It reads nothing from the other site.' );
 
 				$this->assertSame( array( 1, 0 ), array( get_current_blog_id(), count( $GLOBALS['_wp_switched_stack'] ) ) );
 				$this->assertSame( array( 503, 'withheld' ), array( $answer[0], $answer[1]['code'] ), 'The grant is open, so the call is not refused as ended.' );

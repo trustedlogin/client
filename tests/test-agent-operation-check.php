@@ -130,13 +130,15 @@ class TrustedLoginAgentOperationCheckTest extends AgentTestCase {
 		return array(
 			'a row, through the connection of WordPress' => array(
 				static function () {
+					// WordPress's test library starts a transaction like this one before each test.
+					$GLOBALS['wpdb']->dbh->query( 'START TRANSACTION' );
 					$GLOBALS['wpdb']->dbh->query( "INSERT INTO {$GLOBALS['wpdb']->options} (option_name, option_value) VALUES ('made_by_an_action', '1')" );
 				},
 				'option made_by_an_action',
 			),
 			'a row, through a connection of its own'     => array(
 				static function () {
-					// WordPress's test library starts a transaction like this one before each test.
+					// Reads in this transaction keep their old answers.
 					$GLOBALS['wpdb']->dbh->query( 'START TRANSACTION' );
 					$GLOBALS['wpdb']->dbh->query( "SELECT COUNT(*) FROM {$GLOBALS['wpdb']->usermeta}" )->free();
 

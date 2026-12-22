@@ -417,6 +417,57 @@ abstract class AgentTestCase extends \WP_UnitTestCase {
 	}
 
 	/**
+	 * Fails unless a call was refused with this status and code.
+	 *
+	 * @param int    $status Expected HTTP status.
+	 * @param string $code   Expected code.
+	 * @param array  $answer Answer of the call.
+	 */
+	protected function assert_refused( $status, $code, array $answer ) {
+		$this->assertSame( array( $status, $code ), array( $answer[0], isset( $answer[1]['code'] ) ? $answer[1]['code'] : 'answered' ) );
+		$this->assertFalse( $answer[1]['ok'] );
+	}
+
+	/**
+	 * Fails unless a call was answered.
+	 *
+	 * @param array $answer Answer of the call.
+	 */
+	protected function assert_answered( array $answer ) {
+		$this->assertSame( 200, $answer[0], $answer[2] );
+		$this->assertTrue( $answer[1]['ok'] );
+	}
+
+	/**
+	 * Runs code once, before a statement is sent to the database.
+	 *
+	 * @param string        $pattern Matches the statement.
+	 * @param callable|null $before  Code. Without it, the database answers the statement with an error.
+	 */
+	protected function before_statement( $pattern, $before = null ) {
+		$GLOBALS['wpdb']->suppress_errors( true );
+
+		add_filter(
+			'query',
+			$listen = static function ( $query ) use ( &$listen, $pattern, $before ) {
+				if ( ! preg_match( $pattern, $query ) ) {
+					return $query;
+				}
+
+				remove_filter( 'query', $listen );
+
+				if ( ! $before ) {
+					return 'THE DATABASE CANCELS THIS';
+				}
+
+				call_user_func( $before, $query );
+
+				return $query;
+			}
+		);
+	}
+
+	/**
 	 * Sends signed calls at the same time, each from a PHP process of its own.
 	 *
 	 * @param array[]       $calls  Signed calls.
