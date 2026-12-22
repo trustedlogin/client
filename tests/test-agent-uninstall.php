@@ -244,11 +244,11 @@ class TrustedLoginAgentUninstallTest extends AgentTestCase {
 	}
 
 	public function test_uninstall_keeps_the_log_when_the_sdk_runs_from_the_other_plugin() {
-		$this->install_plugin( 'acme-free' );
-		$pro = $this->install_plugin( 'acme-pro' );
+		$free = $this->install_plugin( 'acme-free' );
+		$pro  = $this->install_plugin( 'acme-pro' );
 		update_option( 'active_plugins', array( $this->folder( 'acme-pro' ) . '/plugin.php' ) );
 		$this->grant_with_agent();
-		$this->remember( array() );
+		$this->remember( array( $free ) );
 
 		// Both plugins use the same PHP prefix, so PHP has the classes of the active one.
 		$this->assertSame( 0, $this->delete_plugin( 'acme-free', 'acme-pro' )['agent_tables'] );

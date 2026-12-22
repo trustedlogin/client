@@ -264,6 +264,7 @@ class TrustedLoginAgentEndingTest extends AgentTestCase {
 		$during = array();
 		$listen = function ( $answer, $args, $url ) use ( &$during ) {
 			if ( 'DELETE' === $args['method'] ) {
+				$during[] = $this->grant_row( $this->grant['id'] )['status'];
 				$during[] = $this->code_of( $this->call_from( 'first-run' ) );
 			}
 
@@ -274,11 +275,11 @@ class TrustedLoginAgentEndingTest extends AgentTestCase {
 		call_user_func( $end_support_access->bindTo( $this, $this ) );
 		remove_filter( 'pre_http_request', $listen, 10 );
 
-		foreach ( $during as $code ) {
-			$this->assertSame( array( 409, 'ended' ), $code );
+		if ( $during ) {
+			$this->assertSame( array( 'ended', array( 409, 'ended' ) ), $during );
 		}
 
-		$this->assertLessThanOrEqual( 1, count( $during ) );
+		$this->assertSame( 'ended', $this->grant_row( $this->grant['id'] )['status'] );
 	}
 
 	public function test_support_access_that_ran_out_stops_the_agent_before_any_cleanup() {

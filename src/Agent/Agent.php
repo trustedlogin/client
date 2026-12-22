@@ -1211,9 +1211,6 @@ final class Agent {
 	private function has_support_login( string $support_id ): ?bool {
 		global $wpdb;
 
-		// Forgets the error of an earlier query.
-		$wpdb->flush();
-
 		$support_user = new SupportUser( $this->config, $this->logging );
 		$user         = $support_user->get( $support_id );
 
