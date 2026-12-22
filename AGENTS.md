@@ -143,7 +143,9 @@ A change to a lookup or to an identifier read needs a test that fails without it
 
 ## Agent access
 
-`src/Agent` needs **PHP 7.2 and WordPress 5.7**, so it may use newer PHP and WordPress features than the rest of the SDK. Its files load only when the site has both and the vendor set `agent/enabled` to `true`; `Client::agent_supported()` and the constructor of `Client` decide that. Keep every name in `src/Agent` out of code that runs on other sites. `Client::agent()` loads the module on request, so a vendor can remove the agent tables after turning agent access off.
+`src/Agent` needs **PHP 7.2 and WordPress 5.7**, so it may use newer PHP and WordPress features than the rest of the SDK. Its files load only when the site has both and the vendor set `agent/enabled` to `true`; `Client::agent_supported()` and the constructor of `Client` decide that. Keep every name in `src/Agent` out of code that runs on other sites. `Client::agent()` loads the module on request.
+
+`src/AgentAccess.php` is the exception. It ends and removes agent access where the module doesn't run: in `Revoker`, `Uninstaller` and the hourly job, also after agent access or TrustedLogin was turned off. It checks `Client::agent_supported()` and then loads `Storage` to see whether the site has agent tables.
 
 Rules for `Route` and the statements it runs:
 
@@ -151,6 +153,16 @@ Rules for `Route` and the statements it runs:
 - **Every refusal after the signature check goes through `Route::deny()`,** which writes it to the customer's call log. A refusal before the check writes nothing.
 - **Lock only the row you change.** Two calls of one grant run at the same time. An `UPDATE` or `DELETE` that searches the admissions table, also in a subquery, locks rows of other calls, and MySQL then cancels one of the two. Find rows with a plain `SELECT` and change them by ID. MariaDB does not show the problem, so test on MySQL.
 - **PHP skips `finally` after `exit()` and fatal errors.** Cleanup of an operation belongs in `Guard::stop()`, which also runs at the end of the request.
+
+Rules for ending support access. `tests/test-agent-ending.php` has a test for each way it ends; add a new way there:
+
+- **Agent access ends first,** before a lock or a request to TrustedLogin. Call `AgentAccess::end()` when the new code doesn't go through `Revoker`.
+- **Hooks are not enough.** A support user can be deleted while the plugin isn't running. `Agent::check_support_login()` runs at each agent call and in the hourly job, and ends a grant whose support user is gone or has expired.
+- **On a network, `remove_user_from_blog` is the hook that fires for every removal,** on the site that loses the user. `wpmu_delete_user` fires on the main site.
+- **Check `Storage::installed()`, not `ready()`,** before ending a grant. `ready()` is false while the tables wait for an update.
+- **A support user deleted outside `Revoker` is reported to TrustedLogin through the revoke queue.** Code that deletes one and tells TrustedLogin itself holds the grant's `RevokeLock`, so the notice isn't sent twice.
+
+Plugins of one vendor can share the agent tables. Each copy of the SDK adds its file to the option `agent_copies`, at a grant and in the hourly job. Uninstalling one plugin keeps the tables while the file of another copy exists.
 
 The tests are `tests/test-agent-*.php`, in the integration suite and in the group `agent`:
 
