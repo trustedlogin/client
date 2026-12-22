@@ -25,11 +25,16 @@ final class Registry {
 	const MAX_DEADLINE = 15;
 
 	/**
+	 * Parts of names of credentials, without hyphens and underscores.
+	 */
+	const CREDENTIAL_NAMES = array( 'password', 'pwd', 'secret', 'token', 'apikey', 'privatekey', 'licensekey' );
+
+	const TYPES = array( 'string', 'integer', 'number', 'boolean', 'null', 'array', 'object' );
+
+	/**
 	 * Schema keywords that hold text for people. Their text can be translated.
 	 */
 	const TEXT_KEYWORDS = array( 'title', 'description', 'x-tl-not-secret-reason' );
-
-	const CREDENTIAL_NAMES = array( 'password', 'secret', 'token', 'api_key', 'private_key' );
 
 	/**
 	 * Namespace.
@@ -247,8 +252,10 @@ final class Registry {
 	}
 
 	/**
-	 * Checks that every object closes its properties and that no property is
-	 * named like a credential unless marked as not secret with a reason.
+	 * Checks that the schema names everything the output can hold: each part
+	 * has a type, each object closes its properties and each array describes
+	 * its items. No property is named like a credential unless marked as not
+	 * secret with a reason.
 	 *
 	 * @param array  $schema Schema.
 	 * @param string $path   Path for messages.
@@ -256,8 +263,17 @@ final class Registry {
 	 * @return string Empty when valid.
 	 */
 	private static function check_output_schema( array $schema, string $path ): string {
-		$type  = $schema['type'] ?? '';
-		$types = (array) $type;
+		$types = (array) ( $schema['type'] ?? array() );
+
+		if ( ! $types || array_diff( $types, self::TYPES ) ) {
+			return sprintf( '%s needs a type: %s.', $path, implode( ', ', self::TYPES ) );
+		}
+
+		foreach ( array( 'anyOf', 'oneOf', 'allOf', 'patternProperties' ) as $keyword ) {
+			if ( isset( $schema[ $keyword ] ) ) {
+				return sprintf( '%s can\'t use %s. Name every field it can hold.', $path, $keyword );
+			}
+		}
 
 		if ( in_array( 'object', $types, true ) ) {
 			if ( ! array_key_exists( 'additionalProperties', $schema ) || false !== $schema['additionalProperties'] ) {
@@ -269,7 +285,7 @@ final class Registry {
 					return sprintf( '%s.%s is not a schema.', $path, $prop );
 				}
 
-				$lower = strtolower( (string) $prop );
+				$lower = str_replace( array( '_', '-' ), '', strtolower( (string) $prop ) );
 				foreach ( self::CREDENTIAL_NAMES as $credential ) {
 					if ( false !== strpos( $lower, $credential ) ) {
 						$marked = ! empty( $prop_schema['x-tl-not-secret'] ) && is_string( $prop_schema['x-tl-not-secret-reason'] ?? null ) && '' !== trim( $prop_schema['x-tl-not-secret-reason'] );
@@ -286,7 +302,11 @@ final class Registry {
 			}
 		}
 
-		if ( in_array( 'array', $types, true ) && isset( $schema['items'] ) && is_array( $schema['items'] ) ) {
+		if ( in_array( 'array', $types, true ) ) {
+			if ( ! isset( $schema['items'] ) || ! is_array( $schema['items'] ) ) {
+				return sprintf( '%s must describe its items.', $path );
+			}
+
 			return self::check_output_schema( $schema['items'], $path . '[]' );
 		}
 

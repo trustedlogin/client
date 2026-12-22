@@ -303,6 +303,72 @@ class TrustedLoginAgentBuiltinsTest extends AgentTestCase {
 		$this->assertWPError( $registry->register( 'open', $this->definition( $open_object ) ), 'An object lists its fields.' );
 	}
 
+	/**
+	 * Fields that can hold more than the schema says, or that are named like a credential.
+	 *
+	 * @return array[]
+	 */
+	public function open_fields() {
+		$text = array( 'type' => 'string' );
+
+		return array(
+			'list without items'       => array( 'rows', array( 'type' => 'array' ) ),
+			'list of anything'         => array(
+				'rows',
+				array(
+					'type'  => 'array',
+					'items' => array(),
+				),
+			),
+			'list with items of no type' => array(
+				'rows',
+				array(
+					'type'  => 'array',
+					'items' => array( 'properties' => array( 'name' => $text ) ),
+				),
+			),
+			'no type'                  => array( 'rows', array() ),
+			'unknown type'             => array( 'rows', array( 'type' => 'mixed' ) ),
+			'one unknown type'         => array( 'rows', array( 'type' => array( 'string', 'any' ) ) ),
+			'no types'                 => array( 'rows', array( 'type' => array() ) ),
+			'anyOf'                    => array( 'rows', array( 'anyOf' => array( $text ) ) ),
+			'anyOf beside a type'      => array(
+				'rows',
+				array(
+					'type'  => 'string',
+					'oneOf' => array( $text ),
+				),
+			),
+			'patternProperties'        => array(
+				'rows',
+				array(
+					'type'                 => 'object',
+					'additionalProperties' => false,
+					'patternProperties'    => array( '.*' => $text ),
+				),
+			),
+			'apiKey'                   => array( 'apiKey', $text ),
+			'license-key'              => array( 'license-key', $text ),
+			'privateKey'               => array( 'privateKey', $text ),
+			'pwd'                      => array( 'user_pwd', $text ),
+		);
+	}
+
+	/**
+	 * @dataProvider open_fields
+	 *
+	 * @param string $name  Field.
+	 * @param array  $field Its schema.
+	 */
+	public function test_registration_refuses_an_open_field( $name, array $field ) {
+		$this->setExpectedIncorrectUsage( Registry::class . '::register' );
+
+		$registry = new Registry( 'acme-support', new Builtins() );
+		$registry->load();
+
+		$this->assertWPError( $registry->register( 'open', $this->definition( $this->schema_with( $name, $field ) ) ) );
+	}
+
 	public function test_registration_accepts_a_marked_field_once() {
 		$this->setExpectedIncorrectUsage( Registry::class . '::register' );
 

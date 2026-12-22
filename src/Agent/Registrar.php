@@ -49,6 +49,12 @@ final class Registrar {
 	 * Mail is not sent, HTTP requests return a WP_Error, and everything they
 	 * print is thrown away.
 	 *
+	 * The output schema has to name everything that can leave the site: give
+	 * every field a `type`, every array `items`, and set additionalProperties
+	 * to false in every object. `anyOf`, `oneOf`, `allOf` and
+	 * `patternProperties` are refused. Title, description and
+	 * `x-tl-not-secret-reason` in a schema can be translated.
+	 *
 	 * Do not give `$grant` a class of the SDK as its type: another copy of the
 	 * SDK, with another PHP prefix, can run the operation.
 	 *
@@ -59,7 +65,7 @@ final class Registrar {
 	 *     @type string   $label            Shown on the grant screen.
 	 *     @type string   $description      Shown on the grant screen.
 	 *     @type array    $input_schema     JSON schema of the input object.
-	 *     @type array    $output_schema    JSON schema of the output object; additionalProperties false at every level.
+	 *     @type array    $output_schema    JSON schema of the output object, see above.
 	 *     @type callable $permission       ( $grant, array $input ): true|WP_Error.
 	 *     @type callable $execute          ( $grant, array $input ): array|WP_Error.
 	 *     @type int      $deadline_seconds At most 15. Default 10.
