@@ -34,7 +34,7 @@ class TrustedLoginAgentCopiesTest extends AgentTestCase {
 				'NewerCopy',
 				array(
 					"const VERSION = '" . TrustedLogin\Client::VERSION . "'" => "const VERSION = '99.0.0'",
-					"'plugins'      => array(" => "'new_field' => array( 'type' => 'string' ), 'plugins' => array(",
+					"'updates_checked_at' => array(" => "'new_field' => array( 'type' => 'string' ), 'updates_checked_at' => array(",
 				)
 			);
 			AgentCopy::load( 'OlderCopy', array( "const VERSION = '" . TrustedLogin\Client::VERSION . "'" => "const VERSION = '1.0.0'" ) );

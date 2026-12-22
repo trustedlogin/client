@@ -208,6 +208,52 @@ class TrustedLoginAgentBuiltinsTest extends AgentTestCase {
 		return (array) reset( $plugins );
 	}
 
+	/**
+	 * Data that WordPress stores after it looked for updates.
+	 *
+	 * @param int $time When it looked.
+	 *
+	 * @return stdClass
+	 */
+	private function update_data( $time ) {
+		return (object) array(
+			'last_checked' => $time,
+			'response'     => array( $this->plugin => (object) array( 'new_version' => '2.0.0' ) ),
+		);
+	}
+
+	public function test_plugins_reads_updates_from_the_database() {
+		delete_site_option( '_site_transient_update_plugins' );
+
+		$unknown = $this->run_operation( 'tl-plugins' )['value'];
+
+		$this->assertNull( $unknown->updates_checked_at, 'WordPress has not looked for updates.' );
+		$this->assertNull( $this->listed_plugin()['update_available'], 'So nobody can say that there is none.' );
+
+		update_site_option( '_site_transient_update_plugins', $this->update_data( 1700000000 ) );
+
+		$this->assertSame( 1700000000, $this->run_operation( 'tl-plugins' )['value']->updates_checked_at );
+		$this->assertTrue( $this->listed_plugin()['update_available'] );
+		$this->assertSame( '2.0.0', $this->listed_plugin()['update_version'] );
+	}
+
+	public function test_plugins_reads_updates_from_an_object_cache() {
+		$before = wp_using_ext_object_cache( true );
+		update_site_option( '_site_transient_update_plugins', (object) array( 'last_checked' => 1 ) );
+		wp_cache_set( 'update_plugins', $this->update_data( 1700000000 ), 'site-transient' );
+
+		try {
+			$checked = $this->run_operation( 'tl-plugins' )['value']->updates_checked_at;
+			$listed  = $this->listed_plugin();
+		} finally {
+			wp_cache_delete( 'update_plugins', 'site-transient' );
+			wp_using_ext_object_cache( (bool) $before );
+		}
+
+		$this->assertSame( 1700000000, $checked );
+		$this->assertSame( '2.0.0', $listed['update_version'], 'The database can hold data from before the cache was added.' );
+	}
+
 	public function test_plugins_ignores_the_extra_plugin_headers_filter() {
 		$before = $this->listed_plugin();
 

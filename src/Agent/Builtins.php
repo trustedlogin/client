@@ -289,7 +289,8 @@ final class Builtins {
 			'type'                 => 'object',
 			'additionalProperties' => false,
 			'properties'           => array(
-				'plugins'      => array(
+				'updates_checked_at' => array( 'type' => array( 'integer', 'null' ) ),
+				'plugins'            => array(
 					'type'  => 'array',
 					'items' => array(
 						'type'                 => 'object',
@@ -301,15 +302,16 @@ final class Builtins {
 							'active'           => $bool,
 							'network_active'   => $bool,
 							'auto_update'      => $bool,
-							'update_available' => $bool,
+							// Null when WordPress has not looked for updates.
+							'update_available' => array( 'type' => array( 'boolean', 'null' ) ),
 							'update_version'   => $str,
 						),
 					),
 				),
-				'mu_plugins'   => $file_name,
-				'dropins'      => $file_name,
-				'theme'        => $theme,
-				'parent_theme' => $theme,
+				'mu_plugins'         => $file_name,
+				'dropins'            => $file_name,
+				'theme'              => $theme,
+				'parent_theme'       => $theme,
 			),
 		);
 	}
@@ -331,7 +333,8 @@ final class Builtins {
 		$auto    = (array) get_site_option( 'auto_update_plugins', array() );
 
 		// The stored update data, read as it is: no expiry check and no refresh.
-		$updates = get_site_option( '_site_transient_update_plugins' );
+		$updates = wp_using_ext_object_cache() ? wp_cache_get( 'update_plugins', 'site-transient' ) : get_site_option( '_site_transient_update_plugins' );
+		$checked = is_object( $updates ) && ! empty( $updates->last_checked ) ? (int) $updates->last_checked : null;
 		$pending = ( is_object( $updates ) && isset( $updates->response ) && is_array( $updates->response ) ) ? $updates->response : array();
 
 		$plugins = array();
@@ -349,7 +352,7 @@ final class Builtins {
 				'active'           => in_array( $file, $active, true ) || in_array( $file, $network, true ),
 				'network_active'   => in_array( $file, $network, true ),
 				'auto_update'      => in_array( $file, $auto, true ),
-				'update_available' => '' !== $update_version,
+				'update_available' => null === $checked ? null : '' !== $update_version,
 				'update_version'   => $update_version,
 			);
 		}
@@ -374,11 +377,12 @@ final class Builtins {
 		$parent = $theme->exists() ? $theme->parent() : false;
 
 		return array(
-			'plugins'      => $plugins,
-			'mu_plugins'   => $mu,
-			'dropins'      => $dropins,
-			'theme'        => $theme->exists() ? self::theme_fields( $theme ) : null,
-			'parent_theme' => $parent ? self::theme_fields( $parent ) : null,
+			'updates_checked_at' => $checked,
+			'plugins'            => $plugins,
+			'mu_plugins'         => $mu,
+			'dropins'            => $dropins,
+			'theme'              => $theme->exists() ? self::theme_fields( $theme ) : null,
+			'parent_theme'       => $parent ? self::theme_fields( $parent ) : null,
 		);
 	}
 
