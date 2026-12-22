@@ -21,6 +21,7 @@
 - A successful extension clears the old revoke for that grant. Queued revokes wait for HTTPS when required, and multiple Clients sharing a namespace process each retry event once.
 - `Client::is_available()` returns false for invalid configurations.
 - On multisite, cleanup and uninstall preserve ordinary memberships on sites where the user has no support grant.
+- On multisite, access can be granted again after a site administrator removed the support user on the Users screen.
 - When an access extension cannot be saved at TrustedLogin, the support user is removed the same way a revoke removes them, a revoke for TrustedLogin is queued, and `trustedlogin/{namespace}/access/revoked` fires.
 
 #### 💻 Developer Updates
