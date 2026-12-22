@@ -28,6 +28,7 @@ Short-lived branches:
 - Default PR target is `develop`. Targeting `main` is reserved for the `develop` release PR and `hotfix/*` only.
 - After a release lands on `main` and is tagged, fast-forward-push `origin/main` → `origin/develop` (`git push origin origin/main:develop`) so the two branches converge.
 - The `Tests` and `PHP CI Tests` workflows run on every push and PR.
+- The `Test quality` workflow runs on PRs to `main` or `develop` that change `src/`. It writes changed-line coverage and a mutation score to the run's summary and never fails on a low number. `tests/AGENTS.md` has the commands that list the lines.
 - The `E2E` browser tests take about 20 minutes, so they run only on PRs to `main` or `develop` that change the SDK (`src/`) or the browser tests and their setup; the `paths` list in `.github/workflows/e2e.yml` is the full list. They don't run after a merge. Every release PR runs them, because each release changes `VERSION` in `src/Client.php`. To run them on any other branch: `gh workflow run e2e.yml --ref <branch>`.
 
 ## Security Commit & Comment Hygiene
@@ -81,9 +82,18 @@ Each of these was asserted wrongly here first, then checked in WordPress core.
 - **WP-Cron unschedules a single event before firing it, and never checks that anyone is listening.** In `wp-cron.php`, recurring events are rescheduled first, then single events are unscheduled, then `do_action_ref_array()` runs. An event whose handler is not registered — because the plugin is inactive — is consumed and gone. Anything relying on a one-shot event to enforce expiry needs a backstop that survives the plugin being off.
 - **`wp_privacy_delete_old_export_files` is the only hourly event core schedules**, and `default-filters.php` re-creates it on every `init` guarded only by `wp_installing()`. Everything else core schedules is twicedaily or slower, and the two daily cleanup events are scheduled from `wp-admin/admin.php`, so they only exist once someone loads an admin page.
 
+## Ending access when TrustedLogin is off
+
+`new Client()` throws when a constant turns TrustedLogin off, when the site doesn't meet the encryption requirements and when the config isn't valid. With initialization enabled and a nonempty namespace, it adds the cleanup hooks before those checks. Code those hooks run must not need a `Client` or sodium:
+
+- `Revoker` revokes access, and `Client::revoke_access()` calls it. It deletes the support user also when the secret ID can't be hashed.
+- `Cron::log_out_expired_user()` runs on `determine_current_user`, on every request with a logged-in user. It reads user meta that WordPress has already loaded, so it adds no database query. Don't create a `SupportUser` there: `SupportRole` runs a filter that vendors hook, and a callback that asks for the current user starts the lookup again.
+
+`SupportUser::login()` also ends the WordPress session at the expiration time, which works while the vendor's plugin is inactive. Extending access doesn't extend a session that has started.
+
 ## Finding support users
 
-A support user is a user who holds this namespace's identifier meta, `tl_{ns}_id`. `src/SupportUser.php` and `src/Uninstaller.php` follow the rules below, and `tests/test-supportuser-query-filters.php` tests the query rules.
+A support user is a user who holds this namespace's identifier meta, `tl_{ns}_id`. `src/SupportUserQuery.php` finds them for `SupportUser`, `Uninstaller` and `Cron`, and follows the rules below. `tests/test-supportuser-query-filters.php` tests them.
 
 ### Where the meta lives
 
@@ -92,26 +102,26 @@ A support user is a user who holds this namespace's identifier meta, `tl_{ns}_id
 
 ### Reading the identifier
 
-Read it with `get_user_option( $this->user_identifier_meta_key, $user_id )`, as every read in the SDK does. For a network-wide key it returns the plain value.
+Read it with `get_user_option( $this->identifier_meta_key, $user_id )`, as every read in the SDK does. For a network-wide key it returns the plain value.
 
 Don't switch one read to `get_user_meta()`. For anything the SDK stored, the two return the same value, and a mix lets two reads of the same user disagree. Change how a key is read only for a case stored data can reach: check every write of the key first, for example `git log -p -S'user_identifier_meta_key' -- src/`.
 
 ### Querying for support users
 
-Every user query in `SupportUser` goes through the private `SupportUser::query_user_ids( $args )`, which returns IDs only: the lookups (`exists()`, `get()`, `get_all()`, `get_ids()`) and `get_user_id_with_role()`, which looks for users who hold the cloned role and picks the admin who gets a support user's content. Don't call `get_users()` or `new WP_User_Query( $args )` for them.
+Every user query in the SDK goes through the private `SupportUserQuery::get_user_ids( $args )`, which returns IDs only. Two methods call it: `get_identifiers()` finds support users, and `get_user_id_with_role()` looks for users who hold the cloned role and picks the admin who gets a support user's content. Don't call `get_users()` or `new WP_User_Query( $args )` for them.
 
-Plugins change every user query on `pre_get_users`, for example setting `meta_key` to sort users by last login. That replaces the identifier key, and the query then returns ordinary members as support users. `query_user_ids()` undoes those changes on its own query only:
+Plugins change every user query on `pre_get_users`, for example setting `meta_key` to sort users by last login. That replaces the identifier key, and the query then returns ordinary members as support users. `get_user_ids()` undoes those changes on its own query only:
 
 1. It creates an empty `WP_User_Query` and adds a `pre_get_users` callback at `PHP_INT_MAX`. On WordPress 4.6 and older it adds it at every priority in use as well: there, a callback that runs a user query of its own ends the hook after its priority.
 2. `prepare_query( $args )` runs every plugin's callback, then ours. When the query is our own object, ours replaces `query_vars` with a new array from `WP_User_Query::fill_query_vars( $args )` (WordPress 4.3 and older don't have it, so there the filled arguments are saved at `- PHP_INT_MAX`, before other callbacks), so an array another plugin shares between queries keeps its values.
-3. It removes the callback, also when another plugin's callback throws, then runs `query()`.
+3. It removes the callback, also when another plugin's callback throws, then runs `query()`. A query that fails is logged as a warning.
 
 What follows from that:
 
 - Other plugins' callbacks still run, on our query and on theirs, including when a lookup runs inside another plugin's `pre_get_users` callback.
 - A query for IDs has the same SQL and user-query cache as the equivalent `get_users()` call.
 - Changes made on `pre_user_query` (the SQL clauses) or `users_pre_query` (a short circuit) still apply, as they do for `get_users()`.
-- A callback that another plugin adds at `PHP_INT_MAX` while `pre_get_users` is running runs after ours, so its changes still apply. Running ours again after it would run every other callback twice. The identifier check below covers what this leaves.
+- A callback that another plugin adds at `PHP_INT_MAX` while `pre_get_users` is running runs after ours, so its changes still apply. Running ours again after it would run every other callback twice. `get_user_ids()` sets the returned column back to `ID`, and the identifier check below covers the rest.
 - Use `'number' => 0` to get every user. WordPress 4.3 and older turn `'number' => -1` into an invalid SQL limit and find nobody.
 
 These do not work here:
@@ -122,12 +132,12 @@ These do not work here:
 
 Because the SQL and the result can still change, check every user a query returns before acting on that user:
 
-- `get_identifiers()` runs the query for support users, loads the users and their meta in two more queries, however many there are, and checks each identifier. `exists()`, `get()`, `get_all()`, `get_ids()` and `get_expired_identifiers()` use its result and don't check again. The identifier is stored for the whole network, so on multisite it also checks that the user is a member of the current site, unless the lookup is for the network.
+- `get_identifiers()` runs the query for support users, loads the users and their meta in two more queries, however many there are, and checks each identifier. `SupportUser`'s `exists()`, `get()`, `get_all()`, `get_ids()` and `get_expired_identifiers()` use its result and don't check again. The identifier is stored for the whole network, so on multisite it also checks that the user is a member of the current site, unless the lookup is for the network.
 - `get_user_id_with_role()` checks the role. It reads `WP_User::$caps` because `WP_User::$roles` leaves out roles that aren't registered at that moment.
 - `get()` returns only the user who holds the identifier it was asked for, and `delete()` removes whoever `get()` returns. Keep `'number' => 0`: with a limit, another user can take the support user's place in the result.
-- `delete()` runs again only for a different user. When the same user comes back, the deletion failed, and running again would never end.
+- `delete()` runs again only for a different user. When the same user comes back, the deletion failed and `delete()` returns a `support_user_not_deleted` error.
 
-`Uninstaller` can run with an older `SupportUser`: two plugins from one vendor can share a PHP prefix, and PHP loads each class once. `SupportUser` loads with the active plugin's `Client`, and `Uninstaller` loads later from the plugin being deleted. Check with `method_exists()` before `Uninstaller` calls a method or reads a constant that 1.11.0 doesn't have, and don't rely on a change to an existing method: with an older `SupportUser`, `Uninstaller` deletes users by ID, and it always reads the secret ID from the user's own site hash. Its `get_users()` calls for that case don't undo changes made on `pre_get_users`. `composer test:compat` runs this with the 1.11.0 class.
+`Uninstaller` can run with an older `SupportUser`: two plugins from one vendor can share a PHP prefix, and PHP loads each class once. `SupportUser` loads with the active plugin's `Client`, and `Uninstaller` loads later from the plugin being deleted. So `Uninstaller` finds support users with `SupportUserQuery`, deletes them by ID and reads the secret ID from the user's own site hash. Use `method_exists()` for methods and `defined()` with the fully qualified name for class constants absent from 1.11.0, and don't rely on a change to an existing method. `SupportUserQuery` has the same limit from the release after 1.13.0. `composer test:compat` runs this with the 1.11.0 class.
 
 A change to a lookup or to an identifier read needs a test that fails without it. Run the tests on multisite (the default) and on single site (see `tests/AGENTS.md`, Multisite test-environment quirks).
 

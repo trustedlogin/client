@@ -34,5 +34,14 @@ function _manually_load_plugin() {
 }
 tests_add_filter( 'muplugins_loaded', '_manually_load_plugin' );
 
+// A run that shares its database with other runs names itself in TEST_TOKEN and gets its own tables.
+$_tl_run        = getenv( 'TEST_TOKEN' );
+$_tl_shares_db  = false !== $_tl_run && '' !== $_tl_run;
+$_tl_has_config = defined( 'WP_TESTS_CONFIG_FILE_PATH' );
+
+if ( $_tl_shares_db && ! $_tl_has_config ) {
+	define( 'WP_TESTS_CONFIG_FILE_PATH', __DIR__ . '/quality/wp-tests-config.php' );
+}
+
 // Start up the WP testing environment.
 require $_tests_dir . '/includes/bootstrap.php';

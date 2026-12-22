@@ -49,7 +49,7 @@ class TrustedLoginLoggingTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @covers \TrustedLogin\Logging::is_enabled()
+	 * @see \TrustedLogin\Logging::is_enabled()
 	 * @throws \Exception
 	 */
 	public function test_is_enabled() {
@@ -114,7 +114,7 @@ class TrustedLoginLoggingTest extends WP_UnitTestCase {
 	/**
 	 * Setting up the log file logs its own errors. Those must not start the setup again.
 	 *
-	 * @covers \TrustedLogin\Logging::log()
+	 * @see \TrustedLogin\Logging::log()
 	 */
 	public function test_log_returns_when_the_log_folder_cannot_be_written() {
 		$settings            = $this->config_array;
@@ -134,10 +134,13 @@ class TrustedLoginLoggingTest extends WP_UnitTestCase {
 		add_filter( 'trustedlogin/gravityview/logging/enabled', $stop_runaway );
 
 		$logging = new Logging( new Config( $settings ) );
-		$logging->log( 'First message.', __METHOD__, 'error' );
-		$logging->log( 'Second message.', __METHOD__, 'error' );
 
-		remove_filter( 'trustedlogin/gravityview/logging/enabled', $stop_runaway );
+		try {
+			$logging->log( 'First message.', __METHOD__, 'error' );
+			$logging->log( 'Second message.', __METHOD__, 'error' );
+		} finally {
+			remove_filter( 'trustedlogin/gravityview/logging/enabled', $stop_runaway );
+		}
 
 		$this->assertNull( $logging->get_log_file_path() );
 	}

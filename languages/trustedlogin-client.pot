@@ -8,7 +8,7 @@ msgstr ""
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "MIME-Version: 1.0\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
-"POT-Creation-Date: 2026-12-17T00:21:06+00:00\n"
+"POT-Creation-Date: 2026-12-17T19:36:47+00:00\n"
 "Project-Id-Version: TrustedLogin Client\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/client\n"
 "X-Domain: trustedlogin\n"
@@ -41,13 +41,14 @@ msgstr ""
 msgid "You do not have the ability to create users."
 msgstr ""
 
-#: src/Client.php:370
-#: src/Client.php:555
+#: src/Client.php:401
+#: src/Client.php:588
 msgid "Support access requires a secure (HTTPS) connection. Please enable HTTPS on this site and try again."
 msgstr ""
 
-#: src/Client.php:760
-msgid "The support user was not deleted."
+#: src/Client.php:617
+#: src/Client.php:631
+msgid "The pending revoke could not be cancelled. Please try again."
 msgstr ""
 
 #: src/Encryption.php:279
@@ -58,11 +59,11 @@ msgstr ""
 msgid "Support access could not be set up. The plugin's support team's encryption key didn't match the configured fingerprint — please contact them."
 msgstr ""
 
-#: src/Endpoint.php:485
+#: src/Endpoint.php:483
 msgid "Support login could not complete"
 msgstr ""
 
-#: src/Endpoint.php:486
+#: src/Endpoint.php:484
 msgid "Return to your support tool to try again."
 msgstr ""
 
@@ -514,18 +515,18 @@ msgid "Access expires in %s."
 msgstr ""
 
 #. translators: %s: the currently signed-in user's display name
-#: src/Form.php:2387
+#: src/Form.php:2390
 #, php-format
 msgid "You were already signed in as %s, so the support login was skipped. You can grant or revoke access as usual."
 msgstr ""
 
 #. translators: %s is replaced with the name of the software developer (e.g. "Acme Widgets").
-#: src/Form.php:2418
+#: src/Form.php:2421
 #, php-format
 msgid "%s access revoked."
 msgstr ""
 
-#: src/Form.php:2422
+#: src/Form.php:2425
 msgid "You may safely close this window."
 msgstr ""
 
@@ -591,35 +592,54 @@ msgstr ""
 msgid "Support access could not be set up. The plugin's support team's response was incomplete — please contact them and share this error."
 msgstr ""
 
+#: src/Revoker.php:106
+#: src/SupportUser.php:739
+#: src/SupportUser.php:790
+msgid "The support user was not deleted."
+msgstr ""
+
+#: src/Revoker.php:132
+msgid "Support access is being updated. Please try again."
+msgstr ""
+
 #: src/SecurityChecks.php:139
 msgid "Support access is temporarily disabled on this site after repeated failed attempts. Please try again later."
 msgstr ""
 
+#: src/SecurityChecks.php:160
+msgid "This support grant is no longer available."
+msgstr ""
+
 #. translators: %s is the error message.
-#: src/SecurityChecks.php:166
+#: src/SecurityChecks.php:175
 #, php-format
 msgid "Support access could not be verified — login aborted. (%s)"
 msgstr ""
 
-#: src/SiteAccess.php:82
+#: src/SiteAccess.php:93
 msgid "Unexpected action value"
 msgstr ""
 
-#: src/SiteAccess.php:113
+#: src/SiteAccess.php:124
 msgid "Support access could not be registered. Please try again in a minute, or contact the plugin's support team."
 msgstr ""
 
 #. translators: %s is replaced with the name of the software developer (e.g. "Acme Widgets").
 #: src/SupportRole.php:304
-#: src/SupportUser.php:376
+#: src/SupportUser.php:392
 #, php-format
 msgid "%s Support"
 msgstr ""
 
-#: src/SupportUser.php:257
+#: src/SupportUser.php:273
 msgid "User not created; User with that email already exists"
 msgstr ""
 
-#: src/SupportUser.php:1082
+#: src/SupportUser.php:880
+#: src/SupportUser.php:945
+msgid "The access expiration could not be saved."
+msgstr ""
+
+#: src/SupportUser.php:951
 msgid "The access expiration could not be rescheduled."
 msgstr ""

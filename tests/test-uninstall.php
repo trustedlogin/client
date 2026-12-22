@@ -196,7 +196,7 @@ class TrustedLoginUninstallTest extends WP_UnitTestCase {
 		$this->assertCount( 1, $this->support_user_ids( $ns ), $message_prefix . 'support user should exist' );
 		$this->assertNotNull( get_role( $ns . '-support' ), $message_prefix . 'support role should exist' );
 		$this->assertSame( $grant['endpoint'], get_site_option( 'tl_' . $ns . '_endpoint' ), $message_prefix . 'endpoint site option should exist' );
-		$this->assertNotFalse( wp_next_scheduled( 'trustedlogin/' . $ns . '/access/revoke', array( $hash ) ), $message_prefix . 'expiry cron event should exist' );
+		$this->assertNotFalse( wp_next_scheduled( 'trustedlogin/' . $ns . '/access/revoke', array( $hash, 'expiry' ) ), $message_prefix . 'expiry cron event should exist' );
 		$this->assertSame( self::WEBHOOK_URL, get_option( 'tl_' . $ns . '_webhook_url' ), $message_prefix . 'cached webhook URL should exist' );
 		$this->assertNotFalse( Utils::get_transient( 'tl_' . $ns . '_vendor_public_key' ), $message_prefix . 'cached vendor public key should exist' );
 	}
@@ -209,7 +209,7 @@ class TrustedLoginUninstallTest extends WP_UnitTestCase {
 		$this->assertFalse( get_site_option( 'tl_' . $ns . '_endpoint' ), $message_prefix . 'endpoint site option must be deleted' );
 		$this->assertFalse( wp_next_scheduled( 'trustedlogin/' . $ns . '/site/retry_revoke' ), $message_prefix . 'retry cron event must be cleared' );
 
-		foreach ( array( 'tl_' . $ns . '_webhook_url', 'tl_' . $ns . '_log_salt', 'tl_' . $ns . '_pending_saas_revoke', 'tl_' . $ns . '_vendor_public_key', 'tl-' . $ns . '-used_accesskeys', 'tl-' . $ns . '-in_lockdown' ) as $option ) {
+		foreach ( array( 'tl_' . $ns . '_webhook_url', 'tl_' . $ns . '_log_salt', 'tl_' . $ns . '_pending_saas_revoke', 'tl_' . $ns . '_pending_saas_revoke_active', 'tl_' . $ns . '_pending_saas_revoke_fallback', 'tl_' . $ns . '_vendor_public_key', 'tl-' . $ns . '-used_accesskeys', 'tl-' . $ns . '-in_lockdown' ) as $option ) {
 			// Read the table directly: get_option() is cached and the
 			// transient wrapper deletes-on-read, either of which could
 			// mask a row that is still on disk.
@@ -266,6 +266,7 @@ class TrustedLoginUninstallTest extends WP_UnitTestCase {
 				'tl_' . $ns . '_webhook_url',
 				'tl_' . $ns . '_log_salt',
 				'tl_' . $ns . '_pending_saas_revoke',
+				'tl_' . $ns . '_pending_saas_revoke_active',
 				'tl_' . $ns . '_vendor_public_key',
 				'tl-' . $ns . '-used_accesskeys',
 				'tl-' . $ns . '-in_lockdown',
@@ -283,7 +284,7 @@ class TrustedLoginUninstallTest extends WP_UnitTestCase {
 		// unloaded there is no handler, so the user outlives its expiry
 		// with no event left to revoke it. Reproduce that state.
 		wp_unschedule_hook( 'trustedlogin/' . $ns . '/access/revoke' );
-		$this->assertFalse( wp_next_scheduled( 'trustedlogin/' . $ns . '/access/revoke', array( Encryption::hash( $grant['identifier'] ) ) ) );
+		$this->assertFalse( wp_next_scheduled( 'trustedlogin/' . $ns . '/access/revoke', array( Encryption::hash( $grant['identifier'] ), 'expiry' ) ) );
 		$this->assertCount( 1, $this->support_user_ids( $ns ), 'before: the support user lingers' );
 
 		$report = Client::uninstall( $ns );
@@ -719,6 +720,43 @@ class TrustedLoginUninstallTest extends WP_UnitTestCase {
 		Client::uninstall( $ns );
 
 		$this->assertFalse( get_option( sprintf( Cron::RECONCILE_FAILURES_TRANSIENT, $ns ) ), 'the row must be gone, not just expired' );
+	}
+
+	/**
+	 * @return string[] Names of the option rows of a namespace on the current site, read from the table.
+	 */
+	private function option_rows( $ns ) {
+		global $wpdb;
+
+		return $wpdb->get_col( $wpdb->prepare( "SELECT option_name FROM {$wpdb->options} WHERE option_name LIKE %s", '%' . $wpdb->esc_like( $ns ) . '%' ) );
+	}
+
+	/**
+	 * When the queue option refuses a write, the pending notice is kept in other option rows.
+	 */
+	public function test_uninstall_deletes_a_pending_notice_that_the_queue_option_could_not_store() {
+		$ns     = $this->unique_namespace( 'held' );
+		$config = $this->build_config( $ns );
+		$key    = 'tl_' . $ns . '_pending_saas_revoke';
+		$refuse = function ( $new_value, $old_value ) {
+			return $old_value;
+		};
+
+		add_filter( 'pre_update_option_' . $key, $refuse, 10, 2 );
+		$cron = new Cron( $config, new Logging( $config ) );
+		$this->assertTrue( $cron->queue_saas_revoke_retry( 'held-' . $ns ) );
+		remove_filter( 'pre_update_option_' . $key, $refuse, 10 );
+
+		$queue  = new RevokeQueue( $ns );
+		$before = $this->option_rows( $ns );
+		$this->assertSame( array( 'held-' . $ns => 1 ), $queue->read( true ), 'fixture: the notice is pending' );
+		$this->assertNotContains( $key, $before, 'fixture: the queue option did not store it' );
+		$this->assertNotEmpty( $before, 'fixture: other option rows hold it' );
+
+		$report = Client::uninstall( $ns );
+
+		$this->assertSame( array(), $this->option_rows( $ns ) );
+		$this->assertEqualsCanonicalizing( $before, $report['options'] );
 	}
 
 	/**

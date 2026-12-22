@@ -36,3 +36,4 @@ vendor/
 /.unit-out
 /tests/e2e/output/
 /tests/compat/.cache/
+/tests/quality/.cache/

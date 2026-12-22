@@ -157,6 +157,8 @@ final class Client {
 	/**
 	 * TrustedLogin constructor.
 	 *
+	 * With initialization enabled and a nonempty namespace, cleanup hooks run even if startup throws.
+	 *
 	 * @since 1.0.0
 	 *
 	 * @see https://docs.trustedlogin.com/ for more information.
@@ -170,7 +172,17 @@ final class Client {
 	 */
 	public function __construct( Config $config, $init = true ) {
 
-		$should_initialize = $this->should_init( $config );
+		$this->config = $config;
+
+		$this->logging = new Logging( $config );
+
+		$this->cron = new Cron( $this->config, $this->logging );
+
+		if ( $init && '' !== $config->ns() ) {
+			$this->cron->init();
+		}
+
+		$should_initialize = self::should_init( $config );
 
 		if ( is_wp_error( $should_initialize ) ) {
 			throw new Exception( esc_html( $should_initialize->get_error_message() ), 403 );
@@ -182,12 +194,6 @@ final class Client {
 			self::$valid_config = false;
 			throw $exception;
 		}
-
-		$this->config = $config;
-
-		$this->logging = new Logging( $config );
-
-		$this->cron = new Cron( $this->config, $this->logging );
 
 		$this->support_user = new SupportUser( $this->config, $this->logging );
 
@@ -224,7 +230,7 @@ final class Client {
 	 *
 	 * @return true|WP_Error
 	 */
-	private function should_init( Config $config ) {
+	private static function should_init( Config $config ) {
 
 		// Disables all TL clients for the site.
 		if ( defined( 'TRUSTEDLOGIN_DISABLE' ) && TRUSTEDLOGIN_DISABLE ) {
@@ -317,10 +323,35 @@ final class Client {
 	}
 
 	/**
+	 * Returns whether support access can be granted, extended and used on this site.
+	 *
+	 * False for invalid configuration, a disabled integration, missing encryption requirements
+	 * or an unsupported WordPress version. Use it to hide links to the Grant Access screen.
+	 *
+	 * @since 1.13.0
+	 *
+	 * @param Config $config The configuration object.
+	 *
+	 * @return bool
+	 */
+	public static function is_available( Config $config ) {
+		$available = true === self::should_init( $config ) && self::is_wp_supported();
+		if ( ! $available ) {
+			return false;
+		}
+
+		try {
+			return $config->validate();
+		} catch ( Exception $exception ) {
+			return false;
+		}
+	}
+
+	/**
 	 * Returns whether support access can be granted, extended and used on this site's WordPress version.
 	 *
-	 * Use it to hide your own links to the Grant Access screen. On versions it returns false for, that
-	 * screen asks the customer to update WordPress.
+	 * On versions it returns false for, the Grant Access screen asks the customer to update WordPress.
+	 * {@see Client::is_available()} also checks whether TrustedLogin is turned off.
 	 *
 	 * @since 1.12.0
 	 *
@@ -406,7 +437,7 @@ final class Client {
 			$this->logging->log( 'Endpoint hash did not save or didn\'t update.', __METHOD__, 'info' );
 		}
 
-		$expiration_timestamp = $this->config->get_expiration_timestamp();
+		$expiration_timestamp = $this->config->get_expiration_timestamp( null, true );
 
 		// Add user meta, configure decay.
 		$did_setup = $this->support_user->setup( $support_user_id, $site_identifier_hash, $expiration_timestamp, $this->cron );
@@ -465,7 +496,8 @@ final class Client {
 				)
 			);
 
-			$created = $this->site_access->sync_secret( $secret_id, $site_identifier_hash, 'create' );
+			$sync    = new SiteAccess( $this->config, $this->logging, $expiration_timestamp );
+			$created = $sync->sync_secret( $secret_id, $site_identifier_hash, 'create' );
 
 			remove_filter(
 				'trustedlogin/' . $this->config->ns() . '/envelope/meta',
@@ -498,6 +530,7 @@ final class Client {
 			return $created;
 		}
 
+		$this->remember_revoke_id( $support_user_id, $secret_id );
 		$return_data['timing']['remote'] = timer_stop( 0, 5 );
 
 		timer_start();
@@ -557,7 +590,7 @@ final class Client {
 
 		timer_start();
 
-		$expiration_timestamp = $this->config->get_expiration_timestamp();
+		$expiration_timestamp = $this->config->get_expiration_timestamp( null, true );
 
 		$site_identifier_hash = $this->support_user->get_site_hash( $user_id );
 
@@ -567,20 +600,83 @@ final class Client {
 			return $site_identifier_hash;
 		}
 
+		$secret_id = $this->endpoint->generate_secret_id( $site_identifier_hash );
+		if ( is_wp_error( $secret_id ) ) {
+			$secret_id->add_data( array( 'error_code' => 500 ) );
+			return $secret_id;
+		}
+
+		// An extension reuses the grant ID. Cancel pending delivery before changing either deadline.
+		$queue = new RevokeQueue( $this->config->ns() );
+		$lock  = RevokeLock::acquire( $this->config->ns(), $secret_id );
+		// A revoke can finish between the initial lookup and acquisition.
+		wp_cache_delete( $user_id, 'user_meta' );
+		$still_current = $lock && $site_identifier_hash === $this->support_user->get_site_hash( $user_id );
+		$previous      = null;
+		if ( ! $still_current || ! $queue->cancel( $secret_id, false, $previous ) ) {
+			return new WP_Error( 'revoke_cancellation_failed', __( 'The pending revoke could not be cancelled. Please try again.', 'trustedlogin' ) );
+		}
+
+		$return_data = $this->sync_extension( $user_id, $site_identifier_hash, $secret_id, $expiration_timestamp );
+		if ( is_wp_error( $return_data ) ) {
+			// TrustedLogin still holds the grant of a support user who was removed.
+			$removed    = ! SupportUserQuery::is_on_site( $user_id );
+			$revoke_due = $removed || null !== $previous;
+			$attempt    = null === $previous ? 1 : $previous;
+			$saved      = $revoke_due && $this->cron->queue_saas_revoke_retry( $secret_id, $attempt );
+
+			unset( $lock );
+
+			if ( $removed ) {
+				$this->announce_removal( $user_id, $saved );
+			}
+
+			return $return_data;
+		}
+
+		$this->remember_revoke_id( $user_id, $secret_id );
+		$cancelled = $queue->cancel( $secret_id, true );
+		if ( ! $cancelled ) {
+			return new WP_Error( 'revoke_cancellation_failed', __( 'The pending revoke could not be cancelled. Please try again.', 'trustedlogin' ) );
+		}
+
+		unset( $lock );
+
+		/**
+		 * Action performed when access is extended.
+		 *
+		 * @since 1.0.0
+		 *
+		 * @used-by Remote::maybe_send_webhook()
+		 */
+		do_action(
+			'trustedlogin/' . $this->config->ns() . '/access/extended',
+			array(
+				'url'        => get_site_url(),
+				'ns'         => $this->config->ns(),
+				'action'     => 'extended',
+				'ref'        => self::get_reference_id(),
+				'access_key' => $this->site_access->get_access_key(),
+			)
+		);
+
+		return $return_data;
+	}
+
+	/**
+	 * Apply the extension to the site and TrustedLogin.
+	 *
+	 * @param int    $user_id              Support user.
+	 * @param string $site_identifier_hash Local site hash.
+	 * @param string $secret_id            Grant ID.
+	 * @param int    $expiration_timestamp New UTC deadline.
+	 * @return array|WP_Error
+	 */
+	private function sync_extension( $user_id, $site_identifier_hash, $secret_id, $expiration_timestamp ) {
 		$extended = $this->support_user->extend( $user_id, $site_identifier_hash, $expiration_timestamp, $this->cron );
 
 		if ( is_wp_error( $extended ) ) {
 			return $extended;
-		}
-
-		$secret_id = $this->endpoint->generate_secret_id( $site_identifier_hash );
-
-		if ( is_wp_error( $secret_id ) ) {
-			wp_delete_user( $user_id );
-
-			$secret_id->add_data( array( 'error_code' => 500 ) );
-
-			return $secret_id;
 		}
 
 		$timing_local = timer_stop( 0, 5 );
@@ -608,56 +704,76 @@ final class Client {
 				)
 			);
 
-			$updated = $this->site_access->sync_secret( $secret_id, $site_identifier_hash, 'extend' );
-
-			remove_filter(
-				'trustedlogin/' . $this->config->ns() . '/envelope/meta',
-				array(
-					$this,
-					'add_meta_to_envelope',
-				)
-			);
+			$sync    = new SiteAccess( $this->config, $this->logging, $expiration_timestamp );
+			$updated = $sync->sync_secret( $secret_id, $site_identifier_hash, 'extend' );
+			if ( is_wp_error( $updated ) ) {
+				$updated->add_data( array( 'status_code' => 503 ) );
+			}
 		} catch ( Exception $e ) {
-			$exception_error = new WP_Error( $e->getCode(), $e->getMessage(), array( 'status_code' => 500 ) );
+			$updated = new WP_Error( $e->getCode(), $e->getMessage(), array( 'status_code' => 500 ) );
 
 			$this->logging->log( 'There was an error updating TrustedLogin servers.', __METHOD__, 'error', $e );
-
-			wp_delete_user( $user_id );
-
-			return $exception_error;
 		}
 
+		remove_filter(
+			'trustedlogin/' . $this->config->ns() . '/envelope/meta',
+			array(
+				$this,
+				'add_meta_to_envelope',
+			)
+		);
 		if ( is_wp_error( $updated ) ) {
-			$this->logging->log( sprintf( 'There was an issue creating access (%s): %s', $updated->get_error_code(), $updated->get_error_message() ), __METHOD__, 'error' );
+			$this->logging->log( sprintf( 'There was an issue extending access (%s): %s', $updated->get_error_code(), $updated->get_error_message() ), __METHOD__, 'error' );
 
-			$updated->add_data( array( 'status_code' => 503 ) );
+			// Remove the user the way a revoke does: content goes to an administrator and the timers are cleared.
+			$this->support_user->delete( $this->support_user->get_user_identifier( $user_id ), true, true );
 
-			wp_delete_user( $user_id );
+			$missed = SupportUserQuery::is_on_site( $user_id );
+			if ( $missed ) {
+				$this->logging->log( 'The support user was not found by identifier and is removed by ID.', __METHOD__, 'error' );
+
+				wp_delete_user( $user_id );
+
+				$multisite = is_multisite();
+				if ( $multisite ) {
+					$this->support_user->maybe_delete_from_network( $user_id );
+				}
+			}
 
 			return $updated;
 		}
 
 		$return_data['timing']['remote'] = timer_stop( 0, 5 );
+		return $return_data;
+	}
 
-		/**
-		 * Action performed when access is extended.
-		 *
-		 * @since 1.0.0
-		 *
-		 * @used-by Remote::maybe_send_webhook()
-		 */
+	/**
+	 * Tells integrations that a support user was removed because an extension could not be saved at TrustedLogin.
+	 *
+	 * @since 1.13.0
+	 *
+	 * @param int  $user_id      Support user who was removed.
+	 * @param bool $revoke_saved Whether a revoke for TrustedLogin is waiting to be sent.
+	 */
+	private function announce_removal( $user_id, $revoke_saved ) {
+		$ns = $this->config->ns();
+
+		if ( ! $revoke_saved ) {
+			$this->logging->log( 'Could not save the revoke notification.', __METHOD__, 'error' );
+
+			/** This action is documented in src/Revoker.php */
+			do_action( 'trustedlogin/' . $ns . '/revoke_notification_failed', $user_id );
+		}
+
+		/** This action is documented in src/Revoker.php */
 		do_action(
-			'trustedlogin/' . $this->config->ns() . '/access/extended',
+			'trustedlogin/' . $ns . '/access/revoked',
 			array(
-				'url'        => get_site_url(),
-				'ns'         => $this->config->ns(),
-				'action'     => 'extended',
-				'ref'        => self::get_reference_id(),
-				'access_key' => $this->site_access->get_access_key(),
+				'url'    => get_site_url(),
+				'ns'     => $ns,
+				'action' => 'revoked',
 			)
 		);
-
-		return $return_data;
 	}
 
 	/**
@@ -667,120 +783,17 @@ final class Client {
 	 *
 	 * @param string $identifier Unique ID or "all".
 	 *
-	 * @return bool|WP_Error True: Synced to SaaS and user(s) deleted. False: empty identifier. WP_Error: failed to revoke site in SaaS or failed to delete user.
+	 * @return bool|WP_Error See {@see Revoker::revoke()}.
 	 */
 	public function revoke_access( $identifier = '' ) {
 
-		if ( empty( $identifier ) ) {
-			$this->logging->log( 'Missing the revoke access identifier.', __METHOD__, 'error' );
+		$revoker = new Revoker( $this->config, $this->logging );
 
-			return false;
-		}
-
-		if ( 'all' === $identifier ) {
-			$users = $this->support_user->get_all();
-
-			foreach ( $users as $user ) {
-				$user_identifier = $this->support_user->get_user_identifier( $user );
-
-				// Errors are already logged in the get_user_identifier() method.
-				if ( is_wp_error( $user_identifier ) ) {
-					continue;
-				}
-
-				$this->revoke_access( $user_identifier );
-			}
-
-			// Terminal return for the aggregate "all" branch so the
-			// function doesn't fall through to $this->support_user->get( 'all' )
-			// which would (correctly) return null and cause a misleading
-			// "User does not exist" log + missing revoked webhook summary.
-			return true;
-		}
-
-		$user = $this->support_user->get( $identifier );
-
-		if ( null === $user ) {
-			$this->logging->log( 'User does not exist; access may have already been revoked.', __METHOD__, 'error' );
-
-			return false;
-		}
-
-		$site_identifier_hash = $this->support_user->get_site_hash( $user );
-
-		if ( is_wp_error( $site_identifier_hash ) ) {
-			$this->logging->log( 'Could not get identifier hash for existing support user account.', __METHOD__, 'error' );
-
-			return $site_identifier_hash;
-		}
-
-		$endpoint_hash = $this->endpoint->get_hash( $site_identifier_hash );
-
-		if ( is_wp_error( $endpoint_hash ) ) {
-			$this->logging->log( 'Could not get endpoint hash for existing support user account.', __METHOD__, 'error' );
-
-			return $endpoint_hash;
-		}
-
-		$secret_id = $this->endpoint->generate_secret_id( $site_identifier_hash, $endpoint_hash );
-
-		if ( is_wp_error( $secret_id ) ) {
-			$this->logging->log( 'Could not generate a secure secret.', __METHOD__, 'error' );
-
-			return $secret_id;
-		}
-
-		// Revoke site in SaaS. The result is advisory — local cleanup
-		// continues regardless, and a failed sync gets queued for the
-		// SaaS-revoke retry cron so the site eventually drops from SaaS.
-		$site_revoked = $this->site_access->revoke( $secret_id, $this->remote );
-
-		if ( is_wp_error( $site_revoked ) ) {
-			$this->logging->log(
-				'SaaS revoke sync failed (' . $site_revoked->get_error_code() . '). Queueing retry; local revoke will continue.',
-				__METHOD__,
-				'error'
-			);
-			$this->cron->queue_saas_revoke_retry( $secret_id );
-		}
-
-		$deleted_user = $this->support_user->delete( $identifier, true, true );
-
-		if ( is_wp_error( $deleted_user ) ) {
-			$this->logging->log( 'Removing user failed: ' . $deleted_user->get_error_message(), __METHOD__, 'error' );
-
-			return $deleted_user;
-		}
-
-		$should_be_deleted = $this->support_user->get( $identifier );
-
-		if ( ! empty( $should_be_deleted ) ) {
-			$this->logging->log( 'User #' . $should_be_deleted->ID . ' was not removed', __METHOD__, 'error' );
-
-			return new WP_Error( 'support_user_not_deleted', esc_html__( 'The support user was not deleted.', 'trustedlogin' ) );
-		}
-
-		/**
-		 * Local cleanup succeeded. SaaS sync is either done already or
-		 * queued in the retry cron.
-		 *
-		 * @since 1.0.0
-		 */
-		do_action(
-			'trustedlogin/' . $this->config->ns() . '/access/revoked',
-			array(
-				'url'    => get_site_url(),
-				'ns'     => $this->config->ns(),
-				'action' => 'revoked',
-			)
-		);
-
-		return true;
+		return $revoker->revoke( $identifier );
 	}
 
 	/**
-	 * Retry an outstanding SaaS revoke for a single secret_id. Called from
-	 * {@see Cron::retry_saas_revoke()} when the initial sync failed.
+	 * Retry an outstanding SaaS revoke for a single secret_id.
 	 *
 	 * @since 1.10.0
 	 *
@@ -789,13 +802,33 @@ final class Client {
 	 * @return bool True on success, false if the SaaS sync still failed.
 	 */
 	public function retry_saas_revoke( $secret_id ) {
+
 		if ( ! is_string( $secret_id ) || '' === $secret_id ) {
 			return false;
 		}
 
-		$result = $this->site_access->revoke( $secret_id, $this->remote );
+		// Older Cron classes call this method to decide whether to discard a pending notice.
+		$can_send = $this->config->meets_ssl_requirement();
+		if ( ! $can_send ) {
+			return false;
+		}
 
-		return ! is_wp_error( $result );
+		$lock = RevokeLock::acquire( $this->config->ns(), $secret_id );
+		if ( ! $lock ) {
+			return false;
+		}
+
+		$from_cron = current_filter() === 'trustedlogin/' . $this->config->ns() . '/site/retry_revoke';
+		if ( $from_cron ) {
+			$queue   = new RevokeQueue( $this->config->ns() );
+			$pending = $queue->read( true );
+			if ( ! isset( $pending[ $secret_id ] ) ) {
+				return true;
+			}
+		}
+
+		$revoker = new Revoker( $this->config, $this->logging );
+		return ! is_wp_error( $revoker->send_saas_revoke( $secret_id ) );
 	}
 
 	/**
@@ -821,7 +854,8 @@ final class Client {
 	/**
 	 * Rolls back a support user whose grant failed partway. On multisite
 	 * the user is removed from the current site, and deleted from the
-	 * network only when they belong to no other site.
+	 * network only when they belong to no other site. A user who had an
+	 * account before the grant keeps it.
 	 *
 	 * @since 1.10.0
 	 *
@@ -840,11 +874,34 @@ final class Client {
 			require_once ABSPATH . 'wp-admin/includes/ms.php';
 		}
 
+		if ( $this->support_user->undo_add_back( $support_user_id ) ) {
+			return;
+		}
+
 		$deleted = wp_delete_user( $support_user_id );
 
 		if ( $deleted && is_multisite() ) {
 			$this->support_user->maybe_delete_from_network( $support_user_id );
 		}
+	}
+
+	/**
+	 * Keep the confirmed ID for cleanup if sodium later becomes unavailable.
+	 *
+	 * @since 1.13.0
+	 *
+	 * @param int    $user_id   Support user on this site.
+	 * @param string $secret_id Grant ID accepted by TrustedLogin.
+	 */
+	private function remember_revoke_id( $user_id, $secret_id ) {
+		update_user_option(
+			$user_id,
+			'tl_' . $this->config->ns() . '_revoke_id',
+			array(
+				'site' => get_site_url(),
+				'id'   => $secret_id,
+			)
+		);
 	}
 
 	/**

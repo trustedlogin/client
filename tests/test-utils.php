@@ -28,6 +28,11 @@ class TrustedLoginUtilsTest extends WP_UnitTestCase {
 	public function create_sites() {
 		$this->site_ids = array();
 		$this->site_ids[] = get_current_blog_id();
+
+		if ( ! is_multisite() ) {
+			return;
+		}
+
 		$this->site_ids[] = $this->factory->blog->create( array( 'domain' => 'example.com', 'path' => '/' ) );
 		$this->site_ids[] = $this->factory->blog->create( array( 'domain' => 'example.com', 'path' => '/example/' ) );
 	}
@@ -94,6 +99,10 @@ class TrustedLoginUtilsTest extends WP_UnitTestCase {
 	}
 
 	public function testSetTransientsWhenSwitchingSites() {
+		if ( ! is_multisite() ) {
+			$this->markTestSkipped( 'Needs more than one site.' );
+		}
+
 		$transient = 'transient';
 		$value     = 'value';
 
@@ -191,7 +200,7 @@ class TrustedLoginUtilsTest extends WP_UnitTestCase {
 	// You will need to adjust the specific expectations and return values as needed for your testing scenarios.
 
 	/**
-	 * @covers \TrustedLogin\Utils::delete_transient
+	 * @see \TrustedLogin\Utils::delete_transient
 	 *
 	 * Round-trips: set a transient via Utils::set_transient, confirm it
 	 * reads back, delete via Utils::delete_transient, confirm it's gone.
@@ -219,7 +228,7 @@ class TrustedLoginUtilsTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @covers \TrustedLogin\Utils::delete_transient
+	 * @see \TrustedLogin\Utils::delete_transient
 	 *
 	 * Guard rails: empty/non-string inputs return false without side
 	 * effects. Matches the defensive behavior of set_transient for the
@@ -233,7 +242,7 @@ class TrustedLoginUtilsTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @covers \TrustedLogin\Utils::delete_transient
+	 * @see \TrustedLogin\Utils::delete_transient
 	 *
 	 * Deleting a transient that doesn't exist should return false
 	 * (matching WP's delete_option behavior) and not throw.
@@ -245,7 +254,7 @@ class TrustedLoginUtilsTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @covers \TrustedLogin\Utils::get_url_part
+	 * @see \TrustedLogin\Utils::get_url_part
 	 */
 	public function test_get_url_part_returns_the_component_or_null() {
 		$url = 'https://example.test:8443/wp/wp-login.php?a=1';
@@ -259,8 +268,8 @@ class TrustedLoginUtilsTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @covers \TrustedLogin\Utils::doing_ajax
-	 * @covers \TrustedLogin\Utils::doing_cron
+	 * @see \TrustedLogin\Utils::doing_ajax
+	 * @see \TrustedLogin\Utils::doing_cron
 	 */
 	public function test_doing_ajax_and_doing_cron_follow_the_wordpress_filters() {
 		$this->assertSame( wp_doing_ajax(), Utils::doing_ajax() );
@@ -274,7 +283,7 @@ class TrustedLoginUtilsTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @covers \TrustedLogin\Utils::parse_url
+	 * @see \TrustedLogin\Utils::parse_url
 	 */
 	public function test_parse_url_matches_wordpress() {
 		$urls = array(

@@ -7,8 +7,12 @@
 
 namespace TrustedLogin;
 
+use TrustedLogin\Tests\Helpers\SupportUserFixtureTrait;
 use WP_UnitTestCase;
 use WP_Error;
+
+require_once __DIR__ . '/Helpers/SupportUserFixtureTrait.php';
+require_once __DIR__ . '/Helpers/LogCaptureTrait.php';
 
 /**
  * Override default function_exists() behavior
@@ -29,6 +33,9 @@ function function_exists( $function ) {
 }
 
 class TrustedLoginEncryptionTest extends WP_UnitTestCase {
+
+	use SupportUserFixtureTrait;
+	use Tests\Helpers\LogCaptureTrait;
 
 	/**
 	 * @var \TrustedLogin\Client
@@ -129,7 +136,7 @@ class TrustedLoginEncryptionTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @covers \TrustedLogin\Encryption::generate_keys
+	 * @see \TrustedLogin\Encryption::generate_keys
 	 */
 	public function test_generate_keys() {
 
@@ -155,7 +162,7 @@ class TrustedLoginEncryptionTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @covers \TrustedLogin\Encryption::get_nonce
+	 * @see \TrustedLogin\Encryption::get_nonce
 	 */
 	public function test_get_nonce() {
 
@@ -171,5 +178,39 @@ class TrustedLoginEncryptionTest extends WP_UnitTestCase {
 		$nonce = $this->encryption->get_nonce();
 
 		$this->assertEquals( SODIUM_CRYPTO_SECRETBOX_NONCEBYTES, strlen( $nonce ) );
+	}
+
+	/**
+	 * @see \TrustedLogin\Client::__construct
+	 * @see \TrustedLogin\Revoker::revoke
+	 */
+	public function test_expired_access_is_removed_without_sodium() {
+		list( $user_id, $identifier ) = $this->seed_support_user( 'gravityview', time() - HOUR_IN_SECONDS );
+
+		remove_all_actions( 'trustedlogin/gravityview/access/revoke' );
+		self::$functions_not_exist = array( 'sodium_crypto_generichash' );
+		$this->start_log_capture( 'gravityview' );
+
+		try {
+			$is_available = Client::is_available( $this->config );
+			$thrown       = null;
+
+			try {
+				new Client( $this->config );
+			} catch ( \Exception $exception ) {
+				$thrown = $exception;
+			}
+
+			do_action( 'trustedlogin/gravityview/access/revoke', $identifier );
+			$this->assertLogContains( 'sodium_crypto_generichash_not_available', 'error' );
+			$this->assertLogContains( 'sodium_crypto_generichash not available', 'error' );
+		} finally {
+			$this->stop_log_capture();
+			self::$functions_not_exist = array();
+		}
+
+		$this->assertFalse( $is_available );
+		$this->assertNotNull( $thrown, 'the constructor still throws' );
+		$this->assertFalse( get_userdata( $user_id ), 'the scheduled event removes the support user' );
 	}
 }

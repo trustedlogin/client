@@ -156,6 +156,15 @@ final class SecurityChecks {
 
 		$secret_id = $support_user->get_secret_id( $user_identifier );
 
+		if ( null === $secret_id ) {
+			return new \WP_Error( 'user_not_found', __( 'This support grant is no longer available.', 'trustedlogin' ) );
+		}
+
+		$failed = is_wp_error( $secret_id );
+		if ( $failed ) {
+			return $secret_id;
+		}
+
 		$approved = $this->check_approved_identifier( $secret_id );
 
 		// Don't lock-down the site, since there could have been errors related to remote validation.

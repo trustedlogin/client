@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Pro Block Builder
  *
- * Bundles the SDK the way a vendor does, without catching the exceptions its constructor throws.
+ * Bundles the SDK the way a vendor does. Catches the exception its constructor throws only when a check turns TrustedLogin off.
  *
  * @package TrustedLogin\Client
  */
@@ -13,6 +13,10 @@ require '/cache/sodium_compat/autoload.php';
 // Two plugins from one vendor can share a PHP prefix: the active one has already loaded its own, older SupportUser.
 if ( defined( 'COMPAT_OLDER_SUPPORT_USER' ) ) {
 	require '/cache/client-1.11.0/src/SupportUser.php';
+}
+
+if ( defined( 'COMPAT_OLDER_CRON' ) ) {
+	require '/cache/client-1.11.0/src/Cron.php';
 }
 
 spl_autoload_register(
@@ -55,4 +59,10 @@ add_filter(
 	}
 );
 
-new TrustedLogin\Client( pro_block_builder_config() );
+try {
+	new TrustedLogin\Client( pro_block_builder_config() );
+} catch ( Exception $exception ) {
+	if ( ! defined( 'TRUSTEDLOGIN_DISABLE' ) ) {
+		throw $exception;
+	}
+}

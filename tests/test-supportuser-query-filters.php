@@ -12,9 +12,14 @@
 
 namespace TrustedLogin;
 
+use TrustedLogin\Tests\Helpers\LogCaptureTrait;
 use WP_UnitTestCase;
 
+require_once __DIR__ . '/Helpers/LogCaptureTrait.php';
+
 class SupportUserQueryFiltersTest extends WP_UnitTestCase {
+
+	use LogCaptureTrait;
 
 	const NS = 'query-filters-vendor';
 
@@ -57,6 +62,7 @@ class SupportUserQueryFiltersTest extends WP_UnitTestCase {
 		remove_action( 'pre_user_query', array( $this, 'match_every_user' ) );
 		remove_filter( 'pre_http_request', array( $this, 'fail_http_requests' ) );
 		remove_filter( 'query', array( $this, 'skip_user_deletes' ) );
+		$this->stop_log_capture();
 
 		parent::tearDown();
 	}
@@ -678,7 +684,7 @@ class SupportUserQueryFiltersTest extends WP_UnitTestCase {
 	public function test_lookups_work_when_a_plugin_changes_the_returned_fields_last() {
 		list( $support_user_id, $identifier ) = $this->create_support_user();
 
-		foreach ( array( 'ID', 'all', array( 'ID', 'user_login' ) ) as $fields ) {
+		foreach ( array( 'ID', 'all', 'user_login', array( 'ID', 'user_login' ) ) as $fields ) {
 			$change_fields = function ( $query ) use ( $fields ) {
 				$query->query_vars['fields'] = $fields;
 			};
@@ -756,11 +762,10 @@ class SupportUserQueryFiltersTest extends WP_UnitTestCase {
 		};
 		add_action( 'pre_get_users', $change_fields );
 
-		$deleted = $this->call_private( new Uninstaller( $this->config ), 'delete_user_by_id', array( $this->support_user, $support_user_id ) );
+		$this->call_private( new Uninstaller( $this->config ), 'delete_support_user', array( $this->support_user, $support_user_id ) );
 
 		remove_action( 'pre_get_users', $change_fields );
 
-		$this->assertTrue( $deleted );
 		$this->assertFalse( get_userdata( $support_user_id ) );
 		$this->assert_post_given_to( $admin_id, $post_id );
 	}
@@ -853,6 +858,32 @@ class SupportUserQueryFiltersTest extends WP_UnitTestCase {
 		$this->assertSame( array( $support_user_id ), $this->support_user->get_ids( true ) );
 	}
 
+	public function test_this_sites_support_user_is_found_when_another_sites_is_listed_before_it() {
+		if ( ! is_multisite() ) {
+			$this->markTestSkipped( 'Needs a second site.' );
+		}
+
+		switch_to_blog( self::factory()->blog->create() );
+		list( $other_site_user_id ) = $this->create_support_user();
+		restore_current_blog();
+		list( $user_id, $identifier ) = $this->create_support_user();
+
+		// A plugin that answers every user query itself, in its own order.
+		$answer = function () use ( $other_site_user_id, $user_id ) {
+			return array( $other_site_user_id, $user_id );
+		};
+		add_filter( 'users_pre_query', $answer );
+
+		$ids   = $this->support_user->get_ids();
+		$found = $this->support_user->get( $identifier );
+
+		remove_filter( 'users_pre_query', $answer );
+
+		$this->assertSame( array( $user_id ), $ids );
+		$this->assertInstanceOf( \WP_User::class, $found );
+		$this->assertSame( $user_id, $found->ID );
+	}
+
 	public function test_a_support_user_kept_for_another_site_is_not_found_here_after_delete() {
 		if ( ! is_multisite() ) {
 			$this->markTestSkipped( 'Needs a second site.' );
@@ -860,6 +891,7 @@ class SupportUserQueryFiltersTest extends WP_UnitTestCase {
 
 		list( $support_user_id, $identifier ) = $this->create_support_user();
 		$other_blog_id                        = self::factory()->blog->create();
+		update_user_option( $support_user_id, 'tl_' . self::NS . '_expires', time() + HOUR_IN_SECONDS );
 		add_user_to_blog( $other_blog_id, $support_user_id, 'editor' );
 		switch_to_blog( $other_blog_id );
 		update_user_option( $support_user_id, 'tl_' . self::NS . '_expires', time() + HOUR_IN_SECONDS );
@@ -872,6 +904,35 @@ class SupportUserQueryFiltersTest extends WP_UnitTestCase {
 		$this->assertTrue( $deleted );
 		$this->assertNull( $found );
 		$this->assertTrue( is_user_member_of_blog( $support_user_id, $other_blog_id ) );
+	}
+
+	public function test_a_member_of_another_site_keeps_no_grant_data_of_this_site_after_delete() {
+		global $wpdb;
+
+		if ( ! is_multisite() ) {
+			$this->markTestSkipped( 'Needs a second site.' );
+		}
+
+		list( $support_user_id, $identifier ) = $this->create_support_user();
+		$other_blog_id                        = self::factory()->blog->create();
+		add_user_to_blog( $other_blog_id, $support_user_id, 'editor' );
+		$grant = array(
+			'site' => get_site_url(),
+			'id'   => md5( 'the grant on this site' ),
+		);
+		update_user_option( $support_user_id, 'tl_' . self::NS . '_site_hash', str_repeat( 'b', 32 ), true );
+		update_user_option( $support_user_id, 'tl_' . self::NS . '_expires', time() + HOUR_IN_SECONDS );
+		update_user_option( $support_user_id, 'tl_' . self::NS . '_revoke_id', $grant );
+		update_user_option( $support_user_id, 'tl_' . self::NS . '_created_by', 1 );
+		$meta_rows = "SELECT COUNT(*) FROM {$wpdb->usermeta} WHERE user_id = %d AND meta_key LIKE %s";
+		$of_grant  = '%' . $wpdb->esc_like( 'tl_' . self::NS . '_' ) . '%';
+		$this->assertSame( '5', (string) $wpdb->get_var( $wpdb->prepare( $meta_rows, $support_user_id, $of_grant ) ), 'fixture: the grant has five meta rows' );
+
+		$deleted = $this->support_user->delete( $identifier );
+
+		$this->assertTrue( $deleted );
+		$this->assertTrue( is_user_member_of_blog( $support_user_id, $other_blog_id ), 'fixture: the user stays on the network' );
+		$this->assertSame( '0', (string) $wpdb->get_var( $wpdb->prepare( $meta_rows, $support_user_id, $of_grant ) ) );
 	}
 
 	public function test_delete_runs_the_same_number_of_queries_however_many_members_there_are() {
@@ -974,13 +1035,228 @@ class SupportUserQueryFiltersTest extends WP_UnitTestCase {
 		};
 		add_action( 'pre_user_query', $count );
 
-		$this->support_user->delete( $identifier );
-
-		remove_action( 'pre_user_query', $count );
-		remove_filter( 'query', array( $this, 'skip_user_deletes' ) );
-		clean_user_cache( $support_user_id );
+		try {
+			$result = $this->support_user->delete( $identifier );
+			$report = Client::uninstall( $this->config, array( 'network' => false ) );
+		} finally {
+			remove_action( 'pre_user_query', $count );
+			remove_filter( 'query', array( $this, 'skip_user_deletes' ) );
+			clean_user_cache( $support_user_id );
+		}
 
 		$this->assertInstanceOf( 'WP_User', get_userdata( $support_user_id ), 'fixture: the deletion failed' );
+		$this->assertWPError( $result );
+		$this->assertSame( 'support_user_not_deleted', $result->get_error_code() );
+		$this->assertSame( 0, $report['support_users'] );
+	}
+
+	/**
+	 * @dataProvider data_user_deletions
+	 *
+	 * @param bool $is_deleted Whether WordPress deletes the support user.
+	 */
+	public function test_revoking_everyone_reports_whether_everyone_was_removed( $is_deleted ) {
+		list( $support_user_id ) = $this->create_support_user();
+		$admin_id                = self::factory()->user->create( array( 'role' => 'administrator' ) );
+		wp_set_current_user( $admin_id );
+
+		if ( is_multisite() ) {
+			grant_super_admin( $admin_id );
+		}
+
+		$logging  = new Logging( $this->config );
+		$cron     = new Cron( $this->config, $logging );
+		$endpoint = new Endpoint( $this->config, $logging );
+		$client   = new Client( $this->config, false );
+		$fired    = did_action( 'trustedlogin/' . self::NS . '/admin/access_revoked' );
+		$cron->init();
+		add_filter( 'pre_http_request', array( $this, 'fail_http_requests' ) );
+
+		$_GET[ Endpoint::REVOKE_SUPPORT_QUERY_PARAM ] = self::NS;
+		$_GET['_wpnonce']                             = wp_create_nonce( Endpoint::REVOKE_SUPPORT_QUERY_PARAM . '|all' );
+
+		if ( ! $is_deleted ) {
+			add_filter( 'query', array( $this, 'skip_user_deletes' ) );
+		}
+
+		try {
+			$endpoint->maybe_revoke_support();
+			$result = $client->revoke_access( 'all' );
+		} finally {
+			unset( $_GET[ Endpoint::REVOKE_SUPPORT_QUERY_PARAM ], $_GET['_wpnonce'] );
+			remove_filter( 'query', array( $this, 'skip_user_deletes' ) );
+			clean_user_cache( $support_user_id );
+		}
+
+		$this->assertSame( $is_deleted, false === get_userdata( $support_user_id ) );
+		$this->assertSame( $is_deleted, true === $result );
+		$this->assertSame( $fired + (int) $is_deleted, did_action( 'trustedlogin/' . self::NS . '/admin/access_revoked' ) );
+	}
+
+	public function data_user_deletions() {
+		return array(
+			'deleted'     => array( true ),
+			'not deleted' => array( false ),
+		);
+	}
+
+	public function test_uninstall_on_one_site_leaves_another_sites_support_user_when_a_plugin_widens_the_sql() {
+		if ( ! is_multisite() ) {
+			$this->markTestSkipped( 'Needs a second site.' );
+		}
+
+		$blog_id = self::factory()->blog->create();
+		switch_to_blog( $blog_id );
+		list( $support_user_id ) = $this->create_support_user();
+		update_user_option( $support_user_id, 'tl_' . self::NS . '_site_hash', str_repeat( 'b', 32 ), true );
+		restore_current_blog();
+		add_action( 'pre_user_query', array( $this, 'match_every_user' ) );
+
+		$report = Client::uninstall( $this->config, array( 'network' => false ) );
+
+		$this->assertSame( 0, $report['support_users'] );
+		$this->assertSame( array(), $report['saas_revokes_failed'], 'no revoke is attempted for the other site' );
+		$this->assertTrue( is_user_member_of_blog( $support_user_id, $blog_id ) );
+	}
+
+	public function test_uninstall_preserves_a_local_member_with_a_grant_only_on_another_site() {
+		if ( ! is_multisite() ) {
+			$this->markTestSkipped( 'Needs a second site.' );
+		}
+
+		$member_id = $this->create_member();
+		$post_id   = self::factory()->post->create( array( 'post_author' => $member_id ) );
+		$other_id  = self::factory()->blog->create();
+		add_user_to_blog( $other_id, $member_id, 'editor' );
+		switch_to_blog( $other_id );
+		update_user_option( $member_id, 'tl_' . self::NS . '_id', md5( wp_generate_uuid4() ), true );
+		update_user_option( $member_id, 'tl_' . self::NS . '_expires', time() + DAY_IN_SECONDS );
+		$this->assertSame( array( $member_id ), $this->support_user->get_ids() );
+		restore_current_blog();
+
+		$report = Client::uninstall( $this->config, array( 'network' => false ) );
+
+		$this->assertTrue( is_user_member_of_blog( $member_id, get_current_blog_id() ) );
+		$this->assertSame( $member_id, (int) get_post_field( 'post_author', $post_id ) );
+		$this->assertSame( 0, $report['support_users'] );
+		$this->assertSame( array( $member_id ), $this->support_user->get_ids( true ) );
+	}
+
+	public function test_legacy_grant_with_a_local_creator_can_be_revoked_without_a_timer() {
+		if ( ! is_multisite() ) {
+			$this->markTestSkipped( 'Needs a second site.' );
+		}
+		list( $id, $identifier ) = $this->create_support_user();
+		update_user_option( $id, 'tl_' . self::NS . '_created_by', self::factory()->user->create() );
+		$other = self::factory()->blog->create();
+		add_user_to_blog( $other, $id, 'editor' );
+		switch_to_blog( $other );
+		update_user_option( $id, 'tl_' . self::NS . '_expires', time() + DAY_IN_SECONDS );
+		restore_current_blog();
+		$this->assertSame( array( $id ), $this->support_user->get_ids() );
+		$this->assertSame( $id, $this->support_user->get( $identifier )->ID );
+		$client = new Client( $this->config, false );
+		$this->assertTrue( $client->revoke_access( 'all' ) );
+		$this->assertFalse( is_user_member_of_blog( $id, get_current_blog_id() ) );
+		$this->assertTrue( is_user_member_of_blog( $id, $other ) );
+	}
+
+	public function test_scheduled_removal_respects_an_extended_grant() {
+		list( $user_id, $identifier ) = $this->create_support_user();
+		update_user_option( $user_id, 'tl_' . self::NS . '_expires', time() + DAY_IN_SECONDS );
+		$cron = new Cron( $this->config, new Logging( $this->config ) );
+		add_filter( 'wp_doing_cron', '__return_true' );
+		try {
+			$this->start_log_capture( self::NS );
+			$cron->init();
+			$hook = 'trustedlogin/' . self::NS . '/access/revoke';
+			do_action( $hook, $identifier, 'expiry' );
+			$this->assertLogContains( 'The grant is still active', 'notice' );
+			$this->assertSame( array( $user_id ), $this->support_user->get_ids() );
+			do_action( $hook, $identifier );
+			$this->assertFalse( get_userdata( $user_id ), 'a scheduled integration can explicitly revoke an active grant' );
+		} finally {
+			remove_filter( 'wp_doing_cron', '__return_true' );
+		}
+
+		list( $user_id, $identifier ) = $this->create_support_user();
+		update_user_option( $user_id, 'tl_' . self::NS . '_expires', time() + DAY_IN_SECONDS );
+		$cron->revoke( $identifier );
+		$this->assertFalse( get_userdata( $user_id ), 'explicit revocation takes effect immediately' );
+	}
+
+	public function test_failed_membership_removal_keeps_the_grant_for_retry() {
+		global $wpdb;
+
+		if ( ! is_multisite() ) {
+			$this->markTestSkipped( 'Multisite only.' );
+		}
+
+		list( $user_id, $identifier ) = $this->create_support_user();
+		$expires                      = time() - HOUR_IN_SECONDS;
+		update_user_option( $user_id, 'tl_' . self::NS . '_expires', $expires );
+		$capabilities = $wpdb->get_blog_prefix() . 'capabilities';
+		$keep_membership = function ( $check, $id, $key ) use ( $user_id, $capabilities ) {
+			return $user_id === $id && $key === $capabilities ? false : $check;
+		};
+		add_filter( 'delete_user_metadata', $keep_membership, 10, 3 );
+		try {
+			$result = $this->support_user->delete( $identifier );
+		} finally {
+			remove_filter( 'delete_user_metadata', $keep_membership );
+		}
+
+		$this->assertTrue( is_user_member_of_blog( $user_id, get_current_blog_id() ) );
+		$this->assertWPError( $result );
+		$this->assertSame( $expires, (int) get_user_option( 'tl_' . self::NS . '_expires', $user_id ) );
+		$this->assertSame( array( $user_id ), $this->support_user->get_ids() );
+	}
+
+	public function test_a_removed_grant_needs_no_remote_verification() {
+		$requests = 0;
+		add_filter(
+			'pre_http_request',
+			function () use ( &$requests ) {
+				++$requests;
+				return new \WP_Error( 'offline', 'offline' );
+			}
+		);
+		$checks = new SecurityChecks( $this->config, new Logging( $this->config ) );
+		$result = $checks->verify( md5( 'removed-grant' ) );
+		$this->assertWPError( $result );
+		$this->assertSame( 0, $requests );
+		$this->assertSame( 'user_not_found', $result->get_error_code() );
+	}
+
+	public function test_a_failed_lookup_is_logged() {
+		global $wpdb;
+
+		$this->create_support_user();
+
+		$break = function ( $query ) {
+			$query->query_orderby = 'ORDER BY missing_column';
+		};
+
+		$this->start_log_capture( self::NS );
+		$this->support_user->get_ids();
+		$this->assertLogCount( 'The user query failed', 0 );
+
+		$suppress = $wpdb->suppress_errors( true );
+		add_action( 'pre_user_query', $break );
+
+		try {
+			$this->assertSame( array(), $this->support_user->get_ids() );
+		} finally {
+			remove_action( 'pre_user_query', $break );
+			$wpdb->suppress_errors( $suppress );
+		}
+
+		$this->assertLogCount( 'The user query failed', 1 );
+		$this->assertLogContains( 'missing_column', 'warning' );
+
+		// The first lookup's result is cached, and the failed query's error is still the last one.
+		$this->support_user->get_ids();
+		$this->assertLogCount( 'The user query failed', 1 );
 	}
 
 	/**
@@ -1070,13 +1346,25 @@ class SupportUserQueryFiltersTest extends WP_UnitTestCase {
 	// Cleanup, reference safety and identifier reads.
 	// ---------------------------------------------------------------------
 
-	public function test_an_exception_from_another_plugins_callback_leaves_no_callbacks_registered() {
+	public function data_callback_failures() {
+		return array(
+			'exception' => array( new \RuntimeException( 'Expected callback failure' ) ),
+			'error'     => array( new \Error( 'Expected callback failure' ) ),
+		);
+	}
+
+	/**
+	 * @dataProvider data_callback_failures
+	 *
+	 * @param \Throwable $failure What the other plugin's callback throws.
+	 */
+	public function test_a_failure_in_another_plugins_callback_leaves_no_callbacks_registered( $failure ) {
 		global $wp_filter;
 
 		$saved_hook  = isset( $wp_filter['pre_get_users'] ) ? clone $wp_filter['pre_get_users'] : null;
 		$saved_stack = $GLOBALS['wp_current_filter'];
-		$thrower     = function () {
-			throw new \RuntimeException( 'Expected callback failure' );
+		$thrower     = function () use ( $failure ) {
+			throw $failure;
 		};
 		add_action( 'pre_get_users', $thrower );
 		$before = $this->hook_snapshot( 'pre_get_users' );
@@ -1087,7 +1375,8 @@ class SupportUserQueryFiltersTest extends WP_UnitTestCase {
 			for ( $i = 0; $i < 3; ++$i ) {
 				try {
 					$this->support_user->get_all();
-				} catch ( \RuntimeException $expected ) {
+				} catch ( \Throwable $expected ) {
+					$this->assertSame( $failure, $expected );
 					++$thrown;
 				}
 			}
@@ -1102,7 +1391,7 @@ class SupportUserQueryFiltersTest extends WP_UnitTestCase {
 			$GLOBALS['wp_current_filter'] = $saved_stack;
 		}
 
-		$this->assertSame( 3, $thrown, 'the exception reaches the caller' );
+		$this->assertSame( 3, $thrown, 'the failure reaches the caller' );
 		$this->assertSame( $before, $after, 'no temporary callback stays registered' );
 	}
 

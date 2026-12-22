@@ -128,20 +128,6 @@ if ( ! function_exists( 'delete_option' ) ) {
 	}
 }
 // Single-site WordPress: ms_is_switched() is deliberately not defined.
-if ( ! function_exists( 'get_users' ) ) {
-	// Records its arguments. Tests seed the answer in $GLOBALS['tl_unit_users'].
-	function get_users( $args = array() ) {
-		$GLOBALS['tl_unit_get_users_args'] = $args;
-
-		return isset( $GLOBALS['tl_unit_users'] ) ? $GLOBALS['tl_unit_users'] : array();
-	}
-}
-if ( ! function_exists( 'get_user_option' ) ) {
-	// Tests seed the values in $GLOBALS['tl_unit_user_options'], keyed by user ID, then by option name.
-	function get_user_option( $option, $user_id = 0 ) {
-		return isset( $GLOBALS['tl_unit_user_options'][ $user_id ][ $option ] ) ? $GLOBALS['tl_unit_user_options'][ $user_id ][ $option ] : false;
-	}
-}
 if ( ! function_exists( 'is_multisite' ) ) {
 	function is_multisite() { return false; }
 }
