@@ -362,13 +362,22 @@ final class SupportUser {
 			\WP_Session_Tokens::get_instance( $user_id )->destroy_all();
 
 			if ( class_exists( 'WP_Application_Passwords' ) ) {
-				\WP_Application_Passwords::delete_all_application_passwords( $user_id );
+				$deleted = \WP_Application_Passwords::delete_all_application_passwords( $user_id );
+
+				if ( is_wp_error( $deleted ) ) {
+					return $deleted;
+				}
 			}
 		}
+
+		// Until setup() stores the new expiry, the hourly cleanup must not take this user for one whose access has ended.
+		$this->store_expiration( $user_id, time() + self::RECONCILE_GRACE_PERIOD );
 
 		$added = add_user_to_blog( get_current_blog_id(), $user_id, $role_name );
 
 		if ( is_wp_error( $added ) ) {
+			delete_user_option( $user_id, $this->expires_meta_key );
+
 			return $added;
 		}
 
