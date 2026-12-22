@@ -566,6 +566,8 @@ final class Storage {
 		/**
 		 * Filters how many days events and ended grants are kept after a grant ends.
 		 *
+		 * @since 1.13.0
+		 *
 		 * @param int $days Days. Default 90.
 		 */
 		$days      = max( 1, (int) apply_filters( 'trustedlogin/' . $this->ns . '/agent/retention_days', self::RETENTION_DAYS ) );

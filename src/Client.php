@@ -291,7 +291,7 @@ final class Client {
 	/**
 	 * Whether this site can run agent access: PHP 7.2+, WordPress 5.7+ and Ed25519.
 	 *
-	 * @since 1.12.0
+	 * @since 1.13.0
 	 *
 	 * @return bool
 	 */
@@ -309,7 +309,7 @@ final class Client {
 	 *
 	 * Its files need PHP 7.2 and WordPress 5.7, and load at the first call.
 	 *
-	 * @since 1.12.0
+	 * @since 1.13.0
 	 *
 	 * @return \TrustedLogin\Agent\Agent|null Null when the site cannot run agent access.
 	 */

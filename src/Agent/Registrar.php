@@ -58,6 +58,8 @@ final class Registrar {
 	 * Do not give `$grant` a class of the SDK as its type: another copy of the
 	 * SDK, with another PHP prefix, can run the operation.
 	 *
+	 * @since 1.13.0
+	 *
 	 * @param string $name Name: 1 to 64 of a-z, 0-9, -, with at least one letter and no hyphen first. `end` and `tl-*` are reserved.
 	 * @param array  $args {
 	 *     Operation definition.

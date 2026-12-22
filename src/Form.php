@@ -997,7 +997,7 @@ final class Form {
 	/**
 	 * Support logins as rows of the shared access list.
 	 *
-	 * @since 1.12.0
+	 * @since 1.13.0
 	 *
 	 * @return array[] Each row: title, meta, expires, actions (HTML).
 	 */
@@ -1032,7 +1032,7 @@ final class Form {
 	/**
 	 * URL that revokes every support login, for users who may delete users.
 	 *
-	 * @since 1.12.0
+	 * @since 1.13.0
 	 *
 	 * @return string Empty when the user may not revoke support logins.
 	 */

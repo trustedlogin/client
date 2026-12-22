@@ -109,6 +109,8 @@ final class Registry {
 		 * Filters which built-in operations are offered. Only a subset of the
 		 * names passed in is used; other names are ignored.
 		 *
+		 * @since 1.13.0
+		 *
 		 * @param string[] $names Built-in operation names.
 		 */
 		$kept = apply_filters( 'trustedlogin/' . $this->ns . '/agent/builtin_operations', array_keys( $all_builtins ) );
@@ -133,6 +135,8 @@ final class Registry {
 		 * cannot recognize other secrets: an operation must not return API
 		 * keys, license keys, tokens, passwords or personal data. Everything
 		 * an operation returns goes to the vendor and the AI service it uses.
+		 *
+		 * @since 1.13.0
 		 *
 		 * @param Registrar $registrar Call `add( $name, $args )`.
 		 */
@@ -163,7 +167,7 @@ final class Registry {
 		if ( is_wp_error( $result ) ) {
 			$this->errors[ $name ] = $result;
 			if ( function_exists( '_doing_it_wrong' ) && ! $builtin ) {
-				_doing_it_wrong( __METHOD__, esc_html( $name . ': ' . $result->get_error_message() ), '1.12.0' );
+				_doing_it_wrong( __METHOD__, esc_html( $name . ': ' . $result->get_error_message() ), '1.13.0' );
 			}
 			return $result;
 		}

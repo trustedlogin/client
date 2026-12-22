@@ -86,6 +86,8 @@ final class Keys {
 		/**
 		 * Filters the REST route of the vendor's signature key list.
 		 *
+		 * @since 1.13.0
+		 *
 		 * @param string $endpoint Route. Default `/trustedlogin/v1/signature_keys`.
 		 */
 		$endpoint = (string) apply_filters( 'trustedlogin/' . $this->config->ns() . '/vendor/signature_keys/endpoint', self::DEFAULT_ENDPOINT );

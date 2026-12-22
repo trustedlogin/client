@@ -369,7 +369,7 @@ final class Admin {
 	 * Capability for the Grant Support Access menu entry: `create_users`, or
 	 * the agent capability the user has when agent access is enabled.
 	 *
-	 * @since 1.12.0
+	 * @since 1.13.0
 	 *
 	 * @return string
 	 */

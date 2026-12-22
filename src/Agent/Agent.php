@@ -343,6 +343,8 @@ final class Agent {
 		 * Filters the primitive capability required to grant agent access.
 		 * Pausing and ending stay open to `manage_options` either way.
 		 *
+		 * @since 1.13.0
+		 *
 		 * @param string $capability Default `manage_options`.
 		 */
 		return array( (string) apply_filters( 'trustedlogin/' . $this->ns() . '/agent/grant_capability', 'manage_options' ) );
@@ -602,6 +604,8 @@ final class Agent {
 
 		/**
 		 * Filters how a sealed grant reaches the vendor.
+		 *
+		 * @since 1.13.0
 		 *
 		 * @param Delivery $delivery Delivery.
 		 */

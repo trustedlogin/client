@@ -172,6 +172,8 @@ final class Route {
 		/**
 		 * Filters agent calls allowed per grant per minute. At most 999.
 		 *
+		 * @since 1.13.0
+		 *
 		 * @param int $limit Default 60.
 		 */
 		return max( 1, min( 999, (int) apply_filters( 'trustedlogin/' . $this->agent->ns() . '/agent/calls_per_minute', 60 ) ) );
