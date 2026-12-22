@@ -139,7 +139,9 @@ final class Guard {
 	 * @return string The query, or an empty string, which wpdb does not run.
 	 */
 	public function filter_query( $query ) {
-		if ( self::is_read( (string) $query ) ) {
+		$query = (string) $query;
+
+		if ( self::is_read( $query ) ) {
 			return $query;
 		}
 
@@ -156,55 +158,31 @@ final class Guard {
 	 * @return bool
 	 */
 	public static function is_read( string $sql ): bool {
-		$rest = $sql;
+		$code = self::strip_text( $sql );
 
-		// Leading comments and whitespace.
-		while ( true ) {
-			$rest = ltrim( $rest );
-			if ( 0 === strpos( $rest, '/*' ) ) {
-				$end = strpos( $rest, '*/', 2 );
-				if ( false === $end ) {
-					return false;
-				}
-				$rest = substr( $rest, $end + 2 );
-				continue;
-			}
-			if ( 0 === strpos( $rest, '-- ' ) || 0 === strpos( $rest, '#' ) ) {
-				$end = strpos( $rest, "\n" );
-				if ( false === $end ) {
-					return false;
-				}
-				$rest = substr( $rest, $end + 1 );
-				continue;
-			}
-			break;
-		}
-
-		if ( ! preg_match( '/^(SELECT|SHOW|DESCRIBE|DESC|EXPLAIN)\b/i', $rest ) ) {
+		if ( null === $code ) {
 			return false;
 		}
 
-		$unquoted = self::strip_quoted( $rest );
+		$code = (string) preg_replace( '/;\s*$/', '', $code );
 
-		if ( null === $unquoted || false !== strpos( $unquoted, ';' ) ) {
+		if ( false !== strpos( $code, ';' ) || ! preg_match( '/^[\s(]*(SELECT|SHOW|DESCRIBE|DESC|EXPLAIN)\b/i', $code ) ) {
 			return false;
 		}
 
-		if ( preg_match( '/\bINTO\s+(OUTFILE|DUMPFILE)\b|\bFOR\s+UPDATE\b|\bLOCK\s+IN\s+SHARE\s+MODE\b/i', $unquoted ) ) {
-			return false;
-		}
-
-		return true;
+		return ! preg_match( '/^\s*(EXPLAIN|DESCRIBE|DESC)\s+ANALYZE\b|\bINTO\s+(OUTFILE|DUMPFILE)\b|\bFOR\s+(UPDATE|SHARE)\b|\bLOCK\s+IN\s+SHARE\s+MODE\b/i', $code );
 	}
 
 	/**
-	 * Removes quoted strings and identifiers. Null when a quote is unclosed.
+	 * Replaces quoted strings, quoted names and comments with a space. Null
+	 * when one is not closed, or when a comment holds code that MySQL or
+	 * MariaDB runs.
 	 *
 	 * @param string $sql SQL.
 	 *
 	 * @return string|null
 	 */
-	private static function strip_quoted( string $sql ): ?string {
+	private static function strip_text( string $sql ): ?string {
 		$out    = '';
 		$length = strlen( $sql );
 		$quote  = '';
@@ -218,6 +196,23 @@ final class Guard {
 					$out  .= ' ';
 					continue;
 				}
+
+				if ( '/' === $char && '/*' === substr( $sql, $i, 2 ) ) {
+					$end = strpos( $sql, '*/', $i + 2 );
+					if ( false === $end || preg_match( '~\G/\*M?!~', $sql, $match, 0, $i ) ) {
+						return null;
+					}
+					$out .= ' ';
+					$i    = $end + 1;
+					continue;
+				}
+
+				if ( '#' === $char || ( '-' === $char && preg_match( '/\G--[\x00-\x20]/', $sql, $match, 0, $i ) ) ) {
+					$out .= ' ';
+					$i   += strcspn( $sql, "\n", $i );
+					continue;
+				}
+
 				$out .= $char;
 				continue;
 			}

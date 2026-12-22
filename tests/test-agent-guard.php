@@ -5,6 +5,7 @@
  * @package TrustedLogin\Client
  */
 
+use TrustedLogin\Agent\Guard;
 use TrustedLogin\Tests\Helpers\AgentProcess;
 use TrustedLogin\Tests\Helpers\AgentSite;
 use TrustedLogin\Tests\Helpers\AgentTestCase;
@@ -155,6 +156,51 @@ class TrustedLoginAgentGuardTest extends AgentTestCase {
 		$answer = $this->call( $grant, 'mistake' );
 
 		return array( $answer, ob_get_clean() );
+	}
+
+	/**
+	 * @dataProvider statements
+	 */
+	public function test_only_statements_that_read_pass( $is_read, $sql ) {
+		$this->assertSame( $is_read, Guard::is_read( $sql ) );
+	}
+
+	public function statements() {
+		$statements = array(
+			array( true, 'SELECT 1' ),
+			array( true, " \n/* note */ -- note\n # note\nSELECT 1" ),
+			array( true, 'SELECT 1;' ),
+			array( true, "SELECT 1 ; \n" ),
+			array( true, '(SELECT 1) UNION (SELECT 2)' ),
+			array( true, "SELECT /* don't cache */ 1" ),
+			array( true, "SELECT 1 -- it's one" ),
+			array( true, "SELECT 'DELETE; FOR UPDATE /*! INTO OUTFILE', `for share`, \"it''s -- \\\" #\" FROM t" ),
+			array( true, 'SELECT 5--3' ),
+			array( true, 'EXPLAIN SELECT 1' ),
+			array( true, 'SHOW TABLES' ),
+			array( true, 'DESCRIBE wp_posts' ),
+			array( false, '' ),
+			array( false, 'DELETE FROM t' ),
+			array( false, '(DELETE FROM t)' ),
+			array( false, 'WITH a AS ( SELECT 1 ) DELETE FROM t' ),
+			array( false, 'SELECT 1; DELETE FROM t' ),
+			array( false, "SELECT 1 -- it's\n; DELETE FROM t" ),
+			array( false, "SELECT 'open" ),
+			array( false, 'SELECT 1 /* open' ),
+			array( false, '/*!50000 DELETE FROM t WHERE id IN ( */ SELECT 1 /*! ) */' ),
+			array( false, '/*! DELETE FROM t -- */ SELECT 1' ),
+			array( false, 'SELECT 1 /*M!100100 INTO OUTFILE "/tmp/x" */' ),
+			array( false, "SELECT 1 INTO/**/OUTFILE '/tmp/x'" ),
+			array( false, "SELECT 1 INTO DUMPFILE '/tmp/x'" ),
+			array( false, 'SELECT 1 FROM t FOR UPDATE' ),
+			array( false, 'SELECT 1 FROM t FOR/**/UPDATE' ),
+			array( false, 'SELECT 1 FROM t FOR SHARE' ),
+			array( false, 'SELECT 1 FROM t LOCK IN SHARE MODE' ),
+			array( false, 'EXPLAIN ANALYZE DELETE a FROM a JOIN b' ),
+			array( false, 'desc analyze delete a from a join b' ),
+		);
+
+		return array_combine( array_column( $statements, 1 ), $statements );
 	}
 
 	public function test_what_an_operation_prints_is_thrown_away() {
