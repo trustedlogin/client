@@ -203,7 +203,8 @@ final class Grants {
 			'created_at'         => $now,
 			'expires_at'         => $expires,
 			'inactivity_seconds' => $idle,
-			'last_activity_at'   => $now,
+			// The inactivity limit counts from the first charged call. 0 means there was none.
+			'last_activity_at'   => 0,
 			'operations'         => (string) wp_json_encode( (object) $args['operations'] ),
 			'actor_policy'       => (string) $args['actor_policy'],
 			'key_id'             => (string) $args['key_id'],
@@ -405,7 +406,8 @@ final class Grants {
 	}
 
 	/**
-	 * Resumes a paused grant before its expiry.
+	 * Resumes a paused grant before its expiry. The inactivity limit starts
+	 * again, unless the grant was never used.
 	 *
 	 * @param string $id      Grant.
 	 * @param int    $user_id WordPress user who resumed it, or 0.
@@ -418,7 +420,7 @@ final class Grants {
 		$table = $this->table();
 		$now   = time();
 
-		$changed = $wpdb->query( $wpdb->prepare( "UPDATE {$table} SET status = 'active', epoch = epoch + 1, last_activity_at = %d WHERE id = %s AND status = 'paused' AND expires_at > %d", $now, $id, $now ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Conditional state change.
+		$changed = $wpdb->query( $wpdb->prepare( "UPDATE {$table} SET status = 'active', epoch = epoch + 1, last_activity_at = IF( last_activity_at = 0, 0, %d ) WHERE id = %s AND status = 'paused' AND expires_at > %d", $now, $id, $now ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Conditional state change.
 
 		if ( 1 !== $changed ) {
 			return false;

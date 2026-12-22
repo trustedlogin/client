@@ -172,10 +172,11 @@ final class Storage {
 	}
 
 	/**
-	 * The charge statement: counts the call, moves the rate window, marks the
-	 * admission charged and records its slot, in one statement. Arguments:
-	 * minute, minute, slot, admission id, minute, per-minute limit. Changes
-	 * two rows when the call is charged.
+	 * The charge statement: counts the call, moves the rate window, records
+	 * when the grant was last used, marks the admission charged and records
+	 * its slot, in one statement. Arguments: minute, minute, time, slot,
+	 * admission id, minute, per-minute limit. Changes two rows when the call
+	 * is charged.
 	 *
 	 * @return string
 	 */
@@ -183,7 +184,7 @@ final class Storage {
 		$grants = $this->table( 'grants' );
 		$adm    = $this->table( 'admissions' );
 
-		return "UPDATE {$grants} g JOIN {$adm} a ON a.grant_id = g.id SET g.call_count = g.call_count + 1, g.rate_slot = IF( FLOOR( g.rate_slot / 1000 ) = %d, g.rate_slot + 1, %d * 1000 + 1 ), a.charged = 1, a.slot = %d WHERE a.id = %s AND a.charged = 0 AND a.state = 'running' AND g.status = 'active' AND g.epoch = a.epoch AND g.call_count < g.call_cap AND ( FLOOR( g.rate_slot / 1000 ) <> %d OR MOD( g.rate_slot, 1000 ) < %d )";
+		return "UPDATE {$grants} g JOIN {$adm} a ON a.grant_id = g.id SET g.call_count = g.call_count + 1, g.rate_slot = IF( FLOOR( g.rate_slot / 1000 ) = %d, g.rate_slot + 1, %d * 1000 + 1 ), g.last_activity_at = GREATEST( g.last_activity_at, %d ), a.charged = 1, a.slot = %d WHERE a.id = %s AND a.charged = 0 AND a.state = 'running' AND g.status = 'active' AND g.epoch = a.epoch AND g.call_count < g.call_cap AND ( FLOOR( g.rate_slot / 1000 ) <> %d OR MOD( g.rate_slot, 1000 ) < %d )";
 	}
 
 	/**
@@ -455,18 +456,17 @@ final class Storage {
 		try {
 			$ok = 1 === $wpdb->query(
 				$wpdb->prepare(
-					"INSERT INTO {$grants} (id, request_id, status, epoch, created_at, expires_at, last_activity_at, inactivity_seconds, operations, adm_cap, call_cap) VALUES (%s, %s, 'active', 1, %d, %d, %d, 1800, '{}', 10, 1)",
+					"INSERT INTO {$grants} (id, request_id, status, epoch, created_at, expires_at, last_activity_at, inactivity_seconds, operations, adm_cap, call_cap) VALUES (%s, %s, 'active', 1, %d, %d, 0, 1800, '{}', 10, 1)",
 					$gid,
 					$gid,
 					$now,
-					$now + 600,
-					$now
+					$now + 600
 				)
 			);
 
 			$ok = $ok && 1 === $wpdb->query(
 				$wpdb->prepare(
-					"UPDATE {$grants} SET adm_count = adm_count + 1, adm_slot = IF( FLOOR( adm_slot / 1000 ) = %d, adm_slot + 1, %d * 1000 + 1 ) WHERE id = %s AND status = 'active' AND expires_at > %d AND last_activity_at > %d - inactivity_seconds AND blog_id = %d AND adm_count < adm_cap AND ( FLOOR( adm_slot / 1000 ) <> %d OR MOD( adm_slot, 1000 ) < %d )",
+					"UPDATE {$grants} SET adm_count = adm_count + 1, adm_slot = IF( FLOOR( adm_slot / 1000 ) = %d, adm_slot + 1, %d * 1000 + 1 ) WHERE id = %s AND status = 'active' AND expires_at > %d AND ( last_activity_at = 0 OR last_activity_at > %d - inactivity_seconds ) AND blog_id = %d AND adm_count < adm_cap AND ( FLOOR( adm_slot / 1000 ) <> %d OR MOD( adm_slot, 1000 ) < %d )",
 					$min,
 					$min,
 					$gid,
@@ -513,13 +513,9 @@ final class Storage {
 
 			$charge = $this->charge_sql();
 
-			$ok = $ok && 2 === $wpdb->query( $wpdb->prepare( $charge, $min, $min, 1, $aid, $min, 60 ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Prepared here.
-			$ok = $ok && 0 === $wpdb->query( $wpdb->prepare( $charge, $min, $min, 1, $aid, $min, 60 ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Prepared here.
-			$ok = $ok && '1' === (string) $wpdb->get_var( $wpdb->prepare( "SELECT call_count FROM {$grants} WHERE id = %s", $gid ) );
-
-			$ok = $ok && 1 === $wpdb->query(
-				$wpdb->prepare( "UPDATE {$grants} SET last_activity_at = GREATEST( last_activity_at, %d ) WHERE id = %s AND epoch = %d AND status = 'active'", $now + 1, $gid, 1 )
-			);
+			$ok = $ok && 2 === $wpdb->query( $wpdb->prepare( $charge, $min, $min, $now, 1, $aid, $min, 60 ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Prepared here.
+			$ok = $ok && 0 === $wpdb->query( $wpdb->prepare( $charge, $min, $min, $now, 1, $aid, $min, 60 ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Prepared here.
+			$ok = $ok && '1' === (string) $wpdb->get_var( $wpdb->prepare( "SELECT call_count FROM {$grants} WHERE id = %s AND last_activity_at > 0", $gid ) );
 
 			$ok = $ok && 1 === $wpdb->query(
 				$wpdb->prepare(

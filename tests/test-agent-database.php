@@ -27,7 +27,6 @@ class TrustedLoginAgentDatabaseTest extends AgentTestCase {
 		'admit the call'      => '/^INSERT INTO \S+_admissions /',
 		'take a slot'         => "/_slots SET holder = '[0-9a-f]/",
 		'charge the call'     => '/SET g\.call_count = /',
-		'record the activity' => '/SET last_activity_at = GREATEST/',
 		'record the start'    => "/^INSERT INTO \S+_events.*'intent'/s",
 		'release the result'  => "/SET a\.state = 'released'/",
 		'record the end'      => "/^INSERT INTO \S+_events.*'outcome'/s",
@@ -143,6 +142,9 @@ class TrustedLoginAgentDatabaseTest extends AgentTestCase {
 			$this->change_grant( $grant['id'], array_merge( $ready, $change ) );
 			$this->assertSame( 0, $this->send( $sql ), $why );
 		}
+
+		$this->change_grant( $grant['id'], array_merge( $ready, array( 'last_activity_at' => 0 ) ) );
+		$this->assertSame( 1, $this->send( $sql ), 'It was never used.' );
 
 		$this->change_grant( $grant['id'], array_merge( $ready, array( 'adm_slot' => ( $minute - 1 ) * 1000 + 60 ) ) );
 		$this->assertSame( 1, $this->send( $sql ), 'A new minute starts at 1.' );

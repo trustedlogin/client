@@ -58,7 +58,7 @@ If your team works with more than one AI service, name the one your support proc
 The Grant Support Access page shows a tick box for the agent. It is never ticked for the customer. Below it are your actions, each with your label and description. Actions you mark as sensitive start unticked.
 
 - Access ends when support access ends, and after 72 hours at most. It cannot be extended. The customer can allow the agent again on the same page while support access is active.
-- It pauses when the agent does nothing for the time the customer chose. The default is 24 hours.
+- It pauses when the agent does nothing for the time the customer chose. The default is 24 hours. The time counts from the agent's first action, so access does not pause while the ticket waits for an answer. Only the customer can resume it.
 - When a bot may use the access, the page shows an **agent code** below the access key, such as `R5THD-2423A`. A bot can't start on the site without it, because the access key alone doesn't show that the request comes from your customer. The customer sends you both. New agent access has a new code. Your staff don't need the code. It is not in the webhook and not in the message of the grant popup, so ask the customer for it.
 - The customer can pause or end it at any time, and reads every call in a log on the same page. The log is kept for 90 days after access ends.
 - The administrator who allowed the agent gets an email when its access ends.

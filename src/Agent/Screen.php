@@ -771,11 +771,13 @@ JS;
 	 * @return string
 	 */
 	private function inactivity_select( string $name ): string {
-		$html = '<label>' . esc_html__( 'Pause the agent after no activity for', 'trustedlogin' ) . ' <select name="' . esc_attr( $name ) . '">';
+		$html = '<select name="' . esc_attr( $name ) . '">';
 		foreach ( self::INACTIVITY as $seconds ) {
 			$html .= '<option value="' . esc_attr( (string) $seconds ) . '"' . selected( $seconds, Grants::DEFAULT_INACTIVITY, false ) . '>' . esc_html( human_time_diff( 0, $seconds ) ) . '</option>';
 		}
-		return $html . '</select></label>';
+
+		/* translators: %s: a menu with times, such as 1 day. */
+		return '<label>' . sprintf( esc_html__( 'Pause after %s without use, counted from the agent\'s first action', 'trustedlogin' ), $html . '</select>' ) . '</label>';
 	}
 
 	/**

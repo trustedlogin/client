@@ -404,11 +404,9 @@ final class Route {
 		// 9. Charge, once, in one statement.
 		$minute = (int) floor( $now / 60 );
 		$limit  = $this->per_minute();
-		$grants = $storage->table( 'grants' );
 
-		// phpcs:disable WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared -- Single-statement conditional writes on agent tables.
 		$suppress = $wpdb->suppress_errors( true );
-		$charged  = $wpdb->query( $wpdb->prepare( $storage->charge_sql(), $minute, $minute, $slot, $this->ctx['admission_id'], $minute, $limit ) );
+		$charged  = $wpdb->query( $wpdb->prepare( $storage->charge_sql(), $minute, $minute, $now, $slot, $this->ctx['admission_id'], $minute, $limit ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.NotPrepared -- Single-statement conditional write on agent tables; prepared here.
 		$wpdb->suppress_errors( $suppress );
 
 		if ( 2 !== $charged ) {
@@ -426,11 +424,7 @@ final class Route {
 			return $this->deny( self::code_for( $after, $code ) );
 		}
 
-		// 10. Activity.
-		$wpdb->query( $wpdb->prepare( "UPDATE {$grants} SET last_activity_at = GREATEST( last_activity_at, %d ) WHERE id = %s AND epoch = %d AND status = 'active'", $now, $grant['id'], (int) $this->ctx['epoch'] ) );
-		// phpcs:enable
-
-		// 11. Intent event. Without it the operation does not run.
+		// 10. Intent event. Without it the operation does not run.
 		$intent = $this->agent->ledger()->write(
 			$grant['id'],
 			'intent',
@@ -444,21 +438,21 @@ final class Route {
 			return $this->refuse( 'not_configured' );
 		}
 
-		// 12. Guarded work.
+		// 11. Guarded work.
 		$grant_view = new Grant( $grant, $actor );
 		$outcome    = $this->agent->run_operation( $op, $grant_view, $input );
 
-		// 13. Release.
+		// 12. Release.
 		$status = $this->release( $grant['id'], $outcome );
 
-		// 14. Outcome event, written after the release decision.
+		// 13. Outcome event, written after the release decision.
 		$this->write_outcome( $status['result_status'], $status['released'] ? $outcome['json'] : null );
 
 		// When the calls are used up, the last charged call to finish ends the
 		// grant, after its own release, so no call loses its result.
 		$this->agent->grants()->end_at_cap( $grant['id'], $this->ctx['request_id'] );
 
-		// 15. Free the slot.
+		// 14. Free the slot.
 		$this->free_slot();
 
 		if ( $status['released'] ) {
@@ -490,7 +484,7 @@ final class Route {
 		$suppress = $wpdb->suppress_errors( true );
 		$counted  = $wpdb->query(
 			$wpdb->prepare(
-				"UPDATE {$grants} SET adm_count = adm_count + 1, adm_slot = IF( FLOOR( adm_slot / 1000 ) = %d, adm_slot + 1, %d * 1000 + 1 ) WHERE id = %s AND status = 'active' AND expires_at > %d AND last_activity_at > %d - inactivity_seconds AND blog_id = %d AND adm_count < adm_cap AND ( FLOOR( adm_slot / 1000 ) <> %d OR MOD( adm_slot, 1000 ) < %d )",
+				"UPDATE {$grants} SET adm_count = adm_count + 1, adm_slot = IF( FLOOR( adm_slot / 1000 ) = %d, adm_slot + 1, %d * 1000 + 1 ) WHERE id = %s AND status = 'active' AND expires_at > %d AND ( last_activity_at = 0 OR last_activity_at > %d - inactivity_seconds ) AND blog_id = %d AND adm_count < adm_cap AND ( FLOOR( adm_slot / 1000 ) <> %d OR MOD( adm_slot, 1000 ) < %d )",
 				$minute,
 				$minute,
 				$grant['id'],
@@ -584,8 +578,10 @@ final class Route {
 			return self::code_for( $grants->get( $grant_id ), 'busy' );
 		}
 
-		if ( (int) $row['last_activity_at'] <= $now - (int) $row['inactivity_seconds'] ) {
-			$grants->pause( $grant_id, 'inactivity', 'last_activity_at <= %d', array( $now - (int) $row['inactivity_seconds'] ), $this->ctx['request_id'] );
+		$used_at = (int) $row['last_activity_at'];
+
+		if ( $used_at && $used_at <= $now - (int) $row['inactivity_seconds'] ) {
+			$grants->pause( $grant_id, 'inactivity', 'last_activity_at > 0 AND last_activity_at <= %d', array( $now - (int) $row['inactivity_seconds'] ), $this->ctx['request_id'] );
 			return 'paused';
 		}
 
@@ -650,7 +646,7 @@ final class Route {
 	}
 
 	/**
-	 * Step 13: the release decision.
+	 * Step 12: the release decision.
 	 *
 	 * @param string $grant_id Grant.
 	 * @param array  $outcome  From Agent::run_operation().
@@ -812,7 +808,7 @@ final class Route {
 	}
 
 	/**
-	 * Step 16: the denial recorder. Records up to 500 denied events per
+	 * The denial recorder. Records up to 500 denied events per
 	 * grant and counts the rest.
 	 *
 	 * @param string $code Refusal code.
@@ -877,7 +873,7 @@ final class Route {
 	}
 
 	/**
-	 * Step 17: at the end of the request, aborts an admission that is still
+	 * At the end of the request, aborts an admission that is still
 	 * running and frees its slot. That happens when PHP stopped in the middle
 	 * of the call.
 	 *

@@ -222,6 +222,7 @@ class TrustedLoginAgentEnvelopeTest extends AgentTestCase {
 		$this->assertStringNotContainsStringIgnoringCase( 'read only', $html );
 		$this->assertStringContainsStringIgnoringCase( 'only run the actions', $html );
 		$this->assertStringContainsString( '72 hours', $html );
+		$this->assertMatchesRegularExpression( '#<label>Pause after <select .*</select> without use, counted from the agent&\#039;s first action</label>#s', $html );
 
 		$this->assertLessThanOrEqual( 72 * HOUR_IN_SECONDS, max( Screen::INACTIVITY ) );
 		$this->assertLessThanOrEqual( 72 * HOUR_IN_SECONDS, Grants::MAX_INACTIVITY );

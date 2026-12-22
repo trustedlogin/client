@@ -466,6 +466,31 @@ class TrustedLoginAgentRouteTest extends AgentTestCase {
 		$this->assertSame( 2, (int) $this->grant_row( $grant['id'] )['call_count'], 'The third is not counted.' );
 	}
 
+	public function test_the_inactivity_limit_counts_from_the_first_charged_call() {
+		$grant = $this->mint( array( 'tl-environment' ), array( 'expires_at' => time() + 3 * DAY_IN_SECONDS ) );
+		$early = array( 'created_at' => time() - 2 * DAY_IN_SECONDS );
+
+		$this->change_grant( $grant['id'], $early );
+		$this->agent->cron();
+		$this->assertSame( 'active', $this->grant_row( $grant['id'] )['status'] );
+
+		// A refused request is not charged.
+		$this->assert_refused( 400, 'unknown_operation', $this->call( $grant, 'no-such-action' ) );
+		$this->assertSame( '0', $this->grant_row( $grant['id'] )['last_activity_at'] );
+
+		// Pausing and resuming it by hand starts nothing either.
+		$this->assertTrue( $this->agent->grants()->pause( $grant['id'], 'customer' ) );
+		$this->assertTrue( $this->agent->grants()->resume( $grant['id'] ) );
+		$this->assertSame( '0', $this->grant_row( $grant['id'] )['last_activity_at'] );
+
+		$this->assert_answered( $this->call( $grant ) );
+		$this->assertEqualsWithDelta( time(), (int) $this->grant_row( $grant['id'] )['last_activity_at'], 5 );
+
+		$this->change_grant( $grant['id'], array( 'last_activity_at' => time() - HOUR_IN_SECONDS - 1 ) );
+		$this->assert_refused( 409, 'paused', $this->call( $grant ) );
+		$this->assertContains( 'pause(inactivity)', $this->event_names( $grant['id'] ) );
+	}
+
 	public function test_a_grant_pauses_when_it_was_not_used_and_works_again_after_resume() {
 		$grant = $this->mint();
 		$this->change_grant( $grant['id'], array( 'last_activity_at' => time() - HOUR_IN_SECONDS - 1 ) );
