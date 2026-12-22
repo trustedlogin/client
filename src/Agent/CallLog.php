@@ -364,7 +364,7 @@ final class CallLog {
 	 * @return string
 	 */
 	private static function sentence( string $text ): string {
-		return mb_strtoupper( mb_substr( $text, 0, 1 ) ) . mb_substr( $text, 1 );
+		return function_exists( 'mb_strtoupper' ) ? mb_strtoupper( mb_substr( $text, 0, 1 ) ) . mb_substr( $text, 1 ) : ucfirst( $text );
 	}
 
 	/**

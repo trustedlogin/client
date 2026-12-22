@@ -454,6 +454,22 @@ Stack trace:
 		$this->assertStringContainsString( 'bad', $this->message( "{time} PHP Warning:  bad \xC3\x28 bytes" ) );
 	}
 
+	public function test_agent_code_runs_without_mbstring() {
+		$code = '';
+
+		foreach ( glob( dirname( __DIR__ ) . '/src/Agent/*.php' ) as $file ) {
+			$code .= php_strip_whitespace( $file );
+		}
+
+		preg_match_all( '/\bmb_\w+(?=\()/', $code, $used );
+		preg_match_all( "/function_exists\( '(mb_\w+)'/", $code, $checked );
+
+		// WordPress brings these two for a server without the extension.
+		$missing = array_diff( array_unique( $used[0] ), array( 'mb_substr', 'mb_strlen' ), $checked[1] );
+
+		$this->assertSame( array(), array_values( $missing ) );
+	}
+
 	/**
 	 * Settings of a site whose log is the one of the server.
 	 *
