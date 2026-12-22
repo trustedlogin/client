@@ -136,6 +136,80 @@ class TrustedLoginAgentEnvelopeTest extends AgentTestCase {
 		$this->assertStringContainsStringIgnoringCase( 'automated', $anyone );
 	}
 
+	/**
+	 * @dataProvider actors
+	 */
+	public function test_the_customer_reads_which_ai_service_gets_the_results( $actors, $has_staff ) {
+		$this->collect_deliveries();
+
+		$client         = AgentSite::start( array( 'actors' => $actors ) );
+		$screen         = $client->agent()->screen();
+		$link           = $this->request_link( array( 'actor_type' => $actors ) );
+		$_GET['tl_req'] = $link['req'];
+		$_GET['tl_sig'] = $link['sig'];
+
+		foreach ( array( $screen->grant_option_html(), $screen->request_panel_html() ) as $html ) {
+			$this->assertStringContainsString( 'read by the AI service Example AI', $html );
+			$this->assertStringContainsString( 'href="https://ai.example.com/privacy"', $html );
+			$this->assertSame( $has_staff, false !== strpos( $html, 'an AI tool of their own' ) );
+		}
+	}
+
+	public function actors() {
+		return array(
+			'staff'  => array( 'staff', true ),
+			'bot'    => array( 'bot', false ),
+			'anyone' => array( 'any', true ),
+		);
+	}
+
+	/**
+	 * @dataProvider settings_without_a_name
+	 */
+	public function test_without_the_name_of_the_ai_service_agent_access_is_not_offered( $ai_provider ) {
+		$messages = array();
+		add_filter( 'trustedlogin/acme-support/logging/enabled', '__return_true' );
+		add_action(
+			'trustedlogin/acme-support/logging/log',
+			static function ( $message ) use ( &$messages ) {
+				$messages[] = $message;
+			}
+		);
+
+		$this->client = AgentSite::start( array( 'ai_provider' => $ai_provider ) );
+
+		$this->assertSame( '', $this->client->agent()->screen()->grant_option_html() );
+		$this->assertStringContainsString( 'agent/ai_provider', implode( "\n", $messages ) );
+
+		$this->assertIsArray( $this->grant_support_access( array( 'tl-environment' ) ), 'Support access works.' );
+		$this->assertNull( $this->handle() );
+	}
+
+	public function settings_without_a_name() {
+		return array(
+			'no setting'   => array( null ),
+			'only a link'  => array( array( 'privacy_url' => 'https://ai.example.com/privacy' ) ),
+			'an empty name' => array( array( 'name' => ' ' ) ),
+			'only a name in text' => array( 'Example AI' ),
+		);
+	}
+
+	public function test_an_ai_service_without_a_privacy_page_has_no_link() {
+		foreach ( array( null, '', 'javascript:alert(1)' ) as $url ) {
+			$html = $this->agent_box(
+				array(
+					'ai_provider' => array(
+						'name'        => 'Example AI',
+						'privacy_url' => $url,
+					),
+				)
+			);
+
+			$this->assertStringContainsString( 'Example AI', $html );
+			$this->assertStringNotContainsString( '<a ', $html );
+		}
+	}
+
 	public function test_the_box_promises_only_the_ticked_actions_for_72_hours() {
 		$html = $this->agent_box();
 

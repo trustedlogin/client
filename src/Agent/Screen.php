@@ -512,10 +512,10 @@ final class Screen {
 			return '';
 		}
 
-		$problem = $this->agent->address_problem();
+		$problem = $this->agent->offer_error();
 
-		if ( '' !== $problem ) {
-			return self::unavailable_html( $problem );
+		if ( $problem ) {
+			return self::unavailable_html( $problem->get_error_message() );
 		}
 
 		$link = $this->verify_link( $req, $sig );
@@ -562,9 +562,36 @@ final class Screen {
 		$html .= '<p class="tl-agent-choosers">' . $this->inactivity_select( 'inactivity' ) . '</p>';
 
 		/* translators: %s: vendor name. */
-		$html .= '<p class="description">' . esc_html( sprintf( __( 'The results of the actions you allow are sent to %1$s and read by the AI service it uses. Every request is recorded in the access list below, and %1$s keeps its own record. You can pause or end access there at any time.', 'trustedlogin' ), $vendor ) ) . '</p>';
+		$html .= '<p class="description">' . $this->disclosure_html( (string) $link['actor_type'] ) . ' ' . esc_html( sprintf( __( 'Every request is recorded in the access list below, and %s keeps its own record. You can pause or end access there at any time.', 'trustedlogin' ), $vendor ) ) . '</p>';
 		$html .= '<p><button type="submit" class="button button-primary" name="tl_agent_grant">' . esc_html__( 'Grant AI agent access', 'trustedlogin' ) . '</button></p>';
 		$html .= '</form></div>';
+
+		return $html;
+	}
+
+	/**
+	 * Says who reads what the agent gets from this site.
+	 *
+	 * @param string $actors Who may use the access: `staff`, `bot` or `any`.
+	 *
+	 * @return string
+	 */
+	private function disclosure_html( string $actors ): string {
+		$vendor   = (string) $this->agent->config()->get_setting( 'vendor/title', '' );
+		$provider = $this->agent->ai_provider();
+
+		/* translators: 1: vendor name, 2: name of an AI service. */
+		$html = esc_html( sprintf( __( 'The results are sent to %1$s and read by the AI service %2$s.', 'trustedlogin' ), $vendor, $provider['name'] ) );
+
+		if ( '' !== $provider['privacy_url'] ) {
+			/* translators: %s: name of an AI service. */
+			$html .= ' <a href="' . esc_url( $provider['privacy_url'] ) . '" target="_blank" rel="noopener noreferrer">' . esc_html( sprintf( __( 'Privacy policy of %s', 'trustedlogin' ), $provider['name'] ) ) . '</a>.';
+		}
+
+		if ( 'bot' !== $actors ) {
+			/* translators: %s: vendor name. */
+			$html .= ' ' . esc_html( sprintf( __( 'Support staff at %s may also read them with an AI tool of their own.', 'trustedlogin' ), $vendor ) );
+		}
 
 		return $html;
 	}
@@ -632,10 +659,11 @@ final class Screen {
 			return '';
 		}
 
-		$problem = $this->agent->address_problem();
+		$problem = $this->agent->offer_error();
 
-		if ( '' !== $problem ) {
-			return self::unavailable_html( $problem );
+		if ( $problem ) {
+			// The customer can do nothing about a missing setting.
+			return 'no_ai_provider' === $problem->get_error_code() ? '' : self::unavailable_html( $problem->get_error_message() );
 		}
 
 		$vendor = (string) $this->agent->config()->get_setting( 'vendor/title', '' );
@@ -653,8 +681,9 @@ final class Screen {
 		$html  = '<div class="tl-agent tl-agent-' . esc_attr( $ns ) . ' tl-agent-option" data-tl-namespace="' . esc_attr( $ns ) . '">';
 		$html .= '<label class="tl-agent-option__toggle"><input type="checkbox" name="tl_agent[enabled]" value="1" /> <strong>' . esc_html( sprintf( $labels[ $this->agent->actor_policy() ], $vendor ) ) . '</strong></label>';
 		$html .= '<div class="tl-agent-option__details">';
-		/* translators: 1: vendor name, 2: number of hours. */
-		$html .= '<p class="description">' . esc_html( sprintf( __( 'The agent can only run the actions you allow below, for up to %2$d hours and never longer than support access. The results are sent to %1$s and read by the AI service it uses. Every request is recorded on this page, and you can pause or end agent access at any time.', 'trustedlogin' ), $vendor, (int) ( Grants::MAX_SECONDS / HOUR_IN_SECONDS ) ) ) . '</p>';
+		/* translators: %d: number of hours. */
+		$html .= '<p class="description">' . esc_html( sprintf( __( 'The agent can only run the actions you allow below, for up to %d hours and never longer than support access. Every request is recorded on this page, and you can pause or end agent access at any time.', 'trustedlogin' ), (int) ( Grants::MAX_SECONDS / HOUR_IN_SECONDS ) ) ) . '</p>';
+		$html .= '<p class="description">' . $this->disclosure_html( $this->agent->actor_policy() ) . '</p>';
 
 		if ( ! $this->loopback_ok() ) {
 			$html .= '<p class="tl-agent-warning">' . esc_html__( 'This site could not reach its own agent address. A security plugin or a host rule may block agent requests. You can still allow it; requests from outside may work.', 'trustedlogin' ) . '</p>';

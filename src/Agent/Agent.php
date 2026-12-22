@@ -786,6 +786,39 @@ final class Agent {
 	}
 
 	/**
+	 * Why agent access cannot be offered on this site.
+	 *
+	 * @return WP_Error|null Null when it can.
+	 */
+	public function offer_error(): ?WP_Error {
+		if ( ! $this->ai_provider() ) {
+			$this->logging->log( 'Agent access is not offered. Set `agent/ai_provider` to the name and the privacy page of the AI service that reads the results.', __METHOD__, 'error' );
+
+			return new WP_Error( 'no_ai_provider', __( 'The support team has not said which AI service reads the results.', 'trustedlogin' ) );
+		}
+
+		$problem = $this->address_problem();
+
+		return '' === $problem ? null : new WP_Error( 'site_address', $problem );
+	}
+
+	/**
+	 * The AI service that reads the results, from the `agent/ai_provider`
+	 * setting.
+	 *
+	 * @return array{name: string, privacy_url: string}|null Null when the vendor names none.
+	 */
+	public function ai_provider(): ?array {
+		$setting = $this->config->get_setting( 'agent/ai_provider' );
+		$name    = is_array( $setting ) ? trim( (string) ( $setting['name'] ?? '' ) ) : '';
+
+		return '' === $name ? null : array(
+			'name'        => $name,
+			'privacy_url' => esc_url_raw( (string) ( $setting['privacy_url'] ?? '' ), array( 'https', 'http' ) ),
+		);
+	}
+
+	/**
 	 * Validated operation list and their definitions for delivery.
 	 *
 	 * @param string[] $operations Requested names.
@@ -891,10 +924,10 @@ final class Agent {
 			return new WP_Error( 'delivery_unavailable', $problem );
 		}
 
-		$problem = $this->address_problem();
+		$refused = $this->offer_error();
 
-		if ( '' !== $problem ) {
-			return new WP_Error( 'site_address', $problem );
+		if ( $refused ) {
+			return $refused;
 		}
 
 		$ready = $this->setup_storage();
@@ -952,10 +985,10 @@ final class Agent {
 	 * @return array|WP_Error Grant row.
 	 */
 	public function grant_with_support( array $operations, int $inactivity ) {
-		$problem = $this->address_problem();
+		$refused = $this->offer_error();
 
-		if ( '' !== $problem ) {
-			return new WP_Error( 'site_address', $problem );
+		if ( $refused ) {
+			return $refused;
 		}
 
 		$support = $this->active_support();

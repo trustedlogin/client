@@ -148,7 +148,16 @@ final class AgentSite {
 				'support_url' => 'https://tl-vendor.test/support/',
 			),
 			'role'   => 'editor',
-			'agent'  => array_merge( array( 'enabled' => true ), $agent ),
+			'agent'  => array_merge(
+				array(
+					'enabled'     => true,
+					'ai_provider' => array(
+						'name'        => 'Example AI',
+						'privacy_url' => 'https://ai.example.com/privacy',
+					),
+				),
+				$agent
+			),
 		);
 	}
 

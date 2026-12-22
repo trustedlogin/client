@@ -135,9 +135,14 @@ final class Config {
 		// Removed in 2.0.
 		// `agent/actors`: who may use agent grants made on the Grant form,
 		// `staff`, `bot` or `any`. The tick box names them.
+		// `agent/ai_provider`: the AI service that reads what agents get from
+		// the site, as array( 'name' => '', 'privacy_url' => '' ). The customer
+		// reads it before allowing access. Without a name, agent access is not
+		// offered.
 		'agent'            => array(
-			'enabled' => false,
-			'actors'  => 'any',
+			'enabled'     => false,
+			'actors'      => 'any',
+			'ai_provider' => null,
 		),
 		'webhook'          => array(
 			'url'           => null, // @deprecated 1.10.0 — register via SaaS dashboard.
