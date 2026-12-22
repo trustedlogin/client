@@ -821,9 +821,27 @@ final class Agent {
 	}
 
 	/**
+	 * When a grant from a request link ends: with support access, or after 24
+	 * hours without it. Never later than the link asks for, or than 72 hours
+	 * from now.
+	 *
+	 * @param array                                   $link    Verified link payload.
+	 * @param array{id: string, expires_at: int}|null $support Active support login.
+	 *
+	 * @return int
+	 */
+	public static function link_expiry( array $link, ?array $support ): int {
+		return min(
+			$support ? $support['expires_at'] : time() + DAY_IN_SECONDS,
+			time() + (int) $link['duration_minutes'] * MINUTE_IN_SECONDS,
+			time() + Grants::MAX_SECONDS
+		);
+	}
+
+	/**
 	 * Mints a grant from a verified request link. It lives with the active
-	 * support login when there is one, otherwise it lasts 24 hours, and never
-	 * more than 72 hours. A grant that cannot be delivered is ended.
+	 * support login when there is one. A grant that cannot be delivered is
+	 * ended.
 	 *
 	 * @param array    $link       Verified link payload.
 	 * @param string[] $operations Operations the customer ticked.
@@ -862,7 +880,7 @@ final class Agent {
 				'operations'         => $ops[0],
 				'key_id'             => $link['key_id'],
 				'key_pub'            => $link['key_pub'],
-				'expires_at'         => $support ? $support['expires_at'] : time() + DAY_IN_SECONDS,
+				'expires_at'         => self::link_expiry( $link, $support ),
 				'inactivity_seconds' => $inactivity,
 				'created_by'         => get_current_user_id(),
 			)

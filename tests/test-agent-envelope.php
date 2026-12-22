@@ -238,9 +238,5 @@ class TrustedLoginAgentEnvelopeTest extends AgentTestCase {
 		$this->assertIsArray( $from_link );
 		$this->assertLessThanOrEqual( $limit, (int) $from_link['expires_at'], 'Support access lasts a week.' );
 		$this->assertLessThanOrEqual( $limit, (int) $long['expires_at'] );
-
-		$this->agent->grants()->extend( $long['id'] );
-
-		$this->assertLessThanOrEqual( $limit, (int) $this->grant_row( $long['id'] )['expires_at'] );
 	}
 }

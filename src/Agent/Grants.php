@@ -29,7 +29,7 @@ final class Grants {
 	const MAX_INACTIVITY = 3 * DAY_IN_SECONDS;
 
 	/**
-	 * The longest any grant can have left: set at mint, and at Extend.
+	 * The longest a grant can last.
 	 */
 	const MAX_SECONDS = 72 * HOUR_IN_SECONDS;
 
@@ -365,42 +365,6 @@ final class Grants {
 		$this->write_epoch_event( $id, 'resume', 'customer', '' );
 
 		return true;
-	}
-
-	/**
-	 * Extends a grant by its original length, to at most 72 hours from now.
-	 *
-	 * @param string $id Grant.
-	 *
-	 * @return int|false New expiry, or false.
-	 */
-	public function extend( string $id ) {
-		global $wpdb;
-
-		$row = $this->get( $id );
-
-		if ( ! $row || 'ended' === $row['status'] ) {
-			return false;
-		}
-
-		$now        = time();
-		$length     = max( HOUR_IN_SECONDS, (int) $row['expires_at'] - (int) $row['created_at'] );
-		$new_expiry = min( max( $now, (int) $row['expires_at'] ) + $length, $now + self::MAX_SECONDS );
-
-		if ( $new_expiry <= (int) $row['expires_at'] ) {
-			return false;
-		}
-
-		$table   = $this->table();
-		$changed = $wpdb->query( $wpdb->prepare( "UPDATE {$table} SET expires_at = %d WHERE id = %s AND status IN ('active','paused') AND expires_at < %d", $new_expiry, $id, $new_expiry ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Conditional change.
-
-		if ( 1 !== $changed ) {
-			return false;
-		}
-
-		$this->ledger->write( $id, 'extend', 'extend:' . $new_expiry, array( 'result_status' => (string) $new_expiry ) );
-
-		return $new_expiry;
 	}
 
 	/**

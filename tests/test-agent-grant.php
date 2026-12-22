@@ -135,7 +135,7 @@ class TrustedLoginAgentGrantTest extends AgentTestCase {
 
 		$this->assertStringContainsString( 'settings page is blank', $html );
 		$this->assertStringContainsString( 'TICKET-LINK', $html );
-		$this->assertStringContainsString( 'Access lasts 24 hours.', $html );
+		$this->assertStringContainsString( 'Access lasts until ' . wp_date( get_option( 'date_format' ), time() + HOUR_IN_SECONDS ), $html );
 		$this->assertStringNotContainsString( 'name="duration"', $html );
 		$this->assertMatchesRegularExpression( '/name="inactivity".*value="86400" selected/s', $html );
 		$this->assertStringContainsString( 'value="3600"', $html );
@@ -193,9 +193,45 @@ class TrustedLoginAgentGrantTest extends AgentTestCase {
 		$this->assertSame( array( 'grant(granted)' ), $this->event_names( $grant['id'] ) );
 		$this->assertSame( 'https://tl-customer.test', $grant['audience'] );
 
-		$this->assertEqualsWithDelta( DAY_IN_SECONDS, $grant['expires_at'] - $grant['created_at'], 2, 'Without support access it lasts 24 hours.' );
+		$this->assertEqualsWithDelta( HOUR_IN_SECONDS, $grant['expires_at'] - $grant['created_at'], 2, 'It lasts as long as the link asks for.' );
 		$this->assertSame( DAY_IN_SECONDS, (int) $grant['inactivity_seconds'] );
 		$this->assertSame( '', (string) $grant['support_id'] );
+	}
+
+	/**
+	 * @dataProvider durations
+	 */
+	public function test_a_link_grant_lasts_no_longer_than_the_link_asks_for( $minutes, $has_support, $hours ) {
+		$this->collect_deliveries();
+
+		if ( $has_support ) {
+			$this->grant_support_access();
+		}
+
+		$grant = $this->grant_from_link( array( 'duration_minutes' => $minutes ) );
+
+		$this->assertEqualsWithDelta( $hours * HOUR_IN_SECONDS, $grant['expires_at'] - $grant['created_at'], 2 );
+	}
+
+	public function durations() {
+		return array(
+			'one hour'                         => array( 60, false, 1 ),
+			'one hour, with support access'    => array( 60, true, 1 ),
+			'three days'                       => array( 4320, false, 24 ),
+			'three days, with support access'  => array( 4320, true, 72 ),
+			'a month, with support access'     => array( 43200, true, 72 ),
+		);
+	}
+
+	public function test_agent_access_has_no_extend() {
+		$grant  = $this->mint();
+		$before = $this->grant_row( $grant['id'] )['expires_at'];
+
+		$this->assertStringNotContainsString( 'tl_agent_extend', $this->agent->screen()->top_html( array(), '' ) );
+
+		$this->post_agent_form( 'extend', $grant['id'] );
+
+		$this->assertSame( $before, $this->grant_row( $grant['id'] )['expires_at'] );
 	}
 
 	public function test_the_vendor_gets_the_grant_sealed_to_its_key() {
@@ -260,7 +296,7 @@ class TrustedLoginAgentGrantTest extends AgentTestCase {
 		$this->assertSame( 'delivery_unavailable', $answer->get_error_code() );
 	}
 
-	public function test_a_customer_can_pause_resume_extend_and_end_a_grant() {
+	public function test_a_customer_can_pause_resume_and_end_a_grant() {
 		$grants = $this->agent->grants();
 		$id     = $this->mint()['id'];
 		$status = function () use ( $id ) {
@@ -273,32 +309,17 @@ class TrustedLoginAgentGrantTest extends AgentTestCase {
 		$this->assertTrue( $grants->resume( $id ) );
 		$this->assertSame( 'active', $status() );
 
-		$before = (int) $this->grant_row( $id )['expires_at'];
-
-		$this->assertGreaterThan( $before, $grants->extend( $id ) );
-
-		$old_grant = array(
-			'created_at' => time() - 6 * DAY_IN_SECONDS - 12 * HOUR_IN_SECONDS,
-			'expires_at' => time() + HOUR_IN_SECONDS,
-		);
-		$this->change_grant( $id, $old_grant );
-
-		$this->assertNotFalse( $grants->extend( $id ) );
-		$this->assertGreaterThan( $old_grant['created_at'] + 7 * DAY_IN_SECONDS, (int) $this->grant_row( $id )['expires_at'], 'A grant can be a week old.' );
-
 		$this->assertTrue( $grants->end( $id, 'customer' ) );
 		$this->assertSame( 'ended', $status() );
 
 		$this->assertFalse( $grants->resume( $id ) );
 		$this->assertFalse( $grants->pause( $id, 'customer' ) );
-		$this->assertFalse( $grants->extend( $id ) );
 		$this->assertFalse( $grants->end( $id, 'again' ), 'An ended grant stays as it is.' );
 
 		$events = $this->event_names( $id );
 
 		$this->assertContains( 'pause(customer)', $events );
 		$this->assertContains( 'resume(customer)', $events );
-		$this->assertCount( 2, preg_grep( '/^extend/', $events ) );
 		$this->assertContains( 'end(customer)', $events );
 		$this->assertSame( 4, (int) $this->grant_row( $id )['epoch'], 'Pause, resume and end each raise the epoch.' );
 	}

@@ -723,13 +723,14 @@ abstract class AgentTestCase extends \WP_UnitTestCase {
 		return $this->agent->grant(
 			array_merge(
 				array(
-					'operations' => array( 'tl-environment' ),
-					'request_id' => Codec::random_id(),
-					'run_ref'    => Codec::random_id(),
-					'reference'  => 'TICKET-LINK',
-					'actor_type' => 'bot',
-					'key_id'     => $this->key['id'],
-					'key_pub'    => $this->key['public_key'],
+					'operations'       => array( 'tl-environment' ),
+					'request_id'       => Codec::random_id(),
+					'run_ref'          => Codec::random_id(),
+					'reference'        => 'TICKET-LINK',
+					'actor_type'       => 'bot',
+					'duration_minutes' => 72 * 60,
+					'key_id'           => $this->key['id'],
+					'key_pub'          => $this->key['public_key'],
 				),
 				$changes
 			),

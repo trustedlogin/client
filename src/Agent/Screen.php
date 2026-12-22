@@ -217,9 +217,6 @@ final class Screen {
 			case 'resume':
 				$done = current_user_can( $this->agent->grant_capability() ) && $grants->resume( $grant_id );
 				break;
-			case 'extend':
-				$done = current_user_can( $this->agent->grant_capability() ) && false !== $grants->extend( $grant_id );
-				break;
 		}
 
 		if ( $done ) {
@@ -464,12 +461,12 @@ final class Screen {
 
 		$support = $this->agent->active_support();
 		$format  = get_option( 'date_format' ) . ' ' . get_option( 'time_format' );
-		$html   .= '<p>' . esc_html(
-			$support
-				/* translators: %s: date and time. */
-				? sprintf( __( 'Access lasts until %s, and ends sooner if support access ends.', 'trustedlogin' ), wp_date( $format, min( $support['expires_at'], time() + Grants::MAX_SECONDS ) ) )
-				: __( 'Access lasts 24 hours.', 'trustedlogin' )
-		) . '</p>';
+		$until   = $support
+			/* translators: %s: date and time. */
+			? __( 'Access lasts until %s, and ends sooner if support access ends.', 'trustedlogin' )
+			/* translators: %s: date and time. */
+			: __( 'Access lasts until %s.', 'trustedlogin' );
+		$html .= '<p>' . esc_html( sprintf( $until, wp_date( $format, Agent::link_expiry( $link, $support ) ) ) ) . '</p>';
 		$html .= '<p class="tl-agent-choosers">' . $this->inactivity_select( 'inactivity' ) . '</p>';
 
 		/* translators: %s: vendor name. */
@@ -670,10 +667,6 @@ final class Screen {
 			}
 			if ( 'paused' === $status && $can_grant && (int) $row['expires_at'] > time() ) {
 				$actions['resume'] = __( 'Resume', 'trustedlogin' );
-			}
-			// A grant made on the Grant form is renewed by granting again.
-			if ( 'ended' !== $status && $can_grant && '' === (string) $row['support_id'] ) {
-				$actions['extend'] = __( 'Extend', 'trustedlogin' );
 			}
 			if ( 'ended' !== $status && $can_stop ) {
 				$actions['end'] = __( 'End', 'trustedlogin' );
