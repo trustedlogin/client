@@ -131,7 +131,7 @@ class TrustedLoginAgentGrantTest extends AgentTestCase {
 
 		if ( ! is_multisite() ) {
 			$this->assertStringContainsString( 'Read recent PHP errors', $html );
-			$this->assertMatchesRegularExpression( '/value="tl-php-errors"\s*\/>/', $html, 'A sensitive action is not ticked.' );
+			$this->assertMatchesRegularExpression( '/value="tl-php-errors" aria-describedby="[^"]*" \/>/', $html, 'A sensitive action is not ticked.' );
 			$this->assertStringContainsString( 'cleaning cannot be perfect', $html );
 		}
 

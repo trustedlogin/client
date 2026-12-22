@@ -548,8 +548,7 @@ final class Screen {
 		$html .= '<input type="hidden" name="tl_req" value="' . esc_attr( $req ) . '" />';
 		$html .= '<input type="hidden" name="tl_sig" value="' . esc_attr( $sig ) . '" />';
 
-		$html .= '<h3>' . esc_html__( 'The agent can only run the actions you tick here', 'trustedlogin' ) . '</h3>';
-		$html .= $this->operations_list( (array) $link['operations'], 'operations[]' );
+		$html .= $this->operations_list( (array) $link['operations'], 'operations[]', __( 'The agent can only run the actions you tick here', 'trustedlogin' ) );
 
 		$support = $this->agent->active_support();
 		$format  = get_option( 'date_format' ) . ' ' . get_option( 'time_format' );
@@ -616,28 +615,39 @@ final class Screen {
 	 *
 	 * @param string[] $names      Operation names.
 	 * @param string   $field_name Field name for the checkboxes.
+	 * @param string   $title      Name of the group.
 	 *
 	 * @return string
 	 */
-	private function operations_list( array $names, string $field_name ): string {
-		$html = '<ul class="tl-agent-ops">';
+	private function operations_list( array $names, string $field_name, string $title ): string {
+		$html = '<fieldset class="tl-agent-ops"><legend>' . esc_html( $title ) . '</legend><ul>';
 		foreach ( $names as $name ) {
 			$op = $this->agent->registry()->get( $name );
 			if ( ! $op ) {
 				continue;
 			}
-			$html .= '<li><label><input type="checkbox" name="' . esc_attr( $field_name ) . '" value="' . esc_attr( $name ) . '"' . ( $op['sensitive'] ? '' : ' checked="checked"' ) . ' /> <strong>' . esc_html( $op['label'] ) . '</strong></label>';
-			$html .= '<br /><span class="description">' . esc_html( $op['description'] ) . '</span>';
+
+			$texts = array( array( 'description', (string) $op['description'] ) );
 			if ( $op['sensitive'] ) {
-				$html .= '<br /><span class="description tl-agent-warning">' . esc_html( '' !== (string) $op['warning'] ? $op['warning'] : __( 'This action can return sensitive information. It is not selected unless you select it.', 'trustedlogin' ) ) . '</span>';
+				$texts[] = array( 'description tl-agent-warning', '' !== (string) $op['warning'] ? (string) $op['warning'] : __( 'This action can return sensitive information. It is not selected unless you select it.', 'trustedlogin' ) );
 			}
 			foreach ( self::not_secret_reasons( $op['output_schema'] ) as $field => $why ) {
 				/* translators: 1: field name, 2: reason the vendor gives. */
-				$html .= '<br /><span class="description">' . esc_html( sprintf( __( 'Returns %1$s: %2$s', 'trustedlogin' ), $field, $why ) ) . '</span>';
+				$texts[] = array( 'description', sprintf( __( 'Returns %1$s: %2$s', 'trustedlogin' ), $field, $why ) );
 			}
-			$html .= '</li>';
+
+			// The box and the request panel can both list an action.
+			$id    = 'tl-agent-' . $this->agent->ns() . '-' . sanitize_key( $field_name ) . '-' . $name . '-';
+			$ids   = array();
+			$about = '';
+			foreach ( $texts as $i => $text ) {
+				$ids[]  = $id . $i;
+				$about .= '<br /><span id="' . esc_attr( $id . $i ) . '" class="' . esc_attr( $text[0] ) . '">' . esc_html( $text[1] ) . '</span>';
+			}
+
+			$html .= '<li><label><input type="checkbox" name="' . esc_attr( $field_name ) . '" value="' . esc_attr( $name ) . '"' . ( $op['sensitive'] ? '' : ' checked="checked"' ) . ' aria-describedby="' . esc_attr( implode( ' ', $ids ) ) . '" /> <strong>' . esc_html( $op['label'] ) . '</strong></label>' . $about . '</li>';
 		}
-		return $html . '</ul>';
+		return $html . '</ul></fieldset>';
 	}
 
 	/**
@@ -666,9 +676,10 @@ final class Screen {
 			return 'no_ai_provider' === $problem->get_error_code() ? '' : self::unavailable_html( $problem->get_error_message() );
 		}
 
-		$vendor = (string) $this->agent->config()->get_setting( 'vendor/title', '' );
-		$ns     = $this->agent->ns();
-		$labels = array(
+		$vendor  = (string) $this->agent->config()->get_setting( 'vendor/title', '' );
+		$ns      = $this->agent->ns();
+		$details = 'tl-agent-' . $ns . '-details';
+		$labels  = array(
 			/* translators: %s: vendor name. */
 			'staff' => __( 'Let %s\'s support team use an AI agent on this site', 'trustedlogin' ),
 			/* translators: %s: vendor name. */
@@ -679,8 +690,8 @@ final class Screen {
 
 		// The customer ticks the box; it never starts ticked.
 		$html  = '<div class="tl-agent tl-agent-' . esc_attr( $ns ) . ' tl-agent-option" data-tl-namespace="' . esc_attr( $ns ) . '">';
-		$html .= '<label class="tl-agent-option__toggle"><input type="checkbox" name="tl_agent[enabled]" value="1" /> <strong>' . esc_html( sprintf( $labels[ $this->agent->actor_policy() ], $vendor ) ) . '</strong></label>';
-		$html .= '<div class="tl-agent-option__details">';
+		$html .= '<label class="tl-agent-option__toggle"><input type="checkbox" name="tl_agent[enabled]" value="1" aria-controls="' . esc_attr( $details ) . '" /> <strong>' . esc_html( sprintf( $labels[ $this->agent->actor_policy() ], $vendor ) ) . '</strong></label>';
+		$html .= '<div class="tl-agent-option__details" id="' . esc_attr( $details ) . '">';
 		/* translators: %d: number of hours. */
 		$html .= '<p class="description">' . esc_html( sprintf( __( 'The agent can only run the actions you allow below, for up to %d hours and never longer than support access. Every request is recorded on this page, and you can pause or end agent access at any time.', 'trustedlogin' ), (int) ( Grants::MAX_SECONDS / HOUR_IN_SECONDS ) ) ) . '</p>';
 		$html .= '<p class="description">' . $this->disclosure_html( $this->agent->actor_policy() ) . '</p>';
@@ -689,7 +700,7 @@ final class Screen {
 			$html .= '<p class="tl-agent-warning">' . esc_html__( 'This site could not reach its own agent address. A security plugin or a host rule may block agent requests. You can still allow it; requests from outside may work.', 'trustedlogin' ) . '</p>';
 		}
 
-		$html .= $this->operations_list( $names, 'tl_agent[operations][]' );
+		$html .= $this->operations_list( $names, 'tl_agent[operations][]', __( 'Actions the agent can run', 'trustedlogin' ) );
 		$html .= '<p class="tl-agent-choosers">' . $this->inactivity_select( 'tl_agent[inactivity]' ) . '</p>';
 		$html .= '</div></div>';
 
@@ -794,8 +805,13 @@ final class Screen {
 			}
 
 			$html .= '<div class="tl-agent-actions">';
+			$name  = '' !== $row['reference']
+				/* translators: %s: support reference. */
+				? sprintf( __( 'AI agent access %s', 'trustedlogin' ), $row['reference'] )
+				/* translators: %s: date and time. */
+				: sprintf( __( 'AI agent access from %s', 'trustedlogin' ), wp_date( $format, (int) $row['created_at'] ) );
 			foreach ( $actions as $action => $text ) {
-				$html .= $this->action_form( $action, (string) $row['id'], $text, 'end' === $action ? 'button button-link-delete' : 'button' );
+				$html .= $this->action_form( $action, (string) $row['id'], $text, 'end' === $action ? 'button button-link-delete' : 'button', $name );
 			}
 			$html .= '</div>';
 
@@ -901,11 +917,14 @@ final class Screen {
 	 * @param string $grant_id Grant id, or empty.
 	 * @param string $text     Button text.
 	 * @param string $classes  Button classes.
+	 * @param string $subject  What the button changes, for screen readers.
 	 *
 	 * @return string
 	 */
-	private function action_form( string $action, string $grant_id, string $text, string $classes ): string {
+	private function action_form( string $action, string $grant_id, string $text, string $classes, string $subject = '' ): string {
+		$subject = '' === $subject ? '' : '<span class="screen-reader-text"> ' . esc_html( $subject ) . '</span>';
+
 		return $this->form_start( $action, $grant_id )
-			. '<button type="submit" class="' . esc_attr( $classes ) . '" name="tl_agent_' . esc_attr( $action ) . '">' . esc_html( $text ) . '</button></form>';
+			. '<button type="submit" class="' . esc_attr( $classes ) . '" name="tl_agent_' . esc_attr( $action ) . '">' . esc_html( $text ) . $subject . '</button></form>';
 	}
 }
