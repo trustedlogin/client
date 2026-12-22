@@ -144,6 +144,28 @@ class TrustedLoginAgentCopiesTest extends AgentTestCase {
 		$this->assertSame( 200, $answer[0], $answer[2] );
 	}
 
+	public function test_a_callback_that_names_the_class_of_another_copy_breaks_no_other_page() {
+		$messages = array();
+		add_filter( 'trustedlogin/acme-support/logging/enabled', '__return_true' );
+		add_action(
+			'trustedlogin/acme-support/logging/log',
+			static function ( $message ) use ( &$messages ) {
+				$messages[] = $message;
+			}
+		);
+		add_action(
+			'trustedlogin/acme-support/agent/register_operations',
+			static function ( OlderCopy\TrustedLogin\Agent\Registrar $registrar ) {} // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.Found
+		);
+
+		$this->client = AgentSite::start();
+
+		$this->assertSame( 200, rest_do_request( new WP_REST_Request( 'GET', '/' ) )->get_status() );
+		$this->assertStringContainsString( 'data-access="grant"', $this->page( $this->client ) );
+		$this->assertFalse( doing_action( 'trustedlogin/acme-support/agent/register_operations' ) );
+		$this->assertStringContainsString( 'OlderCopy', implode( "\n", $messages ) );
+	}
+
 	public function test_a_newer_copy_without_agents_leaves_them_to_the_other() {
 		$other = $this->start_other_plugin( 'NewerCopy', array( 'enabled' => false ) );
 

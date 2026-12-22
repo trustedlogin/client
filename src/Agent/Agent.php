@@ -156,7 +156,7 @@ final class Agent {
 		$this->remote   = $remote;
 		$this->storage  = new Storage( $config->ns() );
 		$this->keys     = new Keys( $config, $this->storage );
-		$this->registry = new Registry( $config->ns(), new Builtins() );
+		$this->registry = new Registry( $config->ns(), new Builtins(), $logging );
 		$this->ledger   = new Ledger( $this->storage );
 		$this->grants   = new Grants( $this->storage, $this->ledger );
 		$this->guard    = new Guard();

@@ -49,6 +49,9 @@ final class Registrar {
 	 * Mail is not sent, HTTP requests return a WP_Error, and everything they
 	 * print is thrown away.
 	 *
+	 * Do not give `$grant` a class of the SDK as its type: another copy of the
+	 * SDK, with another PHP prefix, can run the operation.
+	 *
 	 * @param string $name Name: 1 to 64 of a-z, 0-9, -, with at least one letter and no hyphen first. `end` and `tl-*` are reserved.
 	 * @param array  $args {
 	 *     Operation definition.
@@ -57,8 +60,8 @@ final class Registrar {
 	 *     @type string   $description      Shown on the grant screen.
 	 *     @type array    $input_schema     JSON schema of the input object.
 	 *     @type array    $output_schema    JSON schema of the output object; additionalProperties false at every level.
-	 *     @type callable $permission       ( Grant $grant, array $input ): true|WP_Error.
-	 *     @type callable $execute          ( Grant $grant, array $input ): array|WP_Error.
+	 *     @type callable $permission       ( $grant, array $input ): true|WP_Error.
+	 *     @type callable $execute          ( $grant, array $input ): array|WP_Error.
 	 *     @type int      $deadline_seconds At most 15. Default 10.
 	 *     @type int      $max_output_bytes Default 65536.
 	 *     @type bool     $sensitive        Listed unchecked on the grant screen. Default false.

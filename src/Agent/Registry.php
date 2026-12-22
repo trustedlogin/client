@@ -7,6 +7,7 @@
 
 namespace TrustedLogin\Agent;
 
+use TrustedLogin\Logging;
 use WP_Error;
 
 // Exit if accessed directly.
@@ -61,14 +62,23 @@ final class Registry {
 	private $builtins;
 
 	/**
+	 * Logging.
+	 *
+	 * @var Logging|null
+	 */
+	private $logging;
+
+	/**
 	 * Constructor.
 	 *
-	 * @param string   $ns       Namespace.
-	 * @param Builtins $builtins Built-in operations.
+	 * @param string       $ns       Namespace.
+	 * @param Builtins     $builtins Built-in operations.
+	 * @param Logging|null $logging  Logging.
 	 */
-	public function __construct( string $ns, Builtins $builtins ) {
+	public function __construct( string $ns, Builtins $builtins, ?Logging $logging = null ) {
 		$this->ns       = $ns;
 		$this->builtins = $builtins;
+		$this->logging  = $logging;
 	}
 
 	/**
@@ -98,8 +108,15 @@ final class Registry {
 			$this->register( $name, $all_builtins[ $name ], true );
 		}
 
+		$running = count( $GLOBALS['wp_current_filter'] ?? array() );
+
 		/**
 		 * Registers vendor operations for agents.
+		 *
+		 * Two plugins of one vendor can each bring a copy of the SDK with its
+		 * own PHP prefix, and either can call this hook. So do not name a class
+		 * of the SDK as the type of `$registrar`, or of `$grant` in the
+		 * callables of an operation.
 		 *
 		 * The SDK refuses output fields named like credentials, and withholds
 		 * any result that holds this site's database password or salts. It
@@ -109,7 +126,16 @@ final class Registry {
 		 *
 		 * @param Registrar $registrar Call `add( $name, $args )`.
 		 */
-		do_action( 'trustedlogin/' . $this->ns . '/agent/register_operations', new Registrar( $this ) );
+		try {
+			do_action( 'trustedlogin/' . $this->ns . '/agent/register_operations', new Registrar( $this ) );
+		} catch ( \Throwable $e ) {
+			// The hook runs on every REST request and on the Grant page.
+			array_splice( $GLOBALS['wp_current_filter'], $running );
+
+			if ( $this->logging ) {
+				$this->logging->log( 'A callback of agent/register_operations stopped, so some agent actions can be missing: ' . $e->getMessage(), __METHOD__, 'error' );
+			}
+		}
 	}
 
 	/**
