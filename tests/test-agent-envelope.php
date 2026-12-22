@@ -218,7 +218,7 @@ class TrustedLoginAgentEnvelopeTest extends AgentTestCase {
 	public function test_a_vendor_that_allows_only_its_bot_gets_a_grant_for_its_bot() {
 		$this->grant_support_access();
 
-		$client = new Client( AgentSite::config( array( 'actors' => 'bot' ) ), false );
+		$client = AgentSite::start( array( 'actors' => 'bot' ) );
 		$this->fill_grant_form( array( 'tl-environment' ) );
 		add_filter( 'wp_doing_ajax', '__return_true' );
 		$handle = $this->handle( $client->agent()->envelope_meta( array() ) );

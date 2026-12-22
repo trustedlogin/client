@@ -91,6 +91,9 @@ final class AgentSite {
 
 		$_SERVER['HTTPS'] = 'on';
 
+		// Every request starts without copies of the SDK.
+		unset( $GLOBALS['trustedlogin_agent_copies'] );
+
 		foreach ( array( 'home', 'siteurl' ) as $option ) {
 			add_filter(
 				'pre_option_' . $option,
@@ -120,22 +123,31 @@ final class AgentSite {
 	 * @return Config
 	 */
 	public static function config( array $agent = array() ): Config {
-		return new Config(
-			array(
-				'auth'   => array(
-					'api_key'     => '0123456789abcdef',
-					'license_key' => 'local-test',
-				),
-				'vendor' => array(
-					'namespace'   => self::NS,
-					'title'       => 'Acme',
-					'email'       => 'support@example.com',
-					'website'     => 'https://tl-vendor.test',
-					'support_url' => 'https://tl-vendor.test/support/',
-				),
-				'role'   => 'editor',
-				'agent'  => array_merge( array( 'enabled' => true ), $agent ),
-			)
+		return new Config( self::settings( $agent ) );
+	}
+
+	/**
+	 * The vendor's settings.
+	 *
+	 * @param array $agent Changes to the `agent` settings.
+	 *
+	 * @return array
+	 */
+	public static function settings( array $agent = array() ): array {
+		return array(
+			'auth'   => array(
+				'api_key'     => '0123456789abcdef',
+				'license_key' => 'local-test',
+			),
+			'vendor' => array(
+				'namespace'   => self::NS,
+				'title'       => 'Acme',
+				'email'       => 'support@example.com',
+				'website'     => 'https://tl-vendor.test',
+				'support_url' => 'https://tl-vendor.test/support/',
+			),
+			'role'   => 'editor',
+			'agent'  => array_merge( array( 'enabled' => true ), $agent ),
 		);
 	}
 
@@ -351,9 +363,9 @@ final class AgentSite {
 	/**
 	 * The agent module whose route this site registered.
 	 *
-	 * @return Agent
+	 * @return Agent Or the same class of another copy of the SDK.
 	 */
-	public static function agent(): Agent {
+	public static function agent() {
 		$routes = rest_get_server()->get_routes();
 		$route  = $routes[ self::ROUTE ][0]['callback'][0];
 
@@ -384,13 +396,14 @@ final class AgentSite {
 	 * @return void
 	 */
 	private static function forget_maintenance() {
-		$property = new \ReflectionProperty( Agent::class, 'maintained' );
+		$agent    = self::agent();
+		$property = new \ReflectionProperty( $agent, 'maintained' );
 
 		if ( PHP_VERSION_ID < 80100 ) {
 			$property->setAccessible( true );
 		}
 
-		$property->setValue( self::agent(), false );
+		$property->setValue( $agent, false );
 	}
 
 	/**

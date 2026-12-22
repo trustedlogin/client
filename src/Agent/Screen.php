@@ -39,6 +39,13 @@ final class Screen {
 	private $prepared = false;
 
 	/**
+	 * The form that shows the agent parts in this request.
+	 *
+	 * @var object|null
+	 */
+	private $form = null;
+
+	/**
 	 * Constructor.
 	 *
 	 * @param Agent $agent Module.
@@ -183,6 +190,10 @@ final class Screen {
 	 * @return void
 	 */
 	public function handle_post(): void {
+		if ( ! $this->agent->is_owner() ) {
+			return;
+		}
+
 		// phpcs:disable WordPress.Security.NonceVerification.Missing -- Nonces are checked per action below.
 		if ( empty( $_POST['tl_agent_ns'] ) || $this->agent->ns() !== sanitize_text_field( wp_unslash( $_POST['tl_agent_ns'] ) ) || empty( $_POST['tl_agent_action'] ) ) {
 			return;
@@ -327,6 +338,20 @@ final class Screen {
 		);
 
 		return isset( $expected[ $code ] ) && $expected[ $code ] === $status && false === ( $data['ok'] ?? null );
+	}
+
+	/**
+	 * Whether a form shows the agent parts of this page. The first form of the
+	 * namespace that asks does.
+	 *
+	 * @param object $form Form, which can be of another copy of the SDK.
+	 *
+	 * @return bool
+	 */
+	public function is_for_form( $form ): bool {
+		$this->form = $this->form ?? $form;
+
+		return $this->form === $form;
 	}
 
 	/**

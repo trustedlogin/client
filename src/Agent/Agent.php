@@ -183,6 +183,8 @@ final class Agent {
 			return;
 		}
 
+		AgentAccess::add_copy( $this->ns(), $this );
+
 		add_action( 'rest_api_init', array( $this, 'rest_api_init' ) );
 		add_filter( 'map_meta_cap', array( $this, 'map_meta_cap' ), 10, 3 );
 		add_filter( 'trustedlogin/' . $this->ns() . '/envelope/meta', array( $this, 'envelope_meta' ), 20 );
@@ -196,11 +198,25 @@ final class Agent {
 	}
 
 	/**
+	 * Whether this copy of the SDK makes the agent grants of its namespace,
+	 * shows them and answers the calls. The other copies only end them.
+	 *
+	 * @return bool
+	 */
+	public function is_owner(): bool {
+		return AgentAccess::get_owner( $this->ns() ) === $this;
+	}
+
+	/**
 	 * Registers operations and the route.
 	 *
 	 * @return void
 	 */
 	public function rest_api_init(): void {
+		if ( ! $this->is_owner() ) {
+			return;
+		}
+
 		$this->registry->load();
 		$this->route->register();
 	}
@@ -1011,7 +1027,7 @@ final class Agent {
 	public function envelope_meta( $metadata ) {
 		$this->undelivered = '';
 
-		if ( ! is_array( $metadata ) ) {
+		if ( ! is_array( $metadata ) || ! $this->is_owner() ) {
 			return $metadata;
 		}
 

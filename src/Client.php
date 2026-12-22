@@ -224,9 +224,8 @@ final class Client {
 		$this->ajax = new Ajax( $this->config, $this->logging, $this );
 
 		// Without the vendor's setting, no agent code is loaded.
-		if ( true === $this->config->get_setting( 'agent/enabled', false ) && $this->agent() ) {
-			$form->set_agent_screen( $this->agent->screen() );
-			$this->admin->set_agent_screen( $this->agent->screen() );
+		if ( true === $this->config->get_setting( 'agent/enabled', false ) ) {
+			$this->agent();
 		}
 
 		if ( $init ) {
@@ -778,9 +777,7 @@ final class Client {
 		if ( is_wp_error( $updated ) ) {
 			$this->logging->log( sprintf( 'There was an issue extending access (%s): %s', $updated->get_error_code(), $updated->get_error_message() ), __METHOD__, 'error' );
 
-			if ( $this->agent ) {
-				$this->agent->on_envelope_refused();
-			}
+			$this->end_undelivered_agent_access();
 
 			// Remove the user the way a revoke does: content goes to an administrator and the timers are cleared.
 			$this->support_user->delete( $this->support_user->get_user_identifier( $user_id ), true, true );
@@ -802,6 +799,19 @@ final class Client {
 
 		$return_data['timing']['remote'] = timer_stop( 0, 5 );
 		return $return_data;
+	}
+
+	/**
+	 * Ends the agent access that this request added, because TrustedLogin did not take it.
+	 *
+	 * @since 1.13.0
+	 */
+	private function end_undelivered_agent_access() {
+		$agent = AgentAccess::get_owner( $this->config->ns() );
+
+		if ( $agent ) {
+			$agent->on_envelope_refused();
+		}
 	}
 
 	/**
@@ -930,9 +940,7 @@ final class Client {
 			require_once ABSPATH . 'wp-admin/includes/ms.php';
 		}
 
-		if ( $this->agent ) {
-			$this->agent->on_envelope_refused();
-		}
+		$this->end_undelivered_agent_access();
 
 		$deleted = wp_delete_user( $support_user_id );
 

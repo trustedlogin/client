@@ -66,13 +66,6 @@ final class Admin {
 	private $form;
 
 	/**
-	 * Agent parts of the Grant Support Access page, when agent access is enabled.
-	 *
-	 * @var \TrustedLogin\Agent\Screen|null
-	 */
-	private $agent_screen = null;
-
-	/**
 	 * Admin constructor.
 	 *
 	 * @since 1.0.0
@@ -373,19 +366,6 @@ final class Admin {
 	}
 
 	/**
-	 * Adds the agent parts to the Grant Support Access page.
-	 *
-	 * @since 1.12.0
-	 *
-	 * @param \TrustedLogin\Agent\Screen $screen Agent parts of the page.
-	 *
-	 * @return void
-	 */
-	public function set_agent_screen( $screen ) {
-		$this->agent_screen = $screen;
-	}
-
-	/**
 	 * Capability for the Grant Support Access menu entry: `create_users`, or
 	 * the agent capability the user has when agent access is enabled.
 	 *
@@ -394,11 +374,13 @@ final class Admin {
 	 * @return string
 	 */
 	private function get_menu_capability() {
-		if ( current_user_can( 'create_users' ) || ! $this->agent_screen || ! $this->agent_screen->can_view() ) {
+		$agent = AgentAccess::get_owner( $this->config->ns() );
+
+		if ( current_user_can( 'create_users' ) || ! $agent || ! $agent->screen()->can_view() ) {
 			return 'create_users';
 		}
 
-		return $this->agent_screen->view_capability();
+		return $agent->screen()->view_capability();
 	}
 
 	/**

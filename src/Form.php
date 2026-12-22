@@ -123,13 +123,6 @@ final class Form {
 	private static $support_users = array();
 
 	/**
-	 * Agent parts of this page, when agent access is enabled.
-	 *
-	 * @var \TrustedLogin\Agent\Screen|null
-	 */
-	private $agent_screen = null;
-
-	/**
 	 * Placeholder for the agent option in the Grant form template.
 	 */
 	const AGENT_OPTION_SLOT = 'tl-agent-option-slot-7c1f';
@@ -597,19 +590,6 @@ final class Form {
 	}
 
 	/**
-	 * Adds the agent request panel and the shared access list to this page.
-	 *
-	 * @since 1.12.0
-	 *
-	 * @param \TrustedLogin\Agent\Screen $screen Agent parts of the page.
-	 *
-	 * @return void
-	 */
-	public function set_agent_screen( $screen ) {
-		$this->agent_screen = $screen;
-	}
-
-	/**
 	 * Outputs the TrustedLogin authorization screen
 	 *
 	 * @since 1.0.0
@@ -887,7 +867,13 @@ final class Form {
 		// button is replaced by a greyed-out version with a Contact +
 		// Retry pair, inside the normal auth template (no template fork).
 		// The login-screen popup shows support logins only.
-		$agent_screen = $this->is_login_screen() ? null : $this->agent_screen;
+		$agent        = AgentAccess::get_owner( $this->config->ns() );
+		$agent_screen = ( $agent && ! $this->is_login_screen() ) ? $agent->screen() : null;
+
+		// Two plugins of the vendor can print this page together. One form is enough.
+		if ( $agent_screen && ! $agent_screen->is_for_form( $this ) ) {
+			return '';
+		}
 
 		if ( $agent_screen && ! current_user_can( 'create_users' ) ) {
 			return $agent_screen->standalone_html();
