@@ -184,7 +184,7 @@ final class Agent {
 		}
 
 		add_action( 'rest_api_init', array( $this, 'rest_api_init' ) );
-		add_filter( 'map_meta_cap', array( $this, 'map_meta_cap' ), 10, 2 );
+		add_filter( 'map_meta_cap', array( $this, 'map_meta_cap' ), 10, 3 );
 		add_filter( 'trustedlogin/' . $this->ns() . '/envelope/meta', array( $this, 'envelope_meta' ), 20 );
 		// Before Cron::revoke(), also the one of another copy of the SDK: it can wait for the service.
 		add_action( 'trustedlogin/' . $this->ns() . '/access/revoke', array( $this, 'on_revoke' ), 0, 2 );
@@ -305,16 +305,22 @@ final class Agent {
 	}
 
 	/**
-	 * Maps the grant capability, and only it.
+	 * Maps the grant capability, and only it. No support login has it,
+	 * whatever its role: only the customer allows agent access.
 	 *
-	 * @param string[] $caps Primitive caps.
-	 * @param string   $cap  Requested cap.
+	 * @param string[] $caps    Primitive caps.
+	 * @param string   $cap     Requested cap.
+	 * @param int      $user_id User.
 	 *
 	 * @return string[]
 	 */
-	public function map_meta_cap( $caps, $cap ) {
+	public function map_meta_cap( $caps, $cap, $user_id ) {
 		if ( $cap !== $this->grant_capability() ) {
 			return $caps;
+		}
+
+		if ( self::is_support_user( (int) $user_id ) ) {
+			return array( 'do_not_allow' );
 		}
 
 		/**
@@ -1146,7 +1152,7 @@ final class Agent {
 		( new AgentAccess( $this->ns() ) )->end( (string) $identifier );
 
 		if ( 'all' === $identifier && is_user_logged_in() && $this->current_user_can_stop() ) {
-			$this->grants->end_all( 'customer' );
+			$this->grants->end_all( 'customer', get_current_user_id() );
 		}
 	}
 

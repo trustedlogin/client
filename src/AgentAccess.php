@@ -84,7 +84,7 @@ final class AgentAccess {
 
 		if ( is_string( $support_id ) ) {
 			$grants = new Agent\Grants( $storage, new Agent\Ledger( $storage ) );
-			$grants->end_with_support( $support_id );
+			$grants->end_with_support( $support_id, get_current_user_id() );
 		}
 	}
 

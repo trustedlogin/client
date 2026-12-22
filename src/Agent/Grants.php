@@ -236,10 +236,11 @@ final class Grants {
 	 * @param string $condition  Extra SQL condition, prepared with $cond_args.
 	 * @param array  $cond_args  Arguments for $condition.
 	 * @param string $request_id Request recorded on the event.
+	 * @param int    $user_id    WordPress user who ended it, recorded on the event. 0 when no person did.
 	 *
 	 * @return bool Whether this call ended the grant.
 	 */
-	public function end( string $id, string $reason, string $condition = '', array $cond_args = array(), string $request_id = '' ): bool {
+	public function end( string $id, string $reason, string $condition = '', array $cond_args = array(), string $request_id = '', int $user_id = 0 ): bool {
 		global $wpdb;
 
 		$table = $this->table();
@@ -256,9 +257,12 @@ final class Grants {
 			$id,
 			'end',
 			'end',
-			array(
-				'request_id'    => $request_id,
-				'result_status' => substr( $reason, 0, 64 ),
+			array_merge(
+				self::person( $user_id ),
+				array(
+					'request_id'    => $request_id,
+					'result_status' => substr( $reason, 0, 64 ),
+				)
 			)
 		);
 
@@ -266,20 +270,35 @@ final class Grants {
 	}
 
 	/**
+	 * Event fields for something a WordPress user did on this site.
+	 *
+	 * @param int $user_id User, or 0.
+	 *
+	 * @return array
+	 */
+	private static function person( int $user_id ): array {
+		return $user_id ? array(
+			'actor_type' => 'user',
+			'actor_id'   => (string) $user_id,
+		) : array();
+	}
+
+	/**
 	 * Ends every open grant on this site.
 	 *
-	 * @param string $reason End reason.
+	 * @param string $reason  End reason.
+	 * @param int    $user_id WordPress user who ended them, or 0.
 	 *
 	 * @return bool Whether none is open afterwards.
 	 */
-	public function end_all( string $reason ): bool {
+	public function end_all( string $reason, int $user_id = 0 ): bool {
 		global $wpdb;
 
 		$table = $this->table();
 		$open  = $wpdb->prepare( "FROM {$table} WHERE status IN ('active','paused') AND blog_id = %d", get_current_blog_id() ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Agent table.
 
 		foreach ( (array) $wpdb->get_col( "SELECT id {$open}" ) as $id ) { // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Prepared above.
-			$this->end( (string) $id, $reason );
+			$this->end( (string) $id, $reason, '', array(), '', $user_id );
 		}
 
 		// A failed read gives null, which is not "none".
@@ -323,10 +342,11 @@ final class Grants {
 	 * @param string $condition  Extra SQL condition.
 	 * @param array  $cond_args  Arguments for $condition.
 	 * @param string $request_id Request recorded on the event.
+	 * @param int    $user_id    WordPress user who paused it, or 0.
 	 *
 	 * @return bool
 	 */
-	public function pause( string $id, string $reason, string $condition = '', array $cond_args = array(), string $request_id = '' ): bool {
+	public function pause( string $id, string $reason, string $condition = '', array $cond_args = array(), string $request_id = '', int $user_id = 0 ): bool {
 		global $wpdb;
 
 		$table = $this->table();
@@ -338,7 +358,7 @@ final class Grants {
 			return false;
 		}
 
-		$this->write_epoch_event( $id, 'pause', $reason, $request_id );
+		$this->write_epoch_event( $id, 'pause', $reason, $request_id, $user_id );
 
 		return true;
 	}
@@ -346,11 +366,12 @@ final class Grants {
 	/**
 	 * Resumes a paused grant before its expiry.
 	 *
-	 * @param string $id Grant.
+	 * @param string $id      Grant.
+	 * @param int    $user_id WordPress user who resumed it, or 0.
 	 *
 	 * @return bool
 	 */
-	public function resume( string $id ): bool {
+	public function resume( string $id, int $user_id = 0 ): bool {
 		global $wpdb;
 
 		$table = $this->table();
@@ -362,7 +383,7 @@ final class Grants {
 			return false;
 		}
 
-		$this->write_epoch_event( $id, 'resume', 'customer', '' );
+		$this->write_epoch_event( $id, 'resume', 'customer', '', $user_id );
 
 		return true;
 	}
@@ -418,17 +439,18 @@ final class Grants {
 	 * version of the tables.
 	 *
 	 * @param string $support_id Support login identifier, or `all`.
+	 * @param int    $user_id    WordPress user who ended support access, or 0.
 	 *
 	 * @return void
 	 */
-	public function end_with_support( string $support_id ): void {
+	public function end_with_support( string $support_id, int $user_id = 0 ): void {
 		global $wpdb;
 
 		$table = $this->table();
 		$ids   = $wpdb->get_col( $wpdb->prepare( "SELECT id FROM {$table} WHERE support_id <> '' AND ( support_id = %s OR 'all' = %s ) AND status IN ('active','paused')", $support_id, $support_id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Agent table.
 
 		foreach ( (array) $ids as $id ) {
-			$this->end( (string) $id, 'support access ended' );
+			$this->end( (string) $id, 'support access ended', '', array(), '', $user_id );
 		}
 	}
 
@@ -452,10 +474,11 @@ final class Grants {
 	 * @param string $kind       pause or resume.
 	 * @param string $reason     Reason.
 	 * @param string $request_id Request.
+	 * @param int    $user_id    WordPress user, or 0.
 	 *
 	 * @return void
 	 */
-	private function write_epoch_event( string $id, string $kind, string $reason, string $request_id ): void {
+	private function write_epoch_event( string $id, string $kind, string $reason, string $request_id, int $user_id ): void {
 		$row   = $this->get( $id );
 		$epoch = $row ? (int) $row['epoch'] : 0;
 
@@ -463,9 +486,12 @@ final class Grants {
 			$id,
 			$kind,
 			$kind . ':' . $epoch,
-			array(
-				'request_id'    => $request_id,
-				'result_status' => $reason,
+			array_merge(
+				self::person( $user_id ),
+				array(
+					'request_id'    => $request_id,
+					'result_status' => $reason,
+				)
 			)
 		);
 	}

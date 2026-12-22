@@ -201,21 +201,22 @@ final class Screen {
 
 		check_admin_referer( 'tl_agent_' . $action . '_' . $grant_id );
 
-		$grants = $this->agent->grants();
-		$done   = false;
+		$grants  = $this->agent->grants();
+		$user_id = get_current_user_id();
+		$done    = false;
 
 		switch ( $action ) {
 			case 'pause':
-				$done = $this->agent->current_user_can_stop() && $grants->pause( $grant_id, 'customer' );
+				$done = $this->agent->current_user_can_stop() && $grants->pause( $grant_id, 'customer', '', array(), '', $user_id );
 				break;
 			case 'end':
-				$done = $this->agent->current_user_can_stop() && $grants->end( $grant_id, 'customer' );
+				$done = $this->agent->current_user_can_stop() && $grants->end( $grant_id, 'customer', '', array(), '', $user_id );
 				break;
 			case 'end_all':
-				$done = $this->agent->current_user_can_stop() && $grants->end_all( 'customer' );
+				$done = $this->agent->current_user_can_stop() && $grants->end_all( 'customer', $user_id );
 				break;
 			case 'resume':
-				$done = current_user_can( $this->agent->grant_capability() ) && $grants->resume( $grant_id );
+				$done = current_user_can( $this->agent->grant_capability() ) && $grants->resume( $grant_id, $user_id );
 				break;
 		}
 
