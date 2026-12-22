@@ -411,6 +411,18 @@ class TrustedLoginAgentRouteTest extends AgentTestCase {
 		$this->assert_refused( 429, 'rate_limited', $this->call( $grant ) );
 	}
 
+	public function test_too_many_answered_calls_in_a_minute_are_refused() {
+		$grant = $this->mint();
+
+		if ( 59 === time() % 60 ) {
+			sleep( 1 );
+		}
+
+		$this->change_grant( $grant['id'], array( 'rate_slot' => (int) floor( time() / 60 ) * 1000 + 60 ) );
+		$this->assert_refused( 429, 'rate_limited', $this->call( $grant ) );
+		$this->assertSame( 0, (int) $this->grant_row( $grant['id'] )['call_count'] );
+	}
+
 	public function test_a_grant_ends_after_too_many_requests() {
 		$grant = $this->mint();
 		$limit = array(
@@ -558,6 +570,69 @@ class TrustedLoginAgentRouteTest extends AgentTestCase {
 				return $query;
 			}
 		);
+	}
+
+	/**
+	 * @dataProvider statements_before_the_operation
+	 */
+	public function test_a_database_error_before_the_operation_leaves_the_grant_open( $pattern, $operation ) {
+		$grant = $this->mint();
+		$this->before_statement( $pattern );
+
+		$this->assert_refused( 429, 'busy', $this->call( $grant, $operation ) );
+		$this->assertSame( 'active', $this->grant_row( $grant['id'] )['status'] );
+		$this->assertContains( 'denied(busy)', $this->event_names( $grant['id'] ) );
+		$this->assertSame( 0, $this->count_rows( 'admissions', $grant['id'], "state = 'running'" ) );
+		$this->assertSame( 0, $this->count_rows( 'slots', $grant['id'], "holder <> ''" ) );
+		$this->assert_answered( $this->call( $grant, $operation ) );
+	}
+
+	public function statements_before_the_operation() {
+		return array(
+			'count the request' => array( '/SET adm_count = /', 'tl-environment' ),
+			'admit the call'    => array( '/^INSERT INTO \S+_admissions /', 'tl-environment' ),
+			'charge the call'   => array( '/SET g\.call_count = /', 'tl-environment' ),
+			'end the grant'     => array( "/SET status = 'ended'/", 'end' ),
+		);
+	}
+
+	public function test_a_grant_that_was_paused_and_resumed_before_the_charge_asks_for_a_new_call() {
+		$grant = $this->mint();
+		$this->before_statement(
+			'/SET g\.call_count = /',
+			function () use ( $grant ) {
+				$this->agent->grants()->pause( $grant['id'], 'customer' );
+				$this->agent->grants()->resume( $grant['id'] );
+			}
+		);
+
+		$this->assert_refused( 429, 'busy', $this->call( $grant ) );
+	}
+
+	public function test_a_database_error_at_the_release_is_tried_again() {
+		$grant = $this->mint();
+		$this->before_statement( "/SET a\.state = 'released'/" );
+
+		$this->assert_answered( $this->call( $grant ) );
+		$this->assertContains( 'outcome(released)', $this->event_names( $grant['id'] ) );
+	}
+
+	public function test_a_lost_connection_while_a_call_is_admitted_is_not_a_replay() {
+		global $wpdb;
+
+		$grant = $this->mint();
+
+		// WordPress connects again and sends the statement a second time.
+		$this->before_statement(
+			'/^INSERT INTO \S+_admissions /',
+			static function ( $query ) use ( $wpdb ) {
+				$wpdb->dbh->query( $query );
+			}
+		);
+
+		$this->assert_refused( 429, 'busy', $this->call( $grant ) );
+		$this->assertSame( 0, $this->count_rows( 'admissions', $grant['id'], "state = 'running'" ) );
+		$this->assertSame( 1, $this->count_rows( 'admissions', $grant['id'], "state = 'aborted'" ) );
 	}
 
 	public function test_the_hourly_job_ends_expired_grants_and_completes_the_log() {

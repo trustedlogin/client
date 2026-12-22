@@ -408,18 +408,15 @@ final class Route {
 			$after = $this->agent->grants()->get( $grant['id'] );
 			$code  = 'rate_limited';
 
-			if ( ! $after || 'ended' === $after['status'] ) {
-				$code = 'ended';
-			} elseif ( 'paused' === $after['status'] ) {
-				$code = 'paused';
-			} elseif ( (int) $after['call_count'] >= (int) $after['call_cap'] ) {
+			if ( $after && (int) $after['call_count'] >= (int) $after['call_cap'] ) {
 				$code = 'cap_reached';
-			} elseif ( (int) $after['epoch'] !== (int) $grant['epoch'] ) {
-				$code = 'ended';
+			} elseif ( false === $charged || ! $after || (int) $after['epoch'] !== $this->ctx['epoch'] ) {
+				// The database cancelled the charge, or the grant was paused and resumed.
+				$code = 'busy';
 			}
 
 			$this->abort_admission();
-			return $this->deny( $code );
+			return $this->deny( self::code_for( $after, $code ) );
 		}
 
 		// 10. Activity.
@@ -499,6 +496,10 @@ final class Route {
 		);
 		$wpdb->suppress_errors( $suppress );
 
+		if ( false === $counted ) {
+			return $this->deny( 'busy' );
+		}
+
 		if ( 1 !== $counted ) {
 			return $this->deny( $this->reservation_refusal( $grant['id'], $now ) );
 		}
@@ -523,15 +524,16 @@ final class Route {
 		$wpdb->suppress_errors( $suppress );
 
 		if ( 1 !== $inserted ) {
+			// After a lost connection wpdb sends a statement again, so the row can be this request's own.
+			$is_own = $this->abort_admission();
+
 			$this->ctx['admission_id'] = '';
 
-			if ( 0 === strpos( $error, 'Duplicate entry' ) ) {
+			if ( ! $is_own && 0 === strpos( $error, 'Duplicate entry' ) ) {
 				return $this->deny( 'replay' );
 			}
 
-			$after = $this->agent->grants()->get( $grant['id'] );
-
-			return $this->deny( ( $after && 'paused' === $after['status'] ) ? 'paused' : 'ended' );
+			return $this->deny( self::code_for( $this->agent->grants()->get( $grant['id'] ), 'busy' ) );
 		}
 
 		$this->ctx['epoch'] = (int) $wpdb->get_var( $wpdb->prepare( "SELECT epoch FROM {$adm} WHERE id = %s", $this->ctx['admission_id'] ) );
@@ -566,17 +568,13 @@ final class Route {
 		$grants = $this->agent->grants();
 		$row    = $grants->get( $grant_id );
 
-		if ( ! $row || 'ended' === $row['status'] ) {
-			return 'ended';
-		}
-
-		if ( 'paused' === $row['status'] ) {
-			return 'paused';
+		if ( ! $row || 'active' !== $row['status'] ) {
+			return self::code_for( $row, 'busy' );
 		}
 
 		if ( (int) $row['expires_at'] <= $now ) {
 			$grants->end( $grant_id, 'expired', 'expires_at <= %d', array( $now ), $this->ctx['request_id'] );
-			return 'ended';
+			return self::code_for( $grants->get( $grant_id ), 'busy' );
 		}
 
 		if ( (int) $row['last_activity_at'] <= $now - (int) $row['inactivity_seconds'] ) {
@@ -674,16 +672,21 @@ final class Route {
 			if ( ! Keys::trusted( $list, $now ) || ! $grant || ! in_array( Keys::status( $list, (string) $grant['key_id'], (string) $grant['key_pub'] ), array( 'active', 'retired' ), true ) ) {
 				$reason = 'key_status';
 			} else {
-				$suppress = $wpdb->suppress_errors( true );
-				$changed  = $wpdb->query( // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Release decision.
-					$wpdb->prepare(
-						"UPDATE {$adm} a JOIN {$grants} g ON g.id = a.grant_id JOIN {$slots} s ON s.grant_id = a.grant_id AND s.holder = a.id SET a.state = 'released' WHERE a.id = %s AND a.state = 'running' AND a.charged = 1 AND g.status = 'active' AND g.epoch = a.epoch AND g.expires_at > %d AND g.last_activity_at > %d - g.inactivity_seconds AND a.deadline_at > %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table names from $wpdb->prefix.
-						$aid,
-						$now,
-						$now,
-						$now
-					)
+				$statement = $wpdb->prepare(
+					"UPDATE {$adm} a JOIN {$grants} g ON g.id = a.grant_id JOIN {$slots} s ON s.grant_id = a.grant_id AND s.holder = a.id SET a.state = 'released' WHERE a.id = %s AND a.state = 'running' AND a.charged = 1 AND g.status = 'active' AND g.epoch = a.epoch AND g.expires_at > %d AND g.last_activity_at > %d - g.inactivity_seconds AND a.deadline_at > %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table names from $wpdb->prefix.
+					$aid,
+					$now,
+					$now,
+					$now
 				);
+
+				$suppress = $wpdb->suppress_errors( true );
+				$changed  = $wpdb->query( $statement ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.NotPrepared -- Release decision; prepared above.
+
+				if ( false === $changed ) {
+					// Safe to send twice: it changes only a call that is still running.
+					$changed = $wpdb->query( $statement ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.NotPrepared -- Release decision; prepared above.
+				}
 				$wpdb->suppress_errors( $suppress );
 
 				$released = ( 1 === $changed );
@@ -704,14 +707,7 @@ final class Route {
 		$row      = $this->agent->grants()->get( $grant_id );
 		$deadline = (int) $wpdb->get_var( $wpdb->prepare( "SELECT deadline_at FROM {$adm} WHERE id = %s", $aid ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Agent table.
 
-		$code = 'withheld';
-		if ( ! $row || 'ended' === $row['status'] ) {
-			$code = 'ended';
-		} elseif ( 'paused' === $row['status'] ) {
-			$code = 'paused';
-		} elseif ( $deadline && $deadline <= $now ) {
-			$code = 'deadline';
-		}
+		$code = self::code_for( $row, $deadline && $deadline <= $now ? 'deadline' : 'withheld' );
 
 		if ( 'release_refused' === $reason ) {
 			$reason = $code;
@@ -737,7 +733,7 @@ final class Route {
 		$ended = $this->agent->grants()->end( $grant_id, 'vendor end', '', array(), $this->ctx['request_id'] );
 
 		if ( ! $ended ) {
-			return $this->deny( 'ended' );
+			return $this->deny( self::code_for( $this->agent->grants()->get( $grant_id ), 'busy' ) );
 		}
 
 		return $this->success( array( 'ended' => true ) );
