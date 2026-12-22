@@ -85,4 +85,58 @@ class TrustedLoginAgentAddressTest extends AgentTestCase {
 		$this->assertSame( AgentSite::HOME, $this->mint()['audience'] );
 		$this->assertStringContainsString( 'name="tl_agent[enabled]"', $this->agent->screen()->grant_option_html() );
 	}
+
+	/**
+	 * @dataProvider addresses_agents_cannot_reach
+	 */
+	public function test_the_customer_is_told_when_agents_cannot_reach_the_site( $home, $site_url, $reason ) {
+		global $wpdb;
+
+		$_SERVER['HTTPS'] = 0 === strpos( $home, 'https' ) ? 'on' : 'off';
+		$this->move_site_to( $home, $site_url );
+		$this->collect_deliveries();
+
+		$link           = $this->request_link();
+		$_GET['tl_req'] = $link['req'];
+		$_GET['tl_sig'] = $link['sig'];
+		$box            = $this->agent->screen()->grant_option_html();
+		$panel          = $this->agent->screen()->request_panel_html();
+		$_GET           = array();
+
+		foreach ( array( $box, $panel ) as $html ) {
+			$this->assertStringContainsString( 'Agent access is not available on this site.', $html );
+			$this->assertStringContainsString( $reason, $html );
+			$this->assertStringNotContainsString( '<input', $html );
+		}
+
+		$this->assertSame( 'site_address', $this->grant_from_link()->get_error_code() );
+		$this->assertSame( '0', $wpdb->get_var( "SELECT COUNT(*) FROM {$this->agent->storage()->table( 'grants' )}" ) );
+	}
+
+	public function test_support_access_works_without_the_agent_when_agents_cannot_reach_the_site() {
+		global $wpdb;
+
+		// The customer ticks the box, then WordPress moves to another host.
+		$this->move_site_to( 'https://tl-customer.test', 'https://fr.tl-customer.test' );
+
+		$this->assertIsArray( $this->grant_support_access( array( 'tl-environment' ) ) );
+		$this->assertStringContainsString( 'grant access from there', $this->agent->screen()->top_html( array(), '' ) );
+		$this->assertArrayNotHasKey( 'tl_agent', end( AgentSite::$envelopes )['metaData'] );
+		$this->assertSame( '0', $wpdb->get_var( "SELECT COUNT(*) FROM {$this->agent->storage()->table( 'grants' )}" ) );
+	}
+
+	public function addresses_agents_cannot_reach() {
+		return array(
+			'HTTP'                                    => array( 'http://tl-customer.test', 'http://tl-customer.test', 'starts with https://' ),
+			'another host for WordPress'              => array( 'https://tl-customer.test', 'https://fr.tl-customer.test', 'https://tl-customer.test and https://fr.tl-customer.test' ),
+			'an underscore in the host'               => array( 'https://my_site.test', 'https://my_site.test', 'https://my_site.test' ),
+			'letters outside a to z in the host name' => array( 'https://münchen.test', 'https://münchen.test', 'https://münchen.test' ),
+		);
+	}
+
+	public function test_wordpress_in_its_own_folder_is_no_problem() {
+		$this->move_site_to( 'https://tl-customer.test', 'https://tl-customer.test/wp' );
+
+		$this->assertSame( '', $this->agent->address_problem() );
+	}
 }

@@ -417,11 +417,22 @@ final class Screen {
 		if ( $this->can_view() && ( $storage->installed() || ! $storage->names_fit() ) ) {
 			$reason = $storage->unavailable_reason();
 			if ( '' !== $reason ) {
-				$out .= '<div class="notice notice-warning inline"><p>' . esc_html__( 'Agent access is not available on this site.', 'trustedlogin' ) . ' ' . esc_html( $reason ) . '</p></div>';
+				$out .= self::unavailable_html( $reason );
 			}
 		}
 
 		return $out;
+	}
+
+	/**
+	 * Says that agent access is not available, and why.
+	 *
+	 * @param string $reason Reason.
+	 *
+	 * @return string
+	 */
+	private static function unavailable_html( string $reason ): string {
+		return '<div class="notice notice-warning inline"><p>' . esc_html__( 'Agent access is not available on this site.', 'trustedlogin' ) . ' ' . esc_html( $reason ) . '</p></div>';
 	}
 
 	/**
@@ -445,6 +456,12 @@ final class Screen {
 
 		if ( ! $this->agent->storage()->available() ) {
 			return '';
+		}
+
+		$problem = $this->agent->address_problem();
+
+		if ( '' !== $problem ) {
+			return self::unavailable_html( $problem );
 		}
 
 		$link = $this->verify_link( $req, $sig );
@@ -562,6 +579,12 @@ final class Screen {
 
 		if ( ! $names ) {
 			return '';
+		}
+
+		$problem = $this->agent->address_problem();
+
+		if ( '' !== $problem ) {
+			return self::unavailable_html( $problem );
 		}
 
 		$vendor = (string) $this->agent->config()->get_setting( 'vendor/title', '' );

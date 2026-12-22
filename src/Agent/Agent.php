@@ -672,6 +672,36 @@ final class Agent {
 	}
 
 	/**
+	 * Why the vendor's Connector refuses to call this site, for the customer.
+	 * It calls only over HTTPS, checks that the site and WordPress share a
+	 * host, and takes no other characters in it.
+	 *
+	 * @return string Empty when the Connector can call this site.
+	 */
+	public function address_problem(): string {
+		$site      = Codec::site_audience();
+		$wordpress = Codec::normalize_audience( get_site_url() );
+		$host      = (string) wp_parse_url( $site, PHP_URL_HOST );
+
+		if ( 0 !== strpos( $site, 'https://' ) ) {
+			/* translators: %s: site address. */
+			return sprintf( __( 'AI agents can only reach a site with an address that starts with https://. The address of this site is %s.', 'trustedlogin' ), $site );
+		}
+
+		if ( (string) wp_parse_url( $wordpress, PHP_URL_HOST ) !== $host ) {
+			/* translators: 1: site address, 2: WordPress address. */
+			return sprintf( __( 'AI agents need the site and WordPress to be on the same domain. Here they are %1$s and %2$s. If you can also log in at %1$s, grant access from there.', 'trustedlogin' ), $site, $wordpress );
+		}
+
+		if ( ! preg_match( '/^[a-z0-9.-]+$|^\[[0-9a-f:.]+\]$/', $host ) ) {
+			/* translators: %s: site address. */
+			return sprintf( __( 'AI agents can only reach a domain made of the letters a to z, numbers, dots and hyphens. The address of this site is %s.', 'trustedlogin' ), $site );
+		}
+
+		return '';
+	}
+
+	/**
 	 * Validated operation list and their definitions for delivery.
 	 *
 	 * @param string[] $operations Requested names.
@@ -753,6 +783,12 @@ final class Agent {
 	 * @return array|WP_Error Grant row.
 	 */
 	public function grant( array $link, array $operations, int $inactivity ) {
+		$problem = $this->address_problem();
+
+		if ( '' !== $problem ) {
+			return new WP_Error( 'site_address', $problem );
+		}
+
 		$ready = $this->setup_storage();
 
 		if ( is_wp_error( $ready ) ) {
@@ -808,6 +844,12 @@ final class Agent {
 	 * @return array|WP_Error Grant row.
 	 */
 	public function grant_with_support( array $operations, int $inactivity ) {
+		$problem = $this->address_problem();
+
+		if ( '' !== $problem ) {
+			return new WP_Error( 'site_address', $problem );
+		}
+
 		$support = $this->active_support();
 
 		if ( ! $support ) {
