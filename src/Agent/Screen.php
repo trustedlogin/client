@@ -255,9 +255,11 @@ JS;
 	 */
 	public function remember_page(): void {
 		$page = $this->previous_page();
+		$page = '' === $page ? '' : (string) \WP_Http::make_absolute_url( $page, admin_url() );
 
-		if ( '' !== $page && ! $this->has_menu() ) {
-			update_option( $this->agent->storage()->option( 'agent_page' ), \WP_Http::make_absolute_url( $page, admin_url() ), false );
+		// Not the popup on the login page.
+		if ( ! $this->has_menu() && 0 === strpos( $page, admin_url() ) ) {
+			update_option( $this->agent->storage()->option( 'agent_page' ), $page, false );
 		}
 	}
 
@@ -577,6 +579,18 @@ JS;
 	}
 
 	/**
+	 * What the agent module adds above the form in the popup on the login page,
+	 * which a vendor can open from its own site.
+	 *
+	 * @return string
+	 */
+	public function popup_top_html(): string {
+		$this->prepare();
+
+		return '<div class="tl-agent tl-agent-' . esc_attr( $this->agent->ns() ) . '">' . $this->notices_html() . '</div>';
+	}
+
+	/**
 	 * Page body for a user who can see agent access but cannot create users.
 	 *
 	 * @return string
@@ -856,7 +870,7 @@ JS;
 		$html .= '<label class="tl-agent-option__toggle"><input type="checkbox" name="tl_agent[enabled]" value="1" aria-controls="' . esc_attr( $details ) . '" /> <strong>' . esc_html( sprintf( $labels[ $this->agent->actor_policy() ], $vendor ) ) . '</strong></label>';
 		$html .= '<div class="tl-agent-option__details" hidden id="' . esc_attr( $details ) . '">';
 		/* translators: %d: number of hours. */
-		$html .= '<p class="description">' . esc_html( sprintf( __( 'The agent can only run the actions you allow below, for up to %d hours and never longer than support access. Every request is recorded on this page, and you can pause or end agent access at any time.', 'trustedlogin' ), (int) ( Grants::MAX_SECONDS / HOUR_IN_SECONDS ) ) ) . '</p>';
+		$html .= '<p class="description">' . esc_html( sprintf( __( 'The agent can only run the actions you allow below, for up to %d hours and never longer than support access. Every request is recorded on the support access page of this site, where you can pause or end agent access at any time.', 'trustedlogin' ), (int) ( Grants::MAX_SECONDS / HOUR_IN_SECONDS ) ) ) . '</p>';
 		$html .= '<p class="description">' . $this->disclosure_html( $this->agent->actor_policy() ) . '</p>';
 
 		if ( ! $checks['loopback'] ) {

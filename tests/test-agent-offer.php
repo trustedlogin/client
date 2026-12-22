@@ -122,6 +122,29 @@ class TrustedLoginAgentOfferTest extends AgentTestCase {
 		$this->assertStringNotContainsString( 'name="tl_agent[enabled]"', $html );
 	}
 
+	public function test_the_popup_on_the_login_page_offers_the_agent_too() {
+		$GLOBALS['wp_actions']['login_init'] = 1; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		$_GET['ns']                          = AgentSite::NS;
+
+		try {
+			$before = $this->page();
+			$grant  = $this->grant_with_agent();
+			$open   = $this->page();
+			$this->agent->grants()->end( $grant['id'], 'customer' );
+			$this->agent->screen()->flash( 'error', 'AI agent access was not added: x' );
+			$ended = $this->page();
+		} finally {
+			unset( $GLOBALS['wp_actions']['login_init'] );
+		}
+
+		$this->assertStringContainsString( 'name="tl_agent[enabled]"', $before );
+		$this->assertStringNotContainsString( 'name="tl_agent[enabled]"', $open );
+		$this->assertStringContainsString( 'Allow AI agent access', $ended );
+		$this->assertStringContainsString( 'AI agent access was not added: x', $ended );
+		$this->assertStringContainsString( 'tl-client-revoke-button', $open, 'It shows support access as it did.' );
+		$this->assertStringNotContainsString( 'tl-agent-access-list', $open );
+	}
+
 	public function test_opening_the_page_leaves_no_option_behind() {
 		global $wpdb;
 

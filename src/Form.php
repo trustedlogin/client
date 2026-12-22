@@ -866,16 +866,16 @@ final class Form {
 		// support team's site is unreachable. On failure, the grant
 		// button is replaced by a greyed-out version with a Contact +
 		// Retry pair, inside the normal auth template (no template fork).
-		// The login-screen popup shows support logins only.
 		$agent        = AgentAccess::get_owner( $this->config->ns() );
-		$agent_screen = ( $agent && ! $this->is_login_screen() ) ? $agent->screen() : null;
+		$agent_screen = $agent ? $agent->screen() : null;
+		$is_popup     = $this->is_login_screen();
 
 		// Two plugins of the vendor can print this page together. One form is enough.
 		if ( $agent_screen && ! $agent_screen->is_for_form( $this ) ) {
 			return '';
 		}
 
-		if ( $agent_screen && ! current_user_can( 'create_users' ) ) {
+		if ( $agent_screen && ! $is_popup && ! current_user_can( 'create_users' ) ) {
 			return $agent_screen->standalone_html();
 		}
 
@@ -967,11 +967,16 @@ final class Form {
 			return $this->prepare_output( $auth_screen_template, $content );
 		}
 
-		// Support logins move into the shared access list above the form.
-		$content['auth_header'] = '';
+		// Support logins move into the shared access list above the form. The popup has no list.
+		if ( $is_popup ) {
+			$top_html = $agent_screen->popup_top_html();
+		} else {
+			$content['auth_header'] = '';
+
+			$top_html = $agent_screen->top_html( $this->get_access_rows(), $this->get_revoke_all_url() );
+		}
 
 		$form_html = $this->prepare_output( $auth_screen_template, $content );
-		$top_html  = $agent_screen->top_html( $this->get_access_rows(), $this->get_revoke_all_url() );
 
 		// The agent option holds form fields, so it is added after the
 		// template is filtered through wp_kses(). A template without the

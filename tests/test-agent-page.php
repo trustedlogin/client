@@ -89,6 +89,15 @@ class TrustedLoginAgentPageTest extends AgentTestCase {
 		$this->assertSame( admin_url(), $this->agent->screen()->page_url() );
 	}
 
+	public function test_the_popup_on_the_login_page_is_not_where_links_lead() {
+		$this->turn_menu_off();
+
+		$_SERVER['HTTP_REFERER'] = AgentSite::HOME . '/wp-login.php?action=trustedlogin&ns=acme-support';
+		$this->grant_with_agent();
+
+		$this->assertSame( admin_url(), $this->agent->screen()->page_url() );
+	}
+
 	public function test_with_a_menu_links_lead_to_the_page_in_it() {
 		$_SERVER['HTTP_REFERER'] = AgentSite::HOME . self::VENDOR_PAGE;
 		$this->grant_with_agent();
