@@ -117,6 +117,15 @@ final class SupportUser {
 	private $created_by_meta_key;
 
 	/**
+	 * The account that {@see create()} added back to this site, or 0.
+	 *
+	 * @since 1.13.0
+	 *
+	 * @var int $added_back_user_id
+	 */
+	private $added_back_user_id = 0;
+
+	/**
 	 * SupportUser constructor.
 	 *
 	 * @since 1.0.0
@@ -264,6 +273,10 @@ final class SupportUser {
 
 		$user_id_of_email = email_exists( $user_email );
 
+		if ( $user_id_of_email && $this->was_removed_from_site( $user_id_of_email, $allow_existing_user_match ) ) {
+			return $this->add_back_to_site( $user_id_of_email, $role->name );
+		}
+
 		if ( $user_id_of_email ) {
 			$this->logging->log( 'Support User not created; a user with that email already exists: ' . $user_email, __METHOD__, 'warning' );
 
@@ -297,6 +310,104 @@ final class SupportUser {
 		$this->logging->log( 'Support User #' . $new_user_id, __METHOD__, 'info' );
 
 		return $new_user_id;
+	}
+
+	/**
+	 * Whether an account on the network is a support user of this namespace whom somebody removed from the current site.
+	 *
+	 * WordPress keeps the account when a site administrator removes or deletes a user on a multisite network. A support
+	 * user with access to another site doesn't count: a new grant would replace the identifier they log in with there.
+	 *
+	 * @since 1.13.0
+	 *
+	 * @param int  $user_id        The user with the support user's email address.
+	 * @param bool $has_site_email Whether that address is only used for support users of this site.
+	 *
+	 * @return bool
+	 */
+	private function was_removed_from_site( $user_id, $has_site_email ) {
+
+		if ( ! is_multisite() || SupportUserQuery::is_on_site( $user_id ) ) {
+			return false;
+		}
+
+		$is_support_user = $has_site_email || get_user_option( $this->user_identifier_meta_key, $user_id );
+
+		return $is_support_user && ! $this->get_query()->has_expiration_on_another_site( $user_id );
+	}
+
+	/**
+	 * Adds a removed support user back to the current site, where WordPress kept their posts.
+	 *
+	 * @since 1.13.0
+	 *
+	 * @param int    $user_id   The removed support user.
+	 * @param string $role_name Role on this site.
+	 *
+	 * @return int|WP_Error The same user ID, or the reason WordPress refused.
+	 */
+	private function add_back_to_site( $user_id, $role_name ) {
+
+		$other_sites = get_blogs_of_user( $user_id, true );
+
+		// What the user set up during the removed access must not open the new one. A member of another site keeps it.
+		if ( empty( $other_sites ) ) {
+			$password = Encryption::get_random_hash( $this->logging );
+
+			if ( is_wp_error( $password ) ) {
+				return $password;
+			}
+
+			wp_set_password( $password, $user_id );
+			\WP_Session_Tokens::get_instance( $user_id )->destroy_all();
+
+			if ( class_exists( 'WP_Application_Passwords' ) ) {
+				$deleted = \WP_Application_Passwords::delete_all_application_passwords( $user_id );
+
+				if ( is_wp_error( $deleted ) ) {
+					return $deleted;
+				}
+			}
+		}
+
+		// Until setup() stores the new expiry, the hourly cleanup must not take this user for one whose access has ended.
+		$this->store_expiration( $user_id, time() + self::RECONCILE_GRACE_PERIOD );
+
+		$added = add_user_to_blog( get_current_blog_id(), $user_id, $role_name );
+
+		if ( is_wp_error( $added ) ) {
+			delete_user_option( $user_id, $this->expires_meta_key );
+
+			return $added;
+		}
+
+		$this->added_back_user_id = (int) $user_id;
+
+		return $user_id;
+	}
+
+	/**
+	 * Takes a support user that {@see create()} added back off the current site again, after a grant that failed.
+	 *
+	 * The account and its posts are older than the grant, so they stay.
+	 *
+	 * @since 1.13.0
+	 *
+	 * @param int $user_id User ID.
+	 *
+	 * @return bool False when create() made this account, or never saw it.
+	 */
+	public function undo_add_back( $user_id ) {
+
+		if ( ! $this->added_back_user_id || (int) $user_id !== $this->added_back_user_id ) {
+			return false;
+		}
+
+		remove_user_from_blog( $user_id, get_current_blog_id() );
+		delete_user_option( $user_id, $this->expires_meta_key );
+		$this->added_back_user_id = 0;
+
+		return true;
 	}
 
 	/**
