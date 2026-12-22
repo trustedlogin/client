@@ -370,9 +370,12 @@ class TrustedLoginAgentDatabaseTest extends AgentTestCase {
 	public function test_a_lost_connection_never_gives_a_result_that_was_not_released( $statement, $is_done ) {
 		global $wpdb;
 
+		// One for all cases: MySQL can refuse a new connection right after it closed another one.
+		static $other = null;
+
 		$grant = $this->mint();
 		$lost  = 0;
-		$other = new wpdb( DB_USER, DB_PASSWORD, DB_NAME, DB_HOST );
+		$other = $other ? $other : new wpdb( DB_USER, DB_PASSWORD, DB_NAME, DB_HOST );
 
 		$this->before_statement(
 			self::STATEMENTS[ $statement ],
