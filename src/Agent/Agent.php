@@ -775,8 +775,9 @@ final class Agent {
 
 	/**
 	 * Why the vendor's Connector refuses to call this site, for the customer.
-	 * It calls only over HTTPS, checks that the site and WordPress share a
-	 * host, and takes no other characters in it.
+	 * It calls only over HTTPS on two ports, checks that the site and WordPress
+	 * share a host, and takes no other characters in it. It reads a host that
+	 * ends in a number as an IP address in an unusual form.
 	 *
 	 * @return string Empty when the Connector can call this site.
 	 */
@@ -798,6 +799,19 @@ final class Agent {
 		if ( ! preg_match( '/^[a-z0-9.-]+$|^\[[0-9a-f:.]+\]$/', $host ) ) {
 			/* translators: %s: site address. */
 			return sprintf( __( 'AI agents can only reach a domain made of the letters a to z, numbers, dots and hyphens. The address of this site is %s.', 'trustedlogin' ), $site );
+		}
+
+		$is_ip = false !== filter_var( trim( $host, '[]' ), FILTER_VALIDATE_IP );
+
+		if ( ! $is_ip && preg_match( '/(?:^|\.)(?:\d+|0x[0-9a-f]*)?$/', $host ) ) {
+			/* translators: %s: site address. */
+			return sprintf( __( 'AI agents can\'t reach a domain that ends in a dot or a number. The address of this site is %s.', 'trustedlogin' ), $site );
+		}
+
+		// The audience leaves out port 443.
+		if ( ! in_array( (int) wp_parse_url( $site, PHP_URL_PORT ), array( 0, 8080 ), true ) ) {
+			/* translators: %s: site address. */
+			return sprintf( __( 'AI agents can only reach a site on port 443 or 8080. The address of this site is %s.', 'trustedlogin' ), $site );
 		}
 
 		return '';

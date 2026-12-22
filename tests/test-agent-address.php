@@ -131,6 +131,32 @@ class TrustedLoginAgentAddressTest extends AgentTestCase {
 			'another host for WordPress'              => array( 'https://tl-customer.test', 'https://fr.tl-customer.test', 'https://tl-customer.test and https://fr.tl-customer.test' ),
 			'an underscore in the host'               => array( 'https://my_site.test', 'https://my_site.test', 'https://my_site.test' ),
 			'letters outside a to z in the host name' => array( 'https://münchen.test', 'https://münchen.test', 'https://münchen.test' ),
+			'another port'                            => array( 'https://tl-customer.test:8443', 'https://tl-customer.test:8443', 'port 443 or 8080' ),
+			'port 80'                                 => array( 'https://tl-customer.test:80', 'https://tl-customer.test:80', 'port 443 or 8080' ),
+			'a dot at the end of the host'            => array( 'https://tl-customer.test.', 'https://tl-customer.test.', 'https://tl-customer.test.' ),
+			'a host that ends in a number'            => array( 'https://shop.123', 'https://shop.123', 'https://shop.123' ),
+			'a host that ends in a hex number'        => array( 'https://shop.0x7f', 'https://shop.0x7f', 'https://shop.0x7f' ),
+			'an IP address written as one number'     => array( 'https://3221225985', 'https://3221225985', 'https://3221225985' ),
+		);
+	}
+
+	/**
+	 * @dataProvider addresses_agents_reach
+	 */
+	public function test_agents_can_reach_these_addresses( $home ) {
+		$this->move_site_to( $home, $home );
+
+		$this->assertSame( '', $this->agent->address_problem() );
+	}
+
+	public function addresses_agents_reach() {
+		return array(
+			'port 8080'             => array( 'https://tl-customer.test:8080' ),
+			'port 443'              => array( 'https://tl-customer.test:443' ),
+			'an IP address'         => array( 'https://192.0.2.7' ),
+			'an IPv6 address'       => array( 'https://[2001:db8::7]' ),
+			'a number in the name'  => array( 'https://shop24.test' ),
+			'a number at the front' => array( 'https://123.test' ),
 		);
 	}
 

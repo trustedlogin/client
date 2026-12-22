@@ -21,7 +21,7 @@ With agent access, a customer can allow your support team's AI agent, or a bot y
 
 | Where | What |
 |---|---|
-| Customer's site | PHP 7.2, WordPress 5.7, HTTPS and InnoDB database tables. On other sites support access works as before, without the agent. |
+| Customer's site | PHP 7.2, WordPress 5.7, HTTPS on port 443 or 8080, and InnoDB database tables. On other sites support access works as before, without the agent. |
 | Your website | TrustedLogin Connector 2.2.0 with agent access turned on for your team. Its README explains how staff and bots connect. |
 | Your plugin | The settings below. |
 
