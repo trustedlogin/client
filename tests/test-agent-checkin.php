@@ -105,6 +105,8 @@ class TrustedLoginAgentCheckInTest extends AgentTestCase {
 		$this->assertNotSame( '', $body['user_agent'] );
 		$this->assertArrayHasKey( 'user_ip', $body );
 		$this->assertSame( get_site_url(), $body['site_url'] );
+		$this->assertSame( 'agent_run', $body['kind'] );
+		$this->assertSame( hash( 'sha256', $run ), $body['run'] );
 
 		$events = $this->events( $this->grant['id'], 'checkin' );
 
@@ -120,6 +122,52 @@ class TrustedLoginAgentCheckInTest extends AgentTestCase {
 		}
 
 		$this->assert_counted( 2, 2 );
+	}
+
+	public function test_a_run_that_goes_on_after_another_run_does_not_check_in_again() {
+		$first  = $this->start_run();
+		$second = $this->start_run();
+
+		foreach ( array( $first, $second, $first, $second ) as $run ) {
+			$this->assertSame( 200, AgentSite::call( $this->sign_for_run( $run ) )[0] );
+		}
+
+		$this->assert_counted( 2, 2 );
+		$this->assertCount( 2, $this->events( $this->grant['id'], 'checkin' ) );
+	}
+
+	/**
+	 * @dataProvider refusals
+	 */
+	public function test_the_vendor_learns_why_the_service_does_not_count_the_run( $code ) {
+		$run = $this->start_run();
+
+		AgentSite::write( AgentSite::CHECKIN_REFUSED, $code );
+
+		$this->assert_refused( 409, $code, AgentSite::call( $this->sign_for_run( $run ) ) );
+		$this->assertContains( "denied({$code})", $this->event_names( $this->grant['id'] ) );
+		$this->assertCount( 0, $this->events( $this->grant['id'], 'intent' ), 'Nothing ran.' );
+		$this->assertCount( 0, $this->events( $this->grant['id'], 'checkin' ) );
+		$this->assertSame( 0, (int) $this->grant_row( $this->grant['id'] )['call_count'] );
+
+		// The Connector confirms the login, or reads the envelope again, and goes on with the same run.
+		AgentSite::write( AgentSite::CHECKIN_REFUSED, null );
+
+		$this->assertSame( 200, AgentSite::call( $this->sign_for_run( $run ) )[0] );
+		$this->assert_counted( 2, 1 );
+	}
+
+	public function refusals() {
+		return array(
+			'the vendor has not confirmed the login' => array( 'login_not_confirmed' ),
+			'no login is held for the run'           => array( 'run_not_held' ),
+		);
+	}
+
+	public function test_a_refusal_the_site_does_not_know_is_a_failed_check_in() {
+		AgentSite::write( AgentSite::CHECKIN_REFUSED, 'something_new' );
+
+		$this->assert_refused( 503, 'checkin_failed', AgentSite::call( $this->sign_for_run( $this->start_run() ) ) );
 	}
 
 	public function test_first_calls_at_the_same_time_check_in_once() {
@@ -170,6 +218,7 @@ class TrustedLoginAgentCheckInTest extends AgentTestCase {
 
 		AgentSite::write( AgentSite::CHECKIN_FAILS, null );
 		$this->assertSame( 200, AgentSite::call( $this->sign_for_run( $second ) )[0] );
+		$this->assertSame( 200, AgentSite::call( $this->sign_for_run( $first ) )[0] );
 		$this->assert_counted( 3, 2 );
 	}
 

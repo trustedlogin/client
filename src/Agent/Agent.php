@@ -53,6 +53,13 @@ final class Agent {
 	const CHECKIN_STALE = 30;
 
 	/**
+	 * Codes with which the TrustedLogin service refuses to count a run. The
+	 * vendor's site gets the same code. It confirms the login and tries again
+	 * after the first, and reads this site's envelope again after the second.
+	 */
+	const CHECKIN_REFUSALS = array( 'login_not_confirmed', 'run_not_held' );
+
+	/**
 	 * Config.
 	 *
 	 * @var Config
@@ -664,16 +671,20 @@ final class Agent {
 	 * Only a grant made with support access checks in. A grant from a request
 	 * link reaches the vendor without an envelope read, so nothing is held.
 	 *
-	 * Runs on one grant follow each other, so the grant row holds the run last
-	 * checked in. The claim is one conditional write: one request checks in,
-	 * and a first call of the same run arriving meanwhile is told to wait.
+	 * Runs are known by the SHA-256 of their ID, here and at the service. The
+	 * grant row holds the run that checks in now or did last, and the call log
+	 * every run that did. The claim is one conditional write: one request
+	 * checks in, and a first call of the same run arriving meanwhile is told
+	 * to wait.
 	 *
 	 * @param array $grant Grant row.
 	 * @param array $actor Actor claim, with `type`, `id` and `run`.
 	 *
 	 * @return string Empty when the call may go on; `busy` while another
-	 *                request checks the run in; `checkin_failed` when the
-	 *                service could not be reached or refused.
+	 *                request checks the run in; one of CHECKIN_REFUSALS when
+	 *                the service has no login to count for the run;
+	 *                `checkin_failed` when it could not be reached or refused
+	 *                for another reason.
 	 */
 	public function check_in_run( array $grant, array $actor ): string {
 		global $wpdb;
@@ -682,9 +693,11 @@ final class Agent {
 			return '';
 		}
 
-		$run = substr( (string) $actor['run'], 0, 64 );
+		$run     = hash( 'sha256', (string) $actor['run'] );
+		$event   = 'checkin:' . $run;
+		$is_last = $run === (string) $grant['checkin_run'] && 'done' === (string) $grant['checkin_state'];
 
-		if ( $run === (string) $grant['checkin_run'] && 'done' === (string) $grant['checkin_state'] ) {
+		if ( $is_last || $this->ledger->has( (string) $grant['id'], $event ) ) {
 			return '';
 		}
 
@@ -709,15 +722,14 @@ final class Agent {
 			return $done ? '' : 'busy';
 		}
 
-		$checked = $this->send_check_in( (string) $grant['support_id'] );
+		$checked = $this->send_check_in( (string) $grant['support_id'], $run );
 
 		if ( is_wp_error( $checked ) ) {
-			// A run that checked in before stays checked in.
-			$before = 'done' === (string) $grant['checkin_state'] ? array( (string) $grant['checkin_run'], 'done' ) : array( $run, '' );
+			$code = $checked->get_error_code();
 
-			$wpdb->query( $wpdb->prepare( "UPDATE {$table} SET checkin_run = %s, checkin_state = %s WHERE id = %s AND checkin_run = %s AND checkin_state = 'pending'", $before[0], $before[1], $grant['id'], $run ) );
-			$this->logging->log( 'Agent run check-in failed: ' . $checked->get_error_code(), __METHOD__, 'error' );
-			return 'checkin_failed';
+			$wpdb->query( $wpdb->prepare( "UPDATE {$table} SET checkin_state = '' WHERE id = %s AND checkin_run = %s AND checkin_state = 'pending'", $grant['id'], $run ) );
+			$this->logging->log( 'Agent run check-in failed: ' . $code, __METHOD__, 'error' );
+			return in_array( $code, self::CHECKIN_REFUSALS, true ) ? $code : 'checkin_failed';
 		}
 
 		$wpdb->query( $wpdb->prepare( "UPDATE {$table} SET checkin_state = 'done', checkin_at = %d WHERE id = %s AND checkin_run = %s AND checkin_state = 'pending'", time(), $grant['id'], $run ) );
@@ -726,11 +738,11 @@ final class Agent {
 		$this->ledger->write(
 			(string) $grant['id'],
 			'checkin',
-			'checkin:' . $run,
+			$event,
 			array(
 				'actor_type'        => (string) $actor['type'],
 				'actor_id'          => (string) $actor['id'],
-				'run_id'            => $run,
+				'run_id'            => (string) $actor['run'],
 				'actor_approved_by' => Route::approved_by( $actor ),
 				'result_status'     => 'checked_in',
 			)
@@ -741,13 +753,15 @@ final class Agent {
 
 	/**
 	 * Sends the check-in for the support login a grant lives with, with the
-	 * body a support login sends.
+	 * body a support login sends and the run. A service that knows no runs
+	 * ignores the run.
 	 *
 	 * @param string $support_id Support login identifier.
+	 * @param string $run        SHA-256 of the run ID, in hex.
 	 *
 	 * @return true|WP_Error
 	 */
-	private function send_check_in( string $support_id ) {
+	private function send_check_in( string $support_id, string $run ) {
 		$secret_id = ( new SupportUser( $this->config, $this->logging ) )->get_secret_id( $support_id );
 
 		if ( ! is_string( $secret_id ) || '' === $secret_id ) {
@@ -764,11 +778,20 @@ final class Agent {
 				'user_agent' => '' === $user_agent ? 'TrustedLogin agent' : $user_agent,
 				'user_ip'    => Utils::get_ip(),
 				'site_url'   => get_site_url(),
+				'kind'       => 'agent_run',
+				'run'        => $run,
 			),
 			'POST',
 			array(),
 			self::CHECKIN_TIMEOUT
 		);
+
+		$answer = 409 === (int) wp_remote_retrieve_response_code( $response ) ? json_decode( wp_remote_retrieve_body( $response ), true ) : null;
+		$code   = is_array( $answer ) && isset( $answer['code'] ) ? $answer['code'] : '';
+
+		if ( in_array( $code, self::CHECKIN_REFUSALS, true ) ) {
+			return new WP_Error( $code, 'The TrustedLogin service has no login to count for this run.' );
+		}
 
 		$handled = $this->remote->handle_response( $response );
 

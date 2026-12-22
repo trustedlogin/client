@@ -97,7 +97,7 @@ class TrustedLoginAgentRequestsTest extends AgentTestCase {
 
 		$this->assert_answered( $this->call( array_merge( $grant, array( 'run_ref' => 'run-1' ) ) ) );
 		$this->assert_answered( $this->call( array_merge( $grant, array( 'run_ref' => 'run-1' ) ) ) );
-		$this->assertSame( array( 'POST app.trustedlogin.com/api/v1/sites/{id}/verify-identifier timestamp, user_agent, user_ip, site_url' ), $this->sent(), 'Once for each run.' );
+		$this->assertSame( array( 'POST app.trustedlogin.com/api/v1/sites/{id}/verify-identifier timestamp, user_agent, user_ip, site_url, kind, run' ), $this->sent(), 'Once for each run.' );
 
 		$this->cache_keys( $this->key, 'active', time() - 9 * MINUTE_IN_SECONDS );
 		$this->assert_answered( $this->call( array_merge( $grant, array( 'run_ref' => 'run-1' ) ) ) );

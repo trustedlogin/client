@@ -103,6 +103,22 @@ final class Ledger {
 	}
 
 	/**
+	 * Whether an event is written.
+	 *
+	 * @param string $grant_id   Grant.
+	 * @param string $dedupe_key Dedupe key.
+	 *
+	 * @return bool
+	 */
+	public function has( string $grant_id, string $dedupe_key ): bool {
+		global $wpdb;
+
+		$table = $this->storage->table( 'events' );
+
+		return null !== $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$table} WHERE grant_id = %s AND dedupe_key = %s", $grant_id, $dedupe_key ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Agent log read.
+	}
+
+	/**
 	 * SQL for the lines of a grant's call log: its events, without the start
 	 * of a call that has a result. The argument is the grant.
 	 *

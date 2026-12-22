@@ -163,6 +163,7 @@ Rules for the Grant Support Access page:
 Rules for `Route` and the statements it runs:
 
 - **`ended` is final.** The vendor's site gives up a grant after it, so a call answers `ended` only when the grant's row says so. When the database cancels a statement or a row can't be read, the answer is `busy`.
+- **A run checks in with TrustedLogin until it gets a 204, and then never again on that grant.** The events of kind `checkin` say which runs did. `login_not_confirmed` and `run_not_held` go to the vendor's site as they came: after the first it tries again, after the second it reads the envelope again.
 - **Every refusal after the signature check goes through `Route::deny()`,** which writes it to the customer's call log. A refusal before the check writes nothing.
 - **`last_activity_at` is 0 until the first charged call.** The inactivity limit does not count before that. The charge statement sets the time, and resuming a grant that was never used keeps the 0.
 - **Lock only the row you change.** Two calls of one grant run at the same time. An `UPDATE` or `DELETE` that searches the admissions table, also in a subquery, locks rows of other calls, and MySQL then cancels one of the two. Find rows with a plain `SELECT` and change them by ID. MariaDB does not show the problem, so test on MySQL.

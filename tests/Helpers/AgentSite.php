@@ -46,6 +46,9 @@ final class AgentSite {
 	/** HTTP status the service answers check-ins with while it is down. */
 	const CHECKIN_FAILS = 'tl_test_service_checkin_fails';
 
+	/** Code with which the service refuses check-ins of agent runs, with HTTP status 409. */
+	const CHECKIN_REFUSED = 'tl_test_service_checkin_refused';
+
 	/** An option that the operation `sdk-test-write` tries to change. */
 	const CANARY = 'tl_test_canary';
 
@@ -638,13 +641,22 @@ final class AgentSite {
 			$errors[] = 'site_url';
 		}
 
+		$is_run = isset( $body['kind'] ) && 'agent_run' === $body['kind'];
+
+		if ( $is_run && ( ! isset( $body['run'] ) || ! is_string( $body['run'] ) || ! preg_match( '/^[0-9a-f]{64}$/D', $body['run'] ) ) ) {
+			$errors[] = 'run';
+		}
+
 		$fails  = (int) self::read( self::CHECKIN_FAILS );
+		$code   = $is_run ? (string) self::read( self::CHECKIN_REFUSED ) : '';
 		$status = 204;
 
 		if ( $fails ) {
 			$status = $fails;
 		} elseif ( $errors ) {
 			$status = 422;
+		} elseif ( '' !== $code ) {
+			$status = 409;
 		} elseif ( ! array_key_exists( $secret_id, self::read_list( self::ENVELOPES ) ) ) {
 			$status = 404;
 		} else {
@@ -666,6 +678,18 @@ final class AgentSite {
 			'errors'    => $errors,
 		);
 		self::write( self::CHECKINS, $checkins );
+
+		if ( 409 === $status ) {
+			return self::response(
+				$status,
+				array(
+					'error'   => 'Try again.',
+					'message' => 'Try again.',
+					'code'    => $code,
+					'errors'  => array( 'secretId' => array( 'Try again.' ) ),
+				)
+			);
+		}
 
 		return self::response( $status, 204 === $status ? '' : array( 'errors' => $errors ) );
 	}

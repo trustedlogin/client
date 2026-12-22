@@ -33,7 +33,7 @@ Agent access: If you also allow [Vendor]'s AI agent, the encrypted details say w
 
 When [Vendor] support logs in, your site asks TrustedLogin whether the access is still valid. It sends the time, the address of your site, and the IP address and browser name of the person who logs in. If a login fails, or if someone tries several wrong logins, your site reports it with the same details and says what went wrong.
 
-Agent access: Your site also asks this at the start of each session of [Vendor]'s AI agent. It then sends the IP address and software name of the server the agent calls from. TrustedLogin counts each session as a support login.
+Agent access: Your site also asks this at the start of each session of [Vendor]'s AI agent. It then sends the IP address and software name of the server the agent calls from, that an AI agent is asking, and a code made from the ID of the session. The code can't be turned back into the ID. TrustedLogin counts each session as a support login.
 
 When you revoke access, or when access ends, your site asks TrustedLogin to delete the details of that access.
 
