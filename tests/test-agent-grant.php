@@ -550,6 +550,25 @@ class TrustedLoginAgentGrantTest extends AgentTestCase {
 		);
 	}
 
+	public function test_a_request_link_to_the_front_end_opens_the_page() {
+		$visit = static function () {
+			do_action( 'template_redirect' );
+		};
+
+		$_GET = array(
+			'page'   => 'trustedlogin-agent-acme-support',
+			'tl_req' => 'abc',
+			'tl_sig' => 'def',
+		);
+
+		// WordPress can be in a folder of its own, which the vendor doesn't know.
+		$this->assertSame( 'https://tl-customer.test/wp-admin/admin.php?page=grant-acme-support-access&tl_req=abc&tl_sig=def', $this->redirect_of( $visit ) );
+
+		$_GET['page'] = '2';
+
+		$this->assertStringNotContainsString( 'wp-admin', $this->redirect_of( $visit ), 'Other pages stay as they are.' );
+	}
+
 	public function test_uninstall_removes_the_tables_and_options() {
 		global $wpdb;
 

@@ -186,6 +186,9 @@ JS;
 		add_action( 'wp_admin_page_not_found', array( $this, 'redirect_legacy_page' ), 1 );
 		add_action( 'admin_page_access_denied', array( $this, 'redirect_legacy_page' ), 1 );
 
+		// The vendor knows the address of the site, and not the folder WordPress is in.
+		add_action( 'template_redirect', array( $this, 'redirect_legacy_page' ), 1 );
+
 		// A vendor can print the page anywhere, so the forms post to admin-post.php.
 		add_action( 'admin_post_' . $this->post_action(), array( $this, 'handle_post' ) );
 		add_action( 'admin_post_nopriv_' . $this->post_action(), array( $this, 'handle_post' ) );
@@ -285,8 +288,8 @@ JS;
 	}
 
 	/**
-	 * Sends the old agent screen address to the Grant Support Access page,
-	 * keeping its query arguments.
+	 * Sends the old agent screen address, and that of a request link on the
+	 * front end, to the Grant Support Access page with its query arguments.
 	 *
 	 * @return void
 	 */
