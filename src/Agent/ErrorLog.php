@@ -186,7 +186,7 @@ final class ErrorLog {
 	/**
 	 * Which file to read and where it came from, or null.
 	 *
-	 * @return array{path: string, source: string}|null
+	 * @return array{path: string, source: string, is_shared: bool}|null
 	 */
 	public function resolve(): ?array {
 		$candidates = array();
@@ -260,9 +260,16 @@ final class ErrorLog {
 			}
 		}
 
+		// Any other file, such as one that a wp-config.php copied to each site names, can hold errors of other sites.
+		// phpcs:disable WordPress.PHP.NoSilencedErrors.Discouraged -- open_basedir refusals must not print warnings.
+		$is_debug_log = @realpath( rtrim( (string) $this->env['content_dir'], '/' ) . '/debug.log' ) === $real;
+		$is_php_ini   = is_string( $this->env['ini_cfg'] ) && @realpath( $this->env['ini_cfg'] ) === $real;
+		// phpcs:enable
+
 		return array(
-			'path'   => $real,
-			'source' => $chosen['source'],
+			'path'      => $real,
+			'source'    => $chosen['source'],
+			'is_shared' => ! $is_debug_log || $is_php_ini,
 		);
 	}
 
@@ -293,7 +300,7 @@ final class ErrorLog {
 		}
 
 		$lines   = '' === $block['text'] ? array() : explode( "\n", $block['text'] );
-		$found   = $this->parse( $lines, $now - $since * 60, 'php_ini' === $file['source'] );
+		$found   = $this->parse( $lines, $now - $since * 60, $file['is_shared'] );
 		$stop_at = microtime( true ) + $seconds;
 
 		// When all lines that were read are recent, there are more recent ones before them.
@@ -433,13 +440,13 @@ final class ErrorLog {
 	 * lines only the stack trace of a fatal error, the file and line number,
 	 * and the functions that ran a query are used.
 	 *
-	 * @param string[] $lines    Lines.
-	 * @param int      $cutoff   Oldest time kept.
-	 * @param bool     $php_ini  Whether the log is the php.ini log, which may be shared.
+	 * @param string[] $lines     Lines.
+	 * @param int      $cutoff    Oldest time kept.
+	 * @param bool     $is_shared Whether other sites can write to the log.
 	 *
 	 * @return array{records: array[], left_out: int, has_old: bool}
 	 */
-	private function parse( array $lines, int $cutoff, bool $php_ini ): array {
+	private function parse( array $lines, int $cutoff, bool $is_shared ): array {
 		$found = array();
 		$old   = false;
 		$last  = null;
@@ -475,13 +482,13 @@ final class ErrorLog {
 			$line = trim( $line );
 
 			if ( null !== $last && '' !== $line ) {
-				$this->add_line( $found[ $last ], $line, $php_ini );
+				$this->add_line( $found[ $last ], $line, $is_shared );
 			}
 		}
 
 		$records = $found;
 
-		if ( $php_ini ) {
+		if ( $is_shared ) {
 			$records = array_filter(
 				$found,
 				function ( $record ) {
@@ -500,19 +507,19 @@ final class ErrorLog {
 	/**
 	 * Adds a further line of a message to its error.
 	 *
-	 * @param array  $record  Error.
-	 * @param string $line    Line.
-	 * @param bool   $php_ini Whether the log may be shared.
+	 * @param array  $record    Error.
+	 * @param string $line      Line.
+	 * @param bool   $is_shared Whether other sites can write to the log.
 	 *
 	 * @return void
 	 */
-	private function add_line( array &$record, string $line, bool $php_ini ): void {
+	private function add_line( array &$record, string $line, bool $is_shared ): void {
 		$is_fatal = 'PHP Fatal error' === $record['prefix'];
 
 		if ( $is_fatal && ( 'Stack trace:' === $line || preg_match( '/^#\d+ /', $line ) ) ) {
 			if ( count( $record['frames'] ) > self::FRAME_LIMIT ) {
 				++$record['dropped'];
-			} elseif ( ! $php_ini || ! preg_match( '/^#\d+ (.+?)\(\d+\): /', $line, $m ) || $this->is_file_of_site( $m[1] ) ) {
+			} elseif ( ! $is_shared || ! preg_match( '/^#\d+ (.+?)\(\d+\): /', $line, $m ) || $this->is_file_of_site( $m[1] ) ) {
 				$record['frames'][] = $line;
 			}
 			return;

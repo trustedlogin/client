@@ -809,12 +809,13 @@ class TrustedLoginAgentBuiltinsTest extends AgentTestCase {
 
 		$process = new AgentProcess( 'errors' );
 		$start   = $this->stamp() . 'PHP Warning:  ';
+		$end     = ' in {ABSPATH}wp-includes/load.php on line 1';
 		$process->give(
 			array(
-				$start . "one {AUTH_KEY} two {$salt} three " . wp_json_encode( $salt ) . ' four',
-				$start . 'license {ACME_LICENSE_KEY} end',
-				$start . 'database ({DB_NAME}) of ({DB_USER}) on ({DB_HOST}) with ({DB_PASSWORD}) end',
-				$start . 'x in {ABSPATH}wp-content/plugins/woocommerce/a.php on line 2',
+				$start . "one {AUTH_KEY} two {$salt} three " . wp_json_encode( $salt ) . ' four' . $end,
+				$start . 'license {ACME_LICENSE_KEY} end' . $end,
+				$start . 'database ({DB_NAME}) of ({DB_USER}) on ({DB_HOST}) with ({DB_PASSWORD}) end' . $end,
+				$start . 'include({ABSPATH}wp-content/plugins/woocommerce/a.php): Failed' . $end,
 			)
 		);
 		$read = $process->answer();
@@ -823,7 +824,7 @@ class TrustedLoginAgentBuiltinsTest extends AgentTestCase {
 		$this->assertCount( 4, $read['entries'] );
 		$this->assertStringContainsString( 'one [secret] two [secret] three "[secret]" four', $text );
 		$this->assertStringContainsString( 'license [secret] end', $text );
-		$this->assertStringContainsString( './wp-content/plugins/woocommerce/a.php on line 2', $text, 'A constant that holds the name of a plugin does not hide its files.' );
+		$this->assertStringContainsString( 'include(./wp-content/plugins/woocommerce/a.php): Failed in ./wp-includes/load.php', $text, 'A constant that holds the name of a plugin does not hide its files.' );
 
 		foreach ( array( '{DB_NAME}', '{DB_USER}', '{DB_HOST}', '{DB_PASSWORD}' ) as $constant ) {
 			$value = $read['constants'][ $constant ];

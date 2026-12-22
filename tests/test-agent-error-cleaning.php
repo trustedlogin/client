@@ -18,7 +18,7 @@ class TrustedLoginAgentErrorCleaningTest extends WP_UnitTestCase {
 	const ROOT = '/home/example/public_html/';
 
 	/**
-	 * Path of the log.
+	 * The site's own log, `debug.log` in its content folder.
 	 *
 	 * @var string
 	 */
@@ -27,13 +27,17 @@ class TrustedLoginAgentErrorCleaningTest extends WP_UnitTestCase {
 	public function setUp(): void {
 		parent::setUp();
 
-		$this->log = realpath( sys_get_temp_dir() ) . '/tl-agent-' . bin2hex( random_bytes( 8 ) ) . '.log';
+		$folder = realpath( sys_get_temp_dir() ) . '/tl-agent-' . bin2hex( random_bytes( 8 ) );
+		mkdir( $folder );
+		$this->log = $folder . '/debug.log';
 	}
 
 	public function tearDown(): void {
 		if ( file_exists( $this->log ) ) {
 			unlink( $this->log );
 		}
+
+		rmdir( dirname( $this->log ) );
 
 		parent::tearDown();
 	}
@@ -55,13 +59,13 @@ class TrustedLoginAgentErrorCleaningTest extends WP_UnitTestCase {
 		$log = new ErrorLog(
 			array_merge(
 				array(
-					'wp_debug_log'   => $this->log,
+					'wp_debug_log'   => true,
 					'ini_cfg'        => false,
 					'ini_runtime'    => $this->log,
 					'secrets'        => array(),
 					'names'          => array(),
 					'abspath'        => self::ROOT,
-					'content_dir'    => self::ROOT . 'wp-content',
+					'content_dir'    => dirname( $this->log ),
 					'forbidden_dirs' => array(),
 					'wp_config'      => self::ROOT . 'wp-config.php',
 				),
@@ -221,10 +225,7 @@ class TrustedLoginAgentErrorCleaningTest extends WP_UnitTestCase {
 	 */
 	public function useful_lines() {
 		$plugins = self::ROOT . 'wp-content/plugins/';
-		$windows = array(
-			'abspath'     => 'C:\\inetpub\\My Sites\\shop/',
-			'content_dir' => 'C:\\inetpub\\My Sites\\shop/wp-content',
-		);
+		$windows = array( 'abspath' => 'C:\\inetpub\\My Sites\\shop/' );
 
 		return array(
 			'WooCommerce class'          => array( "PHP Fatal error:  Uncaught Error: Call to a member function get_id() on null in {$plugins}woocommerce/src/Internal/DataStores/Orders/OrdersTableDataStore.php:512", 'PHP Fatal error: Uncaught Error: Call to a member function get_id() on null in ./wp-content/plugins/woocommerce/src/Internal/DataStores/Orders/OrdersTableDataStore.php:512' ),
@@ -241,7 +242,6 @@ class TrustedLoginAgentErrorCleaningTest extends WP_UnitTestCase {
 			'no file'                    => array( 'PHP Warning:  Module "imagick" is already loaded in Unknown on line 0', 'PHP Warning: Module "imagick" is already loaded in Unknown on line 0' ),
 			'Windows'                    => array( 'PHP Warning:  include(C:\\inetpub\\My Sites\\shop\\wp-content\\plugins\\GravityView\\includes\\class-frontend-views.php): Failed (include_path=\'.;C:\\php\\8.3\\pear\') in C:\\inetpub\\My Sites\\shop\\wp-content\\plugins\\GravityView\\class-gravity-view.php on line 5', "PHP Warning: include(./wp-content/plugins/GravityView/includes/class-frontend-views.php): Failed (include_path='.;[path]/8.3/pear') in ./wp-content/plugins/GravityView/class-gravity-view.php on line 5", $windows ),
 			'Windows network folder'     => array( 'PHP Warning:  x in \\\\server7\\web\\sites\\acme\\lib\\a.php on line 5', 'PHP Warning: x in [path]/lib/a.php on line 5' ),
-			'content folder of its own'  => array( 'PHP Warning:  x in /home/example/app/plugins/acme/src/A.php on line 5', 'PHP Warning: x in [path]/app/plugins/acme/src/A.php on line 5', array( 'content_dir' => '/home/example/app' ) ),
 		);
 	}
 
@@ -254,6 +254,12 @@ class TrustedLoginAgentErrorCleaningTest extends WP_UnitTestCase {
 	 */
 	public function test_keeps_files_line_numbers_and_names( $line, $expect, array $changes = array() ) {
 		$this->assertSame( $expect, $this->message( '{time} ' . $line, $changes ) );
+	}
+
+	public function test_a_content_folder_outside_of_wordpress_keeps_its_name() {
+		$folder = dirname( $this->log );
+
+		$this->assertSame( 'PHP Warning: x in [path]/' . basename( $folder ) . '/plugins/acme/src/A.php on line 5', $this->message( "{time} PHP Warning:  x in {$folder}/plugins/acme/src/A.php on line 5" ) );
 	}
 
 	public function test_a_message_of_many_lines_keeps_its_file_and_loses_its_other_lines() {
@@ -478,17 +484,48 @@ Stack trace:
 	}
 
 	/**
-	 * Settings of a site whose log is the one of the server.
+	 * Settings of sites whose log other sites can write to. `{log}` is the log.
+	 *
+	 * @return array[]
+	 */
+	public function shared_logs() {
+		$other = array( 'content_dir' => WP_CONTENT_DIR );
+
+		return array(
+			'the log of php.ini'                   => array(
+				$other + array(
+					'wp_debug_log' => null,
+					'ini_cfg'      => '{log}',
+				),
+			),
+			'a file that WP_DEBUG_LOG names'       => array( $other + array( 'wp_debug_log' => '{log}' ) ),
+			'the same file in both'                => array(
+				$other + array(
+					'wp_debug_log' => '{log}',
+					'ini_cfg'      => '{log}',
+				),
+			),
+			'the debug.log of the site in php.ini' => array( array( 'ini_cfg' => '{log}' ) ),
+		);
+	}
+
+	/**
+	 * Reads a log that other sites can write to.
+	 *
+	 * @param string $text     The log.
+	 * @param array  $settings See shared_logs().
 	 *
 	 * @return array
 	 */
-	private function shared_log() {
-		return array(
-			'wp_debug_log' => null,
-			'ini_cfg'      => $this->log,
-			'abspath'      => ABSPATH,
-			'content_dir'  => WP_CONTENT_DIR,
-		);
+	private function read_shared( $text, array $settings ) {
+		return $this->read( $text, array( 'abspath' => ABSPATH ) + str_replace( '{log}', $this->log, $settings ) );
+	}
+
+	public function test_the_debug_log_of_the_site_gives_every_error() {
+		$read = $this->read( "{time} PHP Warning:  x in /srv/other/x.php on line 3\n{time} WordPress database error Table 'x.y' doesn't exist for query SELECT 1 made by a" );
+
+		$this->assertCount( 2, $read['entries'] );
+		$this->assertSame( 0, $read['lines_left_out'] );
 	}
 
 	public function test_a_shared_log_gives_no_errors_of_a_site_in_a_subfolder() {
@@ -502,7 +539,7 @@ Stack trace:
 		}
 
 		try {
-			$read = $this->read( "{time} PHP Warning:  Jane in {$sites[0]}/lib/x.php on line 3\n{time} PHP Warning:  Jane in {$sites[1]}/lib/x.php on line 3\n{time} PHP Warning:  ours in " . ABSPATH . 'wp-load.php on line 3', $this->shared_log() );
+			$read = $this->read_shared( "{time} PHP Warning:  Jane in {$sites[0]}/lib/x.php on line 3\n{time} PHP Warning:  Jane in {$sites[1]}/lib/x.php on line 3\n{time} PHP Warning:  ours in " . ABSPATH . 'wp-load.php on line 3', $this->shared_logs()['the log of php.ini'][0] );
 		} finally {
 			foreach ( $sites as $site ) {
 				unlink( $site . '/lib/x.php' );
@@ -516,19 +553,24 @@ Stack trace:
 		$this->assertSame( 2, $read['lines_left_out'] );
 	}
 
-	public function test_a_shared_log_gives_every_error_that_this_site_raised() {
+	/**
+	 * @dataProvider shared_logs
+	 *
+	 * @param array $settings Settings of the site.
+	 */
+	public function test_a_shared_log_gives_every_error_that_this_site_raised_and_no_other( array $settings ) {
 		$file   = ABSPATH . 'wp-includes/functions.php';
 		$folder = getcwd();
 		chdir( ABSPATH . 'wp-admin' );
 
-		$read = $this->read(
+		$read = $this->read_shared(
 			"{time} PHP Notice:  Called <strong>incorrectly</strong> in {$file} on line 3\n"
 			. "{time} PHP Warning:  include(" . ABSPATH . "wp-content/none.php): Failed to open stream in {$file} on line 4\n"
 			. "{time} PHP Warning:  include(): Failed opening 'x.php' for inclusion (include_path='.:/usr/share/php') in {$file} on line 5\n"
 			. "{time} WordPress database error Table 'x.y' doesn't exist for query SELECT 1 made by a\n"
 			. "{time} PHP Warning:  in " . ABSPATH . "wp-includes/functions.php of /srv/other/x.php on line 6\n"
 			. "{time} PHP Warning:  theirs in /srv/other/{$file} on line 7",
-			$this->shared_log()
+			$settings
 		);
 		chdir( $folder );
 
