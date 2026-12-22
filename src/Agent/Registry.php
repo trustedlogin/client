@@ -25,6 +25,12 @@ final class Registry {
 	const MAX_DEADLINE = 15;
 
 	/**
+	 * The most bytes a result can have. The Connector takes less than 1 MB
+	 * (1048576 bytes) for the whole answer.
+	 */
+	const MAX_OUTPUT_BYTES = 1000000;
+
+	/**
 	 * Parts of names of credentials, without hyphens and underscores.
 	 */
 	const CREDENTIAL_NAMES = array( 'password', 'pwd', 'secret', 'token', 'apikey', 'privatekey', 'licensekey' );
@@ -249,7 +255,7 @@ final class Registry {
 		}
 
 		$args['deadline_seconds'] = $deadline;
-		$args['max_output_bytes'] = max( 1, min( 1048576, (int) $args['max_output_bytes'] ) );
+		$args['max_output_bytes'] = max( 1, min( self::MAX_OUTPUT_BYTES, (int) $args['max_output_bytes'] ) );
 		$args['sensitive']        = (bool) $args['sensitive'];
 
 		return $args;
@@ -446,15 +452,16 @@ final class Registry {
 			return new WP_Error( 'withheld_secret', 'The operation output contains a secret of this site.' );
 		}
 
-		$json = Codec::canonical_json( self::objectify( $value, $op['output_schema'] ) );
+		$value = self::objectify( $value, $op['output_schema'] );
 
-		if ( strlen( $json ) > (int) $op['max_output_bytes'] ) {
+		// The size as the REST server sends it: with slashes and letters outside a to z escaped.
+		if ( strlen( (string) wp_json_encode( $value ) ) > (int) $op['max_output_bytes'] ) {
 			return new WP_Error( 'output_too_large', 'The operation output is larger than its size cap.' );
 		}
 
 		return array(
-			'value' => self::objectify( $value, $op['output_schema'] ),
-			'json'  => $json,
+			'value' => $value,
+			'json'  => Codec::canonical_json( $value ),
 		);
 	}
 

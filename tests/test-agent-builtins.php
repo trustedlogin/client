@@ -587,6 +587,50 @@ class TrustedLoginAgentBuiltinsTest extends AgentTestCase {
 		$this->assertSame( 'output_too_large', $too_large->get_error_code() );
 	}
 
+	/**
+	 * @dataProvider texts_by_size
+	 *
+	 * @param string $part     Characters the result is made of.
+	 * @param int    $size     Their size as the site sends them.
+	 */
+	public function test_every_result_that_is_sent_fits_in_what_the_vendor_takes( $part, $size ) {
+		$text  = '';
+		$added = $this->agent->registry()->register(
+			'large',
+			$this->definition(
+				array(
+					'max_output_bytes' => 5000000,
+					'execute'          => static function () use ( &$text ) {
+						return array( 'a' => $text );
+					},
+				)
+			)
+		);
+		$this->assertTrue( $added );
+
+		$grant = $this->mint( array( 'large' ) );
+
+		// The JSON around the text takes a few bytes too.
+		$text   = str_repeat( $part, (int) ( 999980 / $size ) );
+		$answer = $this->call( $grant, 'large' );
+
+		$this->assertSame( 200, $answer[0] );
+		$this->assertLessThan( 1048576, strlen( $answer[2] ), 'The Connector takes less than 1 MB.' );
+
+		$text = str_repeat( $part, (int) ( 1048540 / $size ) );
+
+		$this->assert_refused( 503, 'withheld', $this->call( $grant, 'large' ) );
+		$this->assertContains( 'outcome(withheld:output_too_large)', $this->event_names( $grant['id'] ) );
+	}
+
+	public function texts_by_size() {
+		return array(
+			'letters that are sent as they are' => array( 'x', 1 ),
+			'letters that are sent escaped'     => array( 'é', 6 ),
+			'slashes'                           => array( '/', 2 ),
+		);
+	}
+
 	public function test_reading_errors_creates_no_salts() {
 		global $wpdb;
 

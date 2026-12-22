@@ -71,7 +71,7 @@ final class Registrar {
 	 *     @type callable $permission       ( $grant, array $input ): true|WP_Error.
 	 *     @type callable $execute          ( $grant, array $input ): array|WP_Error.
 	 *     @type int      $deadline_seconds At most 15. Default 10.
-	 *     @type int      $max_output_bytes Default 65536.
+	 *     @type int      $max_output_bytes Of the result as JSON. At most 1000000. Default 65536.
 	 *     @type bool     $sensitive        Listed unchecked on the grant screen. Default false.
 	 *     @type string   $warning          Shown beside a sensitive operation.
 	 * }

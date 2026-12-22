@@ -125,7 +125,7 @@ add_action( 'trustedlogin/pro-block-builder/agent/register_operations', function
 | `permission` | **Required.** Gets `( $grant, $input )`. Return `true`, or a `WP_Error` to refuse. |
 | `execute` | **Required.** Gets `( $grant, $input )`. Return the result as an array, or a `WP_Error`. |
 | `deadline_seconds` | A result that comes later than this is not sent. 1 to 15, default 10. It does not stop your code. |
-| `max_output_bytes` | A larger result is not sent. Default 65536, at most 1048576. |
+| `max_output_bytes` | A larger result is not sent. Counts the result as JSON, where a letter such as `é` takes 6 bytes. Default 65536, at most 1000000. |
 | `sensitive` | `true` for an action that can return personal data or business data. It starts unticked. Default `false`. |
 | `warning` | The text the customer reads at a sensitive action. |
 
