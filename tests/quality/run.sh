@@ -98,6 +98,16 @@ if [ "$MODE" = 'coverage' ]; then
 	exit 0
 fi
 
+ADDED="$(git diff --numstat "$FORK" -- ':(glob)src/**/*.php' | awk '{ lines += $1 } END { print lines + 0 }')"
+
+if [ "$MODE" = 'all' ] && [ "${TL_MAX_LINES:-0}" -gt 0 ] && [ "$ADDED" -gt "$TL_MAX_LINES" ]; then
+	NOTE="Mutation testing did not run: this branch adds $ADDED lines to the PHP files of src/, and the limit here is $TL_MAX_LINES. Run it locally with: composer test:mutation"
+	echo "$NOTE"
+	[ -z "${GITHUB_ACTIONS:-}" ] || echo "::warning title=Mutation testing did not run::$NOTE"
+	[ -z "${GITHUB_STEP_SUMMARY:-}" ] || printf '\n%s\n' "$NOTE" >> "$GITHUB_STEP_SUMMARY"
+	exit 0
+fi
+
 if ! "$INFECTION_PHP" -r 'exit( PHP_VERSION_ID >= 80300 ? 0 : 1 );'; then
 	echo "Mutation testing needs PHP 8.3 or newer. Point TL_INFECTION_PHP at one." >&2
 	exit 1

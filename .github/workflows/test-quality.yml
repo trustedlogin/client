@@ -28,6 +28,9 @@ jobs:
       WP_TESTS_DIR: /tmp/wordpress-tests-lib
       # This run is public, so it leaves out the lines behind the numbers.
       TL_TOTALS_ONLY: 1
+      # A branch that adds 1,800 lines takes about 20 minutes. A larger one than this would be stopped by the time limit
+      # and report nothing, so its mutation tests are run locally.
+      TL_MAX_LINES: 3000
 
     services:
       mysql:

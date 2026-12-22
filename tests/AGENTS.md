@@ -96,8 +96,9 @@ They need the integration suite's setup, git, PHP with Xdebug or PCOV, and PHP 8
 | `TL_INFECTION` | Infection to run | the pinned release |
 | `TL_THREADS` | Test runs at one time during mutation testing | `max` |
 | `TL_TOTALS_ONLY` | `1` prints the totals without file names, lines or mutants | off |
+| `TL_MAX_LINES` | `test:quality` leaves out mutation testing, and says so, when the branch adds more lines than this to the PHP files of `src/` | no limit |
 
-The `Test quality` workflow runs both reports on pull requests that change `src/` and writes the numbers to the run's summary. The run is public, so it sets `TL_TOTALS_ONLY`; run the commands locally to see the lines. A low number never fails the check.
+The `Test quality` workflow runs both reports on pull requests that change `src/` and writes the numbers to the run's summary. The run is public, so it sets `TL_TOTALS_ONLY`; run the commands locally to see the lines. A low number never fails the check. It also sets `TL_MAX_LINES`: for a larger branch, run `composer test:mutation` locally.
 
 A test run that sets `TEST_TOKEN` gets its own database tables through `tests/quality/wp-tests-config.php`. `tests/quality/run.sh` sets it for each integration suite, and Infection for each of its test runs. The names are the same in every checkout, so two checkouts that run the reports at the same time need separate databases. Each run leaves its `wptests_<token>_` tables in the database, and the next run reuses them.
 
