@@ -144,6 +144,22 @@ class TrustedLoginAgentCopiesTest extends AgentTestCase {
 		$this->assertSame( 200, $answer[0], $answer[2] );
 	}
 
+	public function test_the_page_has_the_styles_of_the_copy_that_prints_it() {
+		wp_deregister_style( 'trustedlogin-acme-support' );
+		$this->page( $this->client );
+		$this->assertFalse( wp_style_is( 'trustedlogin-agent-acme-support', 'enqueued' ), 'No other copy loaded its styles.' );
+
+		// WordPress keeps the first stylesheet of a name.
+		wp_register_style( 'trustedlogin-acme-support', 'https://tl-customer.test/older/trustedlogin.css' );
+		$this->page( $this->client );
+
+		$this->assertTrue( wp_style_is( 'trustedlogin-agent-acme-support', 'enqueued' ) );
+		$this->assertSame( $this->agent->config()->get_setting( 'paths/css' ), wp_styles()->registered['trustedlogin-agent-acme-support']->src );
+
+		wp_deregister_style( 'trustedlogin-acme-support' );
+		wp_deregister_style( 'trustedlogin-agent-acme-support' );
+	}
+
 	public function test_a_callback_that_names_the_class_of_another_copy_breaks_no_other_page() {
 		$messages = array();
 		add_filter( 'trustedlogin/acme-support/logging/enabled', '__return_true' );

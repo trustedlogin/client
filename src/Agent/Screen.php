@@ -570,6 +570,7 @@ JS;
 	 */
 	public function top_html( array $human_rows, string $revoke_all_url ): string {
 		$this->prepare();
+		$this->enqueue_style();
 
 		return '<div class="tl-agent tl-agent-' . esc_attr( $this->agent->ns() ) . '">'
 			. $this->notices_html()
@@ -586,6 +587,7 @@ JS;
 	 */
 	public function popup_top_html(): string {
 		$this->prepare();
+		$this->enqueue_style();
 
 		return '<div class="tl-agent tl-agent-' . esc_attr( $this->agent->ns() ) . '">' . $this->notices_html() . '</div>';
 	}
@@ -886,6 +888,22 @@ JS;
 		$html .= '</div></div>';
 
 		return $html;
+	}
+
+	/**
+	 * Adds this copy's stylesheet when another plugin of the vendor registered
+	 * its own first. An older copy has no styles for agent access.
+	 *
+	 * @return void
+	 */
+	private function enqueue_style(): void {
+		$ns         = $this->agent->ns();
+		$registered = wp_styles()->query( 'trustedlogin-' . $ns, 'registered' );
+		$own        = (string) $this->agent->config()->get_setting( 'paths/css' );
+
+		if ( $registered && $own !== $registered->src && $this->agent->config()->get_setting( 'register_assets', true ) ) {
+			wp_enqueue_style( 'trustedlogin-agent-' . $ns, $own, array(), Client::VERSION );
+		}
 	}
 
 	/**
