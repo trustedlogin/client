@@ -115,6 +115,20 @@ class TrustedLoginAgentCheckInTest extends AgentTestCase {
 		$this->assertSame( 'Vendor Admin', $events[0]['actor_approved_by'] );
 	}
 
+	/**
+	 * A run that only asks for what the customer did not allow did nothing on the site, so it is not a login.
+	 */
+	public function test_a_run_checks_in_at_its_first_call_that_can_go_ahead() {
+		$run = $this->start_run();
+
+		$this->assert_refused( 403, 'not_granted', AgentSite::call( $this->sign_for_run( $run, 'get-settings' ) ) );
+		$this->assert_refused( 400, 'unknown_operation', AgentSite::call( $this->sign_for_run( $run, 'no-such-op' ) ) );
+		$this->assert_counted( 0, 0 );
+
+		$this->assertSame( 200, AgentSite::call( $this->sign_for_run( $run ) )[0] );
+		$this->assert_counted( 1, 1 );
+	}
+
 	public function test_a_later_run_checks_in_again() {
 		foreach ( array( $this->start_run(), $this->start_run() ) as $run ) {
 			$this->assertSame( 200, AgentSite::call( $this->sign_for_run( $run ) )[0] );
