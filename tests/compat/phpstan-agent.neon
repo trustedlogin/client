@@ -1,0 +1,20 @@
+parameters:
+    level: 0
+    phpVersion: 70200
+    paths:
+        - ../../src/Agent
+        - phpstan-agent-canary.php
+    scanDirectories:
+        - ../../src
+        - .cache/wordpress-5.7/wp-includes
+        - .cache/wordpress-5.7/wp-admin
+    bootstrapFiles:
+        - ../../bin/phpstan-bootstrap.php
+    reportUnmatchedIgnoredErrors: false
+    ignoreErrors:
+        # Fails the run when this error is missing, which proves that functions newer than WordPress 5.7 are found.
+        -
+            message: '#^Function wp_is_block_theme not found\.$#'
+            path: phpstan-agent-canary.php
+            count: 1
+            reportUnmatched: true

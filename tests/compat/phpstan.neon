@@ -15,6 +15,9 @@ parameters:
     excludePaths:
         analyse:
             - ../../src/assets
+            # These files load only from WordPress 5.7, which Client::agent_supported() checks.
+            # phpstan-agent.neon checks them against that version.
+            - ../../src/Agent
     reportUnmatchedIgnoredErrors: false
     ignoreErrors:
         # Fails the run when this error is missing, which proves that functions newer than WordPress 4.1 are found.
