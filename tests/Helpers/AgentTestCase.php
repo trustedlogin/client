@@ -59,6 +59,13 @@ abstract class AgentTestCase extends \WP_UnitTestCase {
 	protected $key;
 
 	/**
+	 * Sites added to the network during the test.
+	 *
+	 * @var int[]
+	 */
+	private $new_sites = array();
+
+	/**
 	 * Emails sent during the test.
 	 *
 	 * @var array[]
@@ -140,7 +147,18 @@ abstract class AgentTestCase extends \WP_UnitTestCase {
 	public function tearDown(): void {
 		global $wpdb;
 
+		while ( is_multisite() && ms_is_switched() ) {
+			restore_current_blog();
+		}
+
 		$this->agent->uninstall();
+
+		foreach ( $this->new_sites as $site_id ) {
+			switch_to_blog( $site_id );
+			$this->agent->uninstall();
+			restore_current_blog();
+			wp_delete_site( $site_id );
+		}
 
 		foreach ( $this->restored_tables() as $table => $key ) {
 			$before = $this->rows_before[ $table ];
@@ -168,6 +186,18 @@ abstract class AgentTestCase extends \WP_UnitTestCase {
 		$GLOBALS['wp_roles']       = null;
 
 		parent::tearDown();
+	}
+
+	/**
+	 * Adds a site to the network.
+	 *
+	 * @return int Site ID.
+	 */
+	protected function new_site(): int {
+		$site_id           = self::factory()->blog->create();
+		$this->new_sites[] = $site_id;
+
+		return $site_id;
 	}
 
 	/**

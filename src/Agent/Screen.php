@@ -59,7 +59,6 @@ final class Screen {
 		add_action( 'wp_admin_page_not_found', array( $this, 'redirect_legacy_page' ), 1 );
 		add_action( 'admin_page_access_denied', array( $this, 'redirect_legacy_page' ), 1 );
 		add_action( 'admin_init', array( $this, 'handle_post' ) );
-		add_action( 'trustedlogin/' . $this->agent->ns() . '/access/revoke', array( $this, 'on_revoke' ), 5 );
 	}
 
 	/**
@@ -296,22 +295,6 @@ final class Screen {
 		}
 
 		return $ended;
-	}
-
-	/**
-	 * Revoking all support access also ends every agent grant, when the
-	 * user may stop agent access.
-	 *
-	 * @param string $identifier Support user identifier, or "all".
-	 *
-	 * @return void
-	 */
-	public function on_revoke( $identifier ): void {
-		if ( 'all' !== $identifier || ! is_user_logged_in() || ! $this->agent->current_user_can_stop() || ! $this->agent->storage()->ready() ) {
-			return;
-		}
-
-		$this->end_all();
 	}
 
 	/**
@@ -777,7 +760,7 @@ final class Screen {
 
 	/**
 	 * The Revoke all control. Revoking all support logins also ends every
-	 * agent grant through {@see Screen::on_revoke()}; a user who cannot
+	 * agent grant through {@see Agent::on_revoke()}; a user who cannot
 	 * revoke support logins gets a control that ends agent access only.
 	 *
 	 * @param string $revoke_all_url Revoke-all URL for support logins, or empty.

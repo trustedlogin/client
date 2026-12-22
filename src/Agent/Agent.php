@@ -7,6 +7,7 @@
 
 namespace TrustedLogin\Agent;
 
+use TrustedLogin\AgentAccess;
 use TrustedLogin\Config;
 use TrustedLogin\Cron;
 use TrustedLogin\Encryption;
@@ -177,8 +178,11 @@ final class Agent {
 		add_filter( 'map_meta_cap', array( $this, 'map_meta_cap' ), 10, 2 );
 		add_action( Cron::RECONCILE_HOOK, array( $this, 'cron' ), 2 );
 		add_filter( 'trustedlogin/' . $this->ns() . '/envelope/meta', array( $this, 'envelope_meta' ), 20 );
+		// Before Cron::revoke(), also the one of another copy of the SDK: it can wait for the service.
+		add_action( 'trustedlogin/' . $this->ns() . '/access/revoke', array( $this, 'on_revoke' ), 0, 2 );
 		add_action( 'delete_user', array( $this, 'on_user_deleted' ) );
-		add_action( 'wpmu_delete_user', array( $this, 'on_user_deleted' ) );
+		// Remove on a site's Users screen, and Delete in Network Admin for each site of the user.
+		add_action( 'remove_user_from_blog', array( $this, 'on_user_deleted' ) );
 
 		$this->screen->init();
 	}
@@ -417,13 +421,20 @@ final class Agent {
 
 	/**
 	 * Maintenance from cron and the grant screen: migrate the tables when
-	 * needed, reconcile, purge, and email the admin about ended grants.
+	 * needed, end grants whose support login is gone, reconcile, purge, and
+	 * email the admin about ended grants.
 	 *
 	 * @return void
 	 */
 	public function cron(): void {
-		if ( $this->storage->installed() ) {
-			$this->storage->install();
+		if ( ! $this->storage->installed() ) {
+			return;
+		}
+
+		$this->storage->install();
+
+		foreach ( $this->grants->open_support_ids() as $support_id ) {
+			$this->check_support_login( $support_id );
 		}
 
 		if ( ! $this->storage->ready() ) {
@@ -1048,23 +1059,87 @@ final class Agent {
 	}
 
 	/**
-	 * Deleting a support login, by revoke, Revoke all, expiry, the sweep or
-	 * the Users screen, ends the agent grants that live with it.
+	 * Revoking support access ends the agent grants that live with it before
+	 * anything else happens. Revoke all also ends the other agent grants, when
+	 * the user may stop agent access.
+	 *
+	 * @param string $identifier Support user identifier, or `all`.
+	 * @param string $reason     `expiry` from the timer that ends support access.
+	 *
+	 * @return void
+	 */
+	public function on_revoke( $identifier, $reason = '' ): void {
+		// Support access can have been extended after the timer was set. Revoker looks at that.
+		if ( 'expiry' === $reason || ! $this->storage->installed() ) {
+			return;
+		}
+
+		( new AgentAccess( $this->ns() ) )->end( (string) $identifier );
+
+		if ( 'all' === $identifier && is_user_logged_in() && $this->current_user_can_stop() ) {
+			$this->screen->end_all();
+		}
+	}
+
+	/**
+	 * Ends the agent grants that live with a support login that is deleted or
+	 * removed from this site.
 	 *
 	 * @param int $user_id User being deleted.
 	 *
 	 * @return void
 	 */
 	public function on_user_deleted( $user_id ): void {
-		if ( ! $this->storage->ready() ) {
+		$id = ( new SupportUser( $this->config, $this->logging ) )->get_user_identifier( (int) $user_id );
+
+		if ( ! is_string( $id ) || '' === $id ) {
 			return;
 		}
 
-		$id = ( new SupportUser( $this->config, $this->logging ) )->get_user_identifier( (int) $user_id );
+		( new AgentAccess( $this->ns() ) )->end( $id );
+	}
 
-		if ( is_string( $id ) && '' !== $id ) {
-			$this->grants->end_with_support( $id );
+	/**
+	 * Whether the support login a grant lives with can still be used on this
+	 * site. Support access can also end while the vendor's plugin is not
+	 * running, and nothing ends the grant then.
+	 *
+	 * @param string $support_id Support login identifier.
+	 *
+	 * @return bool|null Null when the database did not answer.
+	 */
+	private function has_support_login( string $support_id ): ?bool {
+		global $wpdb;
+
+		// Forgets the error of an earlier query.
+		$wpdb->flush();
+
+		$support_user = new SupportUser( $this->config, $this->logging );
+		$user         = $support_user->get( $support_id );
+
+		if ( ! $user && '' !== (string) $wpdb->last_error ) {
+			return null;
 		}
+
+		return $user && (int) $support_user->get_expiration( $user ) > time();
+	}
+
+	/**
+	 * Ends the grants of a support login that is gone from this site or has
+	 * expired.
+	 *
+	 * @param string $support_id Support login identifier. Empty for a grant made without support access.
+	 *
+	 * @return bool Whether agents may go on.
+	 */
+	public function check_support_login( string $support_id ): bool {
+		$has_login = '' === $support_id ? true : $this->has_support_login( $support_id );
+
+		if ( false === $has_login ) {
+			$this->grants->end_with_support( $support_id );
+		}
+
+		return true === $has_login;
 	}
 
 	/**

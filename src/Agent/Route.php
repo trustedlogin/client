@@ -330,6 +330,11 @@ final class Route {
 			return $this->vendor_end();
 		}
 
+		// Support access can have ended while nothing ran that ends the grant.
+		if ( ! $this->agent->check_support_login( (string) $grant['support_id'] ) ) {
+			return $this->deny( self::code_for( $this->agent->grants()->get( $grant['id'] ), 'busy' ) );
+		}
+
 		$response = $this->admit( $grant, $now );
 
 		if ( $response instanceof WP_REST_Response ) {

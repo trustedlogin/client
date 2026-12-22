@@ -429,30 +429,35 @@ final class Grants {
 	}
 
 	/**
-	 * Ends every open grant that lives with a support login.
+	 * Ends the open grants that live with a support login. Works on every
+	 * version of the tables.
 	 *
-	 * @param string $support_id Support login identifier.
+	 * @param string $support_id Support login identifier, or `all`.
 	 *
-	 * @return int Grants ended.
+	 * @return void
 	 */
-	public function end_with_support( string $support_id ): int {
+	public function end_with_support( string $support_id ): void {
 		global $wpdb;
 
-		if ( '' === $support_id ) {
-			return 0;
-		}
-
 		$table = $this->table();
-		$ids   = $wpdb->get_col( $wpdb->prepare( "SELECT id FROM {$table} WHERE support_id = %s AND status IN ('active','paused')", $support_id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Agent table.
-		$ended = 0;
+		$ids   = $wpdb->get_col( $wpdb->prepare( "SELECT id FROM {$table} WHERE support_id <> '' AND ( support_id = %s OR 'all' = %s ) AND status IN ('active','paused')", $support_id, $support_id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Agent table.
 
 		foreach ( (array) $ids as $id ) {
-			if ( $this->end( (string) $id, 'support access ended' ) ) {
-				++$ended;
-			}
+			$this->end( (string) $id, 'support access ended' );
 		}
+	}
 
-		return $ended;
+	/**
+	 * The support logins that open grants live with.
+	 *
+	 * @return string[]
+	 */
+	public function open_support_ids(): array {
+		global $wpdb;
+
+		$table = $this->table();
+
+		return (array) $wpdb->get_col( "SELECT DISTINCT support_id FROM {$table} WHERE support_id <> '' AND status IN ('active','paused')" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Agent table.
 	}
 
 	/**
