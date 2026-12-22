@@ -60,8 +60,8 @@ final class Agent {
 
 	/**
 	 * Codes with which the TrustedLogin service refuses to count a run. The
-	 * vendor's site gets the same code. It confirms the login and tries again
-	 * after the first, and reads this site's envelope again after the second.
+	 * vendor's site gets the same code. It waits and tries again after the
+	 * first, and reads this site's envelope again after the second.
 	 */
 	const CHECKIN_REFUSALS = array( 'login_not_confirmed', 'run_not_held' );
 
