@@ -846,6 +846,39 @@ final class Agent {
 	}
 
 	/**
+	 * What the customer read when allowing access, for the `grant` event. The
+	 * vendor can change the words later.
+	 *
+	 * @param array  $map    Name => hash of the allowed operations.
+	 * @param string $actors Who may use the access.
+	 *
+	 * @return array
+	 */
+	private function consent_record( array $map, string $actors ): array {
+		$operations = array();
+
+		foreach ( $map as $name => $hash ) {
+			$op = $this->registry->get( (string) $name );
+
+			$operations[ $name ] = array(
+				'description' => (string) $op['description'],
+				'hash'        => $hash,
+				'label'       => (string) $op['label'],
+				'sensitive'   => $op['sensitive'],
+				'warning'     => (string) $op['warning'],
+			);
+		}
+
+		$provider = $this->ai_provider();
+
+		return array(
+			'actor_policy' => $actors,
+			'ai_provider'  => $provider ? $provider['name'] : '',
+			'operations'   => $operations,
+		);
+	}
+
+	/**
 	 * What the vendor is told about one operation.
 	 *
 	 * @param array  $op   Registered operation.
@@ -968,6 +1001,7 @@ final class Agent {
 				'reference'          => $link['reference'],
 				'actor_policy'       => $link['actor_type'],
 				'operations'         => $ops[0],
+				'record'             => $this->consent_record( $ops[0], $link['actor_type'] ),
 				'key_id'             => $link['key_id'],
 				'key_pub'            => $link['key_pub'],
 				'expires_at'         => self::link_expiry( $link, $support ),
@@ -1041,6 +1075,7 @@ final class Agent {
 				'reference'          => '',
 				'actor_policy'       => $this->actor_policy(),
 				'operations'         => $ops[0],
+				'record'             => $this->consent_record( $ops[0], $this->actor_policy() ),
 				'key_id'             => $key['id'],
 				'key_pub'            => $key['public_key'],
 				'expires_at'         => $support['expires_at'],

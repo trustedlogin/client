@@ -160,7 +160,7 @@ final class Registry {
 
 		$result['name']            = $name;
 		$result['builtin']         = $builtin;
-		$result['hash']            = self::hash( $name, $result['input_schema'], $result['output_schema'] );
+		$result['hash']            = self::hash( $name, $result['input_schema'], $result['output_schema'], $result['sensitive'] );
 		$this->operations[ $name ] = $result;
 
 		return true;
@@ -289,19 +289,22 @@ final class Registry {
 	}
 
 	/**
-	 * Hash of an operation's identity: SHA-256 of canonical JSON of name and schemas.
+	 * Hash of an operation's identity: SHA-256 of canonical JSON of name,
+	 * schemas and whether it is sensitive. The customer allowed that.
 	 *
-	 * @param string $name   Name.
-	 * @param array  $input  Input schema.
-	 * @param array  $output Output schema.
+	 * @param string $name         Name.
+	 * @param array  $input        Input schema.
+	 * @param array  $output       Output schema.
+	 * @param bool   $is_sensitive Whether it is sensitive.
 	 *
 	 * @return string
 	 */
-	public static function hash( string $name, array $input, array $output ): string {
+	public static function hash( string $name, array $input, array $output, bool $is_sensitive = false ): string {
 		$doc                = new \stdClass();
 		$doc->input_schema  = Codec::schema_value( $input );
 		$doc->name          = $name;
 		$doc->output_schema = Codec::schema_value( $output );
+		$doc->sensitive     = $is_sensitive;
 
 		return hash( 'sha256', Codec::canonical_json( $doc ) );
 	}

@@ -149,6 +149,7 @@ final class Grants {
 	 *     @type string $reference          From the signed link.
 	 *     @type string $actor_policy       bot, staff or any.
 	 *     @type array  $operations         Name => hash.
+	 *     @type array  $record             What the customer agreed to, for the `grant` event.
 	 *     @type string $key_id             Pinned key id.
 	 *     @type string $key_pub            Pinned key, hex.
 	 *     @type int    $expires_at         Expiry time.
@@ -233,13 +234,15 @@ final class Grants {
 			$id,
 			'grant',
 			'grant',
-			array(
-				'request_id'    => $request_id,
-				'key_id'        => (string) $args['key_id'],
-				'actor_type'    => (string) $args['actor_policy'],
-				'run_id'        => $run_ref,
-				'body'          => (string) $row['operations'],
-				'result_status' => 'granted',
+			array_merge(
+				self::person( (int) $args['created_by'] ),
+				array(
+					'request_id'    => $request_id,
+					'key_id'        => (string) $args['key_id'],
+					'run_id'        => $run_ref,
+					'body'          => (string) wp_json_encode( $args['record'] ?? array() ),
+					'result_status' => 'granted',
+				)
 			)
 		);
 

@@ -130,6 +130,67 @@ class TrustedLoginAgentConsentTest extends AgentTestCase {
 		}
 	}
 
+	public function test_the_site_keeps_the_words_the_customer_agreed_to() {
+		$grant  = $this->grant_with_agent( array( 'get-settings' ) );
+		$record = json_decode( $this->events( $grant['id'], 'grant' )[0]['body'], true );
+
+		$this->assertSame( 'Example AI', $record['ai_provider'] );
+		$this->assertSame( 'any', $record['actor_policy'] );
+		$this->assertSame(
+			array(
+				'description' => 'The site title and time zone. Nothing else.',
+				'hash'        => json_decode( $grant['operations'], true )['get-settings'],
+				'label'       => 'Read Acme settings',
+				'sensitive'   => false,
+				'warning'     => '',
+			),
+			$record['operations']['get-settings']
+		);
+
+		$event = $this->events( $grant['id'], 'grant' )[0];
+
+		$this->assertSame( array( 'user', '1' ), array( $event['actor_type'], $event['actor_id'] ) );
+	}
+
+	public function test_an_action_that_became_sensitive_is_refused_until_the_customer_allows_it_again() {
+		$sensitive = false;
+		add_action(
+			'trustedlogin/acme-support/agent/register_operations',
+			static function ( $registrar ) use ( &$sensitive ) {
+				$registrar->add(
+					'read-orders',
+					array(
+						'label'         => 'Read orders',
+						'sensitive'     => $sensitive,
+						'output_schema' => array(
+							'type'                 => 'object',
+							'additionalProperties' => false,
+						),
+						'permission'    => '__return_true',
+						'execute'       => '__return_empty_array',
+					)
+				);
+			}
+		);
+
+		$this->client = AgentSite::start();
+		$this->agent  = AgentSite::agent();
+		$before       = array_merge( $this->grant_with_agent( array( 'read-orders' ) ), array( 'run_ref' => 'run-1' ) );
+
+		$this->assertSame( 200, $this->call( $before, 'read-orders' )[0] );
+
+		// The vendor's plugin is updated.
+		$sensitive    = true;
+		$this->client = AgentSite::start();
+		$this->agent  = AgentSite::agent();
+
+		$this->assertSame( 'operation_changed', $this->call( $before, 'read-orders' )[1]['code'] );
+
+		$after = array_merge( $this->grant_with_agent( array( 'read-orders' ) ), array( 'run_ref' => 'run-1' ) );
+
+		$this->assertSame( 200, $this->call( $after, 'read-orders' )[0] );
+	}
+
 	/**
 	 * @dataProvider ways_a_person_changes_access
 	 */
