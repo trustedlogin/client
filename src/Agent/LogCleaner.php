@@ -1,6 +1,6 @@
 <?php
 /**
- * Removes secrets and personal data from error messages and reports.
+ * Removes secrets and personal data from error messages, reports, settings and code.
  *
  * @package TrustedLogin\Client
  */
@@ -36,6 +36,16 @@ final class LogCleaner {
 	 * Characters of a cleaned line.
 	 */
 	const LINE_LIMIT = 1000;
+
+	/**
+	 * Characters of a cleaned setting.
+	 */
+	const FIELD_LIMIT = 4000;
+
+	/**
+	 * Bytes of code that are cleaned.
+	 */
+	const CODE_LIMIT = 40000;
 
 	/**
 	 * How many layers of encoding are decoded, less one.
@@ -75,6 +85,11 @@ final class LogCleaner {
 		. '(?:(["\']?+\s*+(?:\]|%5[Dd])?+\s*+)(=>|=(?!=)|:(?!:)|;[sa]:\d++:|;O:\d++:"[^"]*+":\d++:)\s*+|(*SKIP)(*FAIL))/u';
 
 	const PRIVATE_FIELD = '/pass|pwd|secret|token|auth|key|cookie|session|credential|logged_in|wordpress_sec/i';
+
+	/**
+	 * Values that say only whether something is set. They stay, whatever the name.
+	 */
+	const STATE = '/^(?:|true|false|yes|no|on|off|set|not set|enabled|disabled|active|inactive|valid|invalid|expired|undefined|none|null|\d{1,3})$/iD';
 
 	/**
 	 * Keys and tokens that their first characters give away.
@@ -184,6 +199,17 @@ final class LogCleaner {
 
 			$this->roots += array( $pattern => $shown );
 		}
+	}
+
+	/**
+	 * A cleaner for text of this site.
+	 *
+	 * @return LogCleaner
+	 */
+	public static function for_site(): self {
+		$private = Secrets::for_log();
+
+		return new self( ABSPATH, WP_CONTENT_DIR, $private['secrets'], $private['names'] );
 	}
 
 	/**
@@ -299,10 +325,35 @@ final class LogCleaner {
 	 * @return string|null Null when the value can't be cleaned.
 	 */
 	public function value( string $text, bool $is_from_wordpress ): ?string {
+		return $this->line( $text, self::LINE_LIMIT, $is_from_wordpress, false );
+	}
+
+	/**
+	 * Cleans one value of a setting or an object that the vendor listed.
+	 *
+	 * @param string $text Value.
+	 *
+	 * @return string|null On one line. Null when the value can't be cleaned.
+	 */
+	public function field( string $text ): ?string {
+		return $this->line( $text, self::FIELD_LIMIT, false, true );
+	}
+
+	/**
+	 * Cleans a value.
+	 *
+	 * @param string $text              Value.
+	 * @param int    $limit             Characters it can have.
+	 * @param bool   $is_from_wordpress Whether WordPress wrote it, and not a plugin.
+	 * @param bool   $is_field          Whether to remove everything that looks like a key.
+	 *
+	 * @return string|null Null when the value can't be cleaned.
+	 */
+	private function line( string $text, int $limit, bool $is_from_wordpress, bool $is_field ): ?string {
 		$this->aside = array();
 
 		// Control characters mark the text that is set aside.
-		$text = (string) preg_replace( '/[\x00-\x1f\x7f]++/', ' ', $text );
+		$text = (string) preg_replace( '/[\x00-\x1f\x7f]++/', ' ', self::valid( $text ) );
 
 		try {
 			$text = $is_from_wordpress ? $text : $this->without_sql( $text, false, false );
@@ -315,12 +366,70 @@ final class LogCleaner {
 
 			$text = $is_from_wordpress
 				? $this->put_back( $this->without_names( $this->without_folders( $this->without_queries( $text ) ) ) )
-				: $this->clean( $text );
+				: $this->clean( $text, $is_field );
 		} catch ( \UnexpectedValueException $e ) {
 			return null;
 		}
 
-		return mb_strlen( $text ) > self::LINE_LIMIT ? mb_substr( $text, 0, self::LINE_LIMIT - strlen( self::CUT ) ) . self::CUT : trim( $text );
+		return mb_strlen( $text ) > $limit ? mb_substr( $text, 0, $limit - strlen( self::CUT ) ) . self::CUT : trim( $text );
+	}
+
+	/**
+	 * Text without broken characters, which patterns fail on.
+	 * wp_check_invalid_utf8() of an older WordPress drops the whole text.
+	 *
+	 * @param string $text Text.
+	 *
+	 * @return string
+	 */
+	private static function valid( string $text ): string {
+		if ( preg_match( '//u', $text ) ) {
+			return $text;
+		}
+
+		return function_exists( 'mb_convert_encoding' ) ? (string) mb_convert_encoding( $text, 'UTF-8', 'UTF-8' ) : (string) preg_replace( '/[\x80-\xff]++/', '?', $text );
+	}
+
+	/**
+	 * Cleans code of the site. What it does stays readable.
+	 *
+	 * @param string $code     Code.
+	 * @param string $language `php`, `js`, `html` or `css`.
+	 *
+	 * @return array{code: string, is_cut: bool}|null Null when the code can't be cleaned.
+	 */
+	public function code( string $code, string $language ): ?array {
+		$this->aside = array();
+
+		// Tabs and line ends stay. The other control characters mark the text that is set aside.
+		$code   = (string) preg_replace( '/[\x00-\x08\x0b-\x1f\x7f]++/', '', self::valid( $code ) );
+		$is_cut = false;
+
+		try {
+			$code = str_replace( $this->secrets, self::HIDDEN, $code );
+
+			if ( strlen( $code ) > self::CODE_LIMIT ) {
+				// The last word can be a part of a secret, and one long word can be all there is.
+				$code   = substr( $code, 0, self::CODE_LIMIT );
+				$code   = (string) preg_replace( '/[^\s;,{}()]*+$/D', '', $code );
+				$is_cut = true;
+			}
+
+			// The code of a library can hold only the first line of a key.
+			$code = self::swap( '/-----BEGIN (?:[A-Z]++ )*PRIVATE KEY-----[\s\w+\/=:,."\'\\\\]{64,}+(?:-----END [A-Z ]*+-----)?+/', '[redacted]', $code );
+			$code = self::swap( '/\b(Bearer|Basic) (?=[\w.~+\/=-]*[A-Z\d])[\w.~+\/=-]{8,}+/', '$1 [redacted]', $code );
+			$code = $this->without_folders( $this->without_queries( $code, true ), true );
+			// Names of classes in CSS can look like keys.
+			$code = 'css' === $language ? $code : self::without_random( CodeCleaner::clean( $code, $language ) );
+			$code = $this->put_back( $this->without_names( self::without_values( $code ) ) );
+		} catch ( \UnexpectedValueException $e ) {
+			return null;
+		}
+
+		return array(
+			'code'   => $code,
+			'is_cut' => $is_cut,
+		);
 	}
 
 	/**
@@ -364,16 +473,17 @@ final class LogCleaner {
 	 * Fields are looked for before each decoding, because decoding turns an
 	 * `&` inside a value into one that looks like the end of the value.
 	 *
-	 * @param string $text Text.
+	 * @param string $text     Text.
+	 * @param bool   $is_field Whether to remove everything that looks like a key.
 	 *
 	 * @return string
 	 */
-	private function clean( string $text ): string {
+	private function clean( string $text, bool $is_field = false ): string {
 		for ( $i = 1; $i <= self::DECODE_LIMIT; $i++ ) {
 			$text = self::swap( '/-----BEGIN (?:[A-Z]++ )*PRIVATE KEY-----.*?(?:-----END [A-Z ]*+-----|$)/s', '[redacted]', $text );
 			$text = self::swap( '/\b(Bearer|Basic)\s++(?=[a-z]*+[^a-z\s]|[a-z]{12})[\w.~+\/=-]++/i', '$1 [redacted]', $text );
 			$text = $this->without_elements( $text );
-			$text = $this->without_queries( $text );
+			$text = $this->without_queries( $text, false, $is_field );
 			$text = $this->without_folders( $text );
 			$text = $this->without_fields( $text );
 			$text = self::swap( '/<\/?(?:a|abbr|b|code|em|i|small|span|strong|u)(?=[\s\/>])[^<>]*+>/i', '', $text );
@@ -388,7 +498,7 @@ final class LogCleaner {
 			$text = $decoded;
 		}
 
-		return $this->put_back( $this->without_names( self::without_values( $text ) ) );
+		return $this->put_back( $this->without_names( self::without_values( $is_field ? self::without_random( $text ) : $text ) ) );
 	}
 
 	/**
@@ -604,19 +714,34 @@ final class LogCleaner {
 	/**
 	 * Cuts addresses down to their host and path, and sets them aside.
 	 *
-	 * @param string $text Text.
+	 * @param string $text    Text.
+	 * @param bool   $is_code Whether it is code. There `url(...)` holds an address without quotes, and the
+	 *                        names in the query of an address say what the code asks for.
+	 * @param bool   $is_strict Whether to remove also parts of the path that look like a key.
 	 *
 	 * @return string
 	 */
-	private function without_queries( string $text ): string {
+	private function without_queries( string $text, bool $is_code = false, bool $is_strict = false ): string {
 		$text = self::swap(
 			'/(?<![\w+.-])([a-z][a-z0-9+.-]*+):\/\/((?:[^\s<>"\'\\\\\x00-\x1f]|\'(?=\w)|\\\\++(?!["\'&%]))++)/iu',
-			function ( $m ) {
+			function ( $m ) use ( $is_code, $is_strict ) {
+				// In code, `url(...)` and a template end it.
+				$stop    = $is_code ? strcspn( $m[2], '`' ) : strlen( $m[2] );
+				$bracket = $is_code ? strcspn( $m[2], '()', 0, $stop ) : $stop;
+				$stop    = ')' === ( $m[2][ $bracket ] ?? '' ) ? $bracket : $stop;
+				$rest    = substr( $m[2], $stop );
 				// The account can hold a slash in its password. Digits and a slash after the colon are a port.
-				$address = self::swap( '~^(?:[^/?#:@]*+:(?!\d++(?:/|$)).*@|[^/?#@]*+@)~u', '', $m[2] );
+				$address = self::swap( '~^(?:[^/?#:@]*+:(?!\d++(?:/|$)).*@|[^/?#@]*+@)~u', '', substr( $m[2], 0, $stop ) );
 				$length  = strcspn( $address, '?#;' );
 				$whole   = rtrim( $address, '.,:)]' );
-				$end     = substr( $address, strlen( $whole ) );
+				$query   = $is_code && isset( $whole[ $length ] ) && '?' === $whole[ $length ] ? self::query( (string) strtok( substr( $whole, $length + 1 ), '#' ) ) : '';
+				$end     = substr( $address, strlen( $whole ) ) . $rest;
+
+				// A name at the end of the address says what the code puts there, so it stays in the text.
+				if ( preg_match( '/[?&][^?&=]*+=$/D', $query, $last ) ) {
+					$query = substr( $query, 0, - strlen( $last[0] ) );
+					$end   = $last[0] . $end;
+				}
 				$address = substr( $whole, 0, $length );
 
 				if ( '' !== $address && ( '/' === $address[0] || preg_match( '~^[A-Za-z]:/~', $address ) ) ) {
@@ -625,23 +750,59 @@ final class LogCleaner {
 				}
 
 				$address = self::swap( '~/services/T\w++/B\w++/\w++~', '/services/[redacted]', $address );
+				// Everything after the name of a webhook opens it, as in `hooks.example.com/catch/12/ab`.
+				$address = self::swap( '~^((?:(?![^/]*hook)[^/]*+/)*+(?=[^/]*hook)[^/]*+)/(?!services/\[redacted\]).++$~iD', '$1/[redacted]', $address );
 
-				return $this->set_aside( $m[1] . '://' . $this->without_names( $this->clean_segments( $address ) ) ) . $end;
+				$address = $is_code || $is_strict ? self::without_random( $address ) : $address;
+
+				return $this->set_aside( $m[1] . '://' . $this->without_names( $this->clean_segments( $address ) ) . $query ) . $end;
 			},
 			$text
 		);
+
+		if ( $is_code ) {
+			return self::swap(
+				'/(?<=[\w\/])\?(?=[\w%.\[\]-]++=)([^\s<>"\'\\\\()\x01-\x07]++)/u',
+				static function ( $m ) {
+					return self::query( $m[1] );
+				},
+				$text
+			);
+		}
 
 		return self::swap( '/(?<=[\w\/])\?[\w%.\[\]-]++=(?:[^\s<>"\'\\\\\x01]|\'(?=\w)|\\\\++(?!["\'&%]))*+/u', '', $text );
 	}
 
 	/**
-	 * Shortens every path and sets it aside.
+	 * The query of an address in code: its names, and values that are short.
 	 *
-	 * @param string $text Text.
+	 * @param string $query Query without the question mark.
 	 *
 	 * @return string
 	 */
-	private function without_folders( string $text ): string {
+	private static function query( string $query ): string {
+		$parts = preg_split( '/(&(?:amp;)?+)/', $query, -1, PREG_SPLIT_DELIM_CAPTURE );
+
+		foreach ( $parts ? $parts : array() as $i => $part ) {
+			list( $name, $value ) = explode( '=', $part, 2 ) + array( '', '' );
+
+			if ( '' !== $value && ( strlen( $value ) > 12 || CodeCleaner::is_secret_in_query( $name ) ) ) {
+				$parts[ $i ] = $name . '=[...]';
+			}
+		}
+
+		return '?' . implode( '', (array) $parts );
+	}
+
+	/**
+	 * Shortens every path and sets it aside.
+	 *
+	 * @param string $text    Text.
+	 * @param bool   $is_code Whether it is code, where a slash often starts an address or a pattern.
+	 *
+	 * @return string
+	 */
+	private function without_folders( string $text, bool $is_code = false ): string {
 		$shorten = function ( $m ) {
 			$is_file = isset( $m[1] ) && preg_match( '/' . self::CODE_FILE . '$/D', substr( $m[0], 0, - strlen( $m[1] ) ) );
 			$line    = $m[1] ?? '';
@@ -658,12 +819,18 @@ final class LogCleaner {
 			'(?<!\w)[A-Za-z]:(?:' . $separator . self::SEGMENT . ')++',
 			'(?<![\w\\\\:])\\\\\\\\[\w.-]++(?:\\\\(?!\\\\)' . self::SEGMENT . '){2,}+',
 			// Anywhere else on the server.
-			'(?:(?<![\w.<\\\\\/+~-])(?<!&lt;)|(?<=@anonymous))\/(?=[^\s\/\\\\])' . self::SEGMENT . '(?:\/++' . self::SEGMENT . ')*+',
+			$is_code
+				? '(?<![\w.<\\\\\/+~-])\/(?=(?:home\d?|Users|var|srv|mnt|opt|usr|tmp|www|nas)\/)' . self::SEGMENT . '(?:\/++' . self::SEGMENT . ')*+'
+				: '(?:(?<![\w.<\\\\\/+~-])(?<!&lt;)|(?<=@anonymous))\/(?=[^\s\/\\\\])' . self::SEGMENT . '(?:\/++' . self::SEGMENT . ')*+',
 		);
 
 		foreach ( $starts as $start ) {
 			// A backslash that ends a path is not one that escapes a quote.
 			$text = self::swap( '/' . $start . '(?:\/|\\\\(?=[\s)\],;]|$))?+' . self::LINE . '?+/u', $shorten, $text );
+		}
+
+		if ( $is_code ) {
+			return $text;
 		}
 
 		// A relative file with a line number.
@@ -766,6 +933,28 @@ final class LogCleaner {
 		}
 
 		return $out . substr( $text, $done );
+	}
+
+	/**
+	 * Removes runs of letters and digits that look random.
+	 *
+	 * In a random text the letters, capitals and digits alternate, so its
+	 * "words" have about two characters. Those of a name have more.
+	 *
+	 * @param string $text Text.
+	 *
+	 * @return string
+	 */
+	private static function without_random( string $text ): string {
+		return self::swap(
+			'/(?<![A-Za-z0-9])[A-Za-z0-9]{16,}+/',
+			static function ( $m ) {
+				$words = (int) preg_match_all( '/[A-Z]?[a-z]++|[A-Z]++|\d++/', $m[0] );
+
+				return preg_match( '/\d/', $m[0] ) && 5 * strlen( $m[0] ) < 13 * $words ? '[redacted]' : $m[0];
+			},
+			$text
+		);
 	}
 
 	/**

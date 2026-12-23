@@ -45,11 +45,6 @@ final class SiteHealth {
 	const PRIVATE_NAME = '/pass|pwd|secret|token|auth(?!or(?!i))|key|cookie|session|credential|licen[cs]e|salt|signature|webhook/i';
 
 	/**
-	 * Values that say only whether a field is set. They stay, whatever the name.
-	 */
-	const STATE = '/^(?:|true|false|yes|no|on|off|set|not set|enabled|disabled|active|inactive|valid|invalid|expired|undefined|none|\d{1,3})$/iD';
-
-	/**
 	 * A version number. One with four parts looks like an IP address.
 	 */
 	const VERSION = '/^v?\d{1,8}(?:\.\d{1,8}){0,5}(?:[-+.]?[a-z][\w.+-]{0,20})?$/iD';
@@ -126,8 +121,7 @@ final class SiteHealth {
 			remove_filter( 'query', $without_writes, PHP_INT_MAX - 1 );
 		}
 
-		$env      = Secrets::for_log();
-		$cleaner  = new LogCleaner( ABSPATH, WP_CONTENT_DIR, $env['secrets'], $env['names'] );
+		$cleaner  = LogCleaner::for_site();
 		$stop_at  = microtime( true ) + $seconds;
 		$bytes    = 200;
 		$left_out = 0;
@@ -297,7 +291,7 @@ final class SiteHealth {
 	private static function clean( LogCleaner $cleaner, array $field, bool $is_own ): ?array {
 		$names      = $field['name'] . ' ' . $field['label'];
 		$value      = $field['value'];
-		$is_state   = (bool) preg_match( self::STATE, $value );
+		$is_state   = (bool) preg_match( LogCleaner::STATE, $value );
 		$is_version = preg_match( '/version/i', $names ) && preg_match( self::VERSION, $value );
 		$is_private = ! $is_own && ! $is_state && preg_match( self::PRIVATE_NAME, $names );
 		$name       = $cleaner->value( $field['name'], $is_own );

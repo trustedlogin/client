@@ -1,0 +1,359 @@
+Code for tests/test-agent-code-cleaning.php. Every key in it is made up.
+
+Each case starts with its language. `-` is code of a site and `+` is what an agent gets, with
+nothing left of the word HIDE. Two spaces start code that an agent gets as it is.
+
+php
+- $url .= '&api_key=' . 'HIDE';
++ $url .= '&api_key=' . [redacted];
+
+php
+- $url = 'https://a.example/v1?x=1&api_key=' . 'HIDE' . '&page=2';
++ $url = 'https://a.example/v1?x=1&api_key=' . [redacted] . '&page=2';
+
+php
+- $h = array( 'X-Api-Key: ' . 'HIDE', 'Accept: application/json' );
++ $h = array( 'X-Api-Key: ' . [redacted], 'Accept: application/json' );
+
+php
+- $h = array( 'Authorization: Token HIDE' );
++ $h = array( 'Authorization: [redacted]' );
+
+php
+- $h = array( 'Authorization' => 'Token HIDE', 'x-functions-key' => 'HIDE' );
++ $h = array( 'Authorization' => [redacted], 'x-functions-key' => [redacted] );
+
+php
+- // API key: HIDE
++ // API key: [redacted]
+
+php
+- // License key: HIDE
++ // License key: [redacted]
+
+php
+- # password:  HIDE
++ # password:  [redacted]
+
+php
+- /* define( 'ACME_TOKEN', 'HIDE' ); don't use */
++ /* define( 'ACME_TOKEN', [redacted] ); don't use */
+
+php
+- $apiKeyLive = 'HIDE'; $consumerKeyId = 'HIDE';
++ $apiKeyLive = [redacted]; $consumerKeyId = [redacted];
+
+php
+- curl_setopt( $ch, CURLOPT_USERPWD, 'john:HIDE' );
++ curl_setopt( $ch, CURLOPT_USERPWD, [redacted] );
+
+php
+- curl_setopt( $ch, CURLOPT_HTTPHEADER, array( 'X-Auth-Token: HIDE' ) );
++ curl_setopt( $ch, CURLOPT_HTTPHEADER, array( 'X-Auth-Token: [redacted]' ) );
+
+php
+- $db = new wpdb( 'HIDE', 'HIDE', 'HIDE', 'localhost' );
++ $db = new wpdb( [redacted], [redacted], [redacted], [redacted] );
+
+php
+- $db = new PDO( 'mysql:host=a', 'HIDE', 'HIDE' );
++ $db = new PDO( [redacted], [redacted], [redacted] );
+
+php
+- wp_create_user( 'HIDE', 'HIDE', $e );
++ wp_create_user( [redacted], [redacted], $e );
+
+php
+- $s = hash_hmac( 'sha256', $body, 'HIDE' );
++ $s = hash_hmac( 'sha256', $body, [redacted] );
+
+php
+- $b = base64_encode( $user . ':HIDE' );
++ $b = base64_encode( $user . [redacted] );
+
+php
+- $api_key = WP_DEBUG ? 'HIDE' : 'HIDE';
++ $api_key = WP_DEBUG ? [redacted] : [redacted];
+
+php
+- $token = get_option( 'acme_token' ) ?: 'HIDE';
++ $token = get_option( 'acme_token' ) ?: [redacted];
+
+php
+- $token = $opts['token'] ?? 'HIDE';
++ $token = $opts['token'] ?? [redacted];
+
+php
+- run( $opts['token'] ?? 'HIDE' );
++ run( $opts['token'] ?? [redacted] );
+
+php
+- add_filter( 'acme_api_key', function () { return 'HIDE'; } );
++ add_filter( 'acme_api_key', function () { return [redacted]; } );
+
+php
+- add_filter( 'acme_api_key', fn() => 'HIDE' );
++ add_filter( 'acme_api_key', fn() => [redacted] );
+
+php
+- function acme_get_api_key() { if ( $x ) { return 'HIDE'; } return 'HIDE'; }
++ function acme_get_api_key() { if ( $x ) { return [redacted]; } return [redacted]; }
+
+php
+- $i = '<input type="hidden" name="api_key" value="HIDE">';
++ $i = '<input type="hidden" name="api_key" value="[redacted]">';
+
+php
+- $j = "{\"api_key\":\"HIDE\",\"mode\":\"live\"}";
++ $j = "{\"api_key\":\"[redacted]\",\"mode\":\"live\"}";
+
+php
+- $j = '{"smtp_password": "HIDE"}';
++ $j = '{"smtp_password": "[redacted]"}';
+
+php
+- $stripe_key = 'HIDE1'; $pw = 'HIDE'; $subscription_key = 'HIDE';
++ $stripe_key = [redacted]; $pw = [redacted]; $subscription_key = [redacted];
+
+php
+- $args = array( 'headers' => array( 'Cookie' => 'HIDE' ) );
++ $args = array( 'headers' => array( 'Cookie' => [redacted] ) );
+
+php
+- define( 'ACME_API_KEY', 'HIDE' ); define( "ACME_PIN_TOKEN", 1234567 );
++ define( 'ACME_API_KEY', [redacted] ); define( "ACME_PIN_TOKEN", [redacted] );
+
+php
+- const CLIENT_SECRET = "HIDE";
++ const CLIENT_SECRET = [redacted];
+
+php
+- $token = 'HIDE' . "HIDE" . $x;
++ $token = [redacted] . [redacted] . $x;
+
+php
+- $secret = trim( 'HIDE' );
++ $secret = trim( [redacted] );
+
+php
+- $keys = array( 'live' => array( 'secret' => 'HIDE' ) );
++ $keys = array( 'live' => array( 'secret' => [redacted] ) );
+
+php
+- $tokens = array( 'live' => 'HIDE', 'test' => array( 'HIDE' ) ); $after = 'shown';
++ $tokens = array( 'live' => [redacted], 'test' => array( [redacted] ) ); $after = 'shown';
+
+php
+- update_option( 'acme_api_key', 'HIDE' );
++ update_option( 'acme_api_key', [redacted] );
+
+php
+- $client->setAccessToken( 'HIDE' );
++ $client->setAccessToken( [redacted] );
+
+php
+- if ( $password === 'HIDE' || 'HIDE' == $user->user_pass ) {}
++ if ( $password === [redacted] || [redacted] == $user->user_pass ) {}
+
+php
+- if ( 'HIDE' === $user['pass'] ) {}
++ if ( [redacted] === $user['pass'] ) {}
+
+php
+- run( $token ?: 'HIDE' );
++ run( $token ?: [redacted] );
+
+php
+- if ( hash_equals( 'HIDE', $_GET['x'] ) ) {}
++ if ( hash_equals( [redacted], $_GET['x'] ) ) {}
+
+php
+- $mail->Password = 'HIDE'; $mail->Port = 587;
++ $mail->Password = [redacted]; $mail->Port = 587;
+
+php
+- $h = sprintf( 'Authorization: Bearer %s', 'HIDE' );
++ $h = sprintf( 'Authorization: Bearer %s', [redacted] );
+
+php
+- $auth = array( 'john', 'HIDE' );
++ $auth = array( [redacted], [redacted] );
+
+php
+- wp_remote_get( 'https://john:HIDE@a.example/x' );
++ wp_remote_get( 'https://a.example/x' );
+
+php
+- wp_remote_get( 'https://maps.example/js?key=HIDE&v=3' );
++ wp_remote_get( 'https://maps.example/js?key=[...]&v=3' );
+
+php
+- wp_remote_get( 'https://hooks.zapier.com/hooks/catch/1/HIDE/' );
++ wp_remote_get( 'https://hooks.zapier.com/[redacted]' );
+
+php
+- $config = [ 'apiKey' => 'HIDE', 'region' => 'eu' ];
++ $config = [ 'apiKey' => [redacted], 'region' => 'eu' ];
+
+php
+- putenv( 'ACME_SECRET=HIDE' );
++ putenv( 'ACME_SECRET=[redacted]' );
+
+php
+- $x = foo( api_key: 'HIDE', page: 'shown' );
++ $x = foo( api_key: [redacted], page: 'shown' );
+
+php
+- class A { private $license = 'HIDE'; const API_KEY = 'HIDE'; public $name = 'shown'; }
++ class A { private $license = [redacted]; const API_KEY = [redacted]; public $name = 'shown'; }
+
+js
+- var apiKey = 'HIDE', a = 'shown';
++ var apiKey = [redacted], a = 'shown';
+
+js
+- const token = window.t || 'HIDE';
++ const token = window.t || [redacted];
+
+js
+- fetch( u, { headers: { 'X-Api-Key': 'HIDE', Authorization: `Bearer HIDE` }, mode: 'cors' } );
++ fetch( u, { headers: { 'X-Api-Key': [redacted], Authorization: [redacted] }, mode: 'cors' } );
+
+js
+- let c = { client_secret: "HIDE", scope: 'read' };
++ let c = { client_secret: [redacted], scope: 'read' };
+
+js
+- xhr.setRequestHeader( 'Authorization', 'Basic ' + btoa( 'john:HIDE' ) );
++ xhr.setRequestHeader( 'Authorization', [redacted] + btoa( [redacted] ) );
+
+js
+- var tokens = { live: 'HIDE' }, a = 'shown';
++ var tokens = { live: [redacted] }, a = 'shown';
+
+js
+- var a = `${ go( '`' ) }`, token = 'HIDE';
++ var a = `${ go( '`' ) }`, token = [redacted];
+
+js
+- go( `https://hooks.example.com/catch/1/HIDE`, 'shown' );
++ go( `https://hooks.example.com/[redacted]`, 'shown' );
+
+js
+- data.token = 'HIDE';
++ data.token = [redacted];
+
+js
+- localStorage.setItem( 'token', 'HIDE' );
++ localStorage.setItem( 'token', [redacted] );
+
+js
+- // apiKey: 'HIDE'
++ // apiKey: [redacted]
+
+js
+- if ( password == 'HIDE' ) { }
++ if ( password == [redacted] ) { }
+
+html
+- <input name="api_key" value="HIDE" class="x"><p>Don't</p><script>var token = 'HIDE'; var b = "it's";</script>
++ <input name="api_key" value="[redacted]" class="x"><p>Don't</p><script>var token = [redacted]; var b = "it's";</script>
+
+html
+- <meta name="acme-token" content="HIDE"><?php $token = 'HIDE'; ?><p class="shown">Password: </p>
++ <meta name="acme-token" content="[redacted]"><?php $token = [redacted]; ?><p class="shown">Password: </p>
+
+html
+- <script>var t = { apiKey: 'HIDE', user: '<?php echo esc_js( $u ); ?>' };</script>
++ <script>var t = { apiKey: [redacted], user: '<?php echo esc_js( $u ); ?>' };</script>
+
+php
+  $api_key = get_option( 'acme_api_key' ); $password = $_POST['pass'];
+
+php
+  add_filter( 'gform_webhooks_request_data', 'my_callback', 10, 4 );
+
+php
+  add_filter( 'gform_webhooks_request_data', function ( $d ) { $d['status'] = 'Approved'; return array( 'a' => 'b' ); } );
+
+php
+  if ( in_array( $field->type, array( 'password', 'my_type', 'captcha' ), true ) ) { return 'shown'; }
+
+php
+  $args = array( 'key' => '3', 'value' => 'Approved', 'meta_key' => '_date', 'compare' => '>=' );
+
+php
+  if ( 'valid' === $license_status && $license_status !== 'expired' ) { $a = 'shown'; }
+
+php
+  if ( $field->type === 'password' || 'password' === $field['type'] ) { $a = 'shown'; }
+
+php
+  $wpdb->get_results( "SELECT * FROM {$wpdb->prefix}gf_entry WHERE status = 'active'" ); return $z;
+
+php
+  $id = 'gform_field_value_12_3'; $f = 'getFormEntryById2ForUser'; $u = '65a1b2c3d4e5f';
+
+php
+  preg_match( '/^foo\/bar\d+$/', $a ); $b = 'a\'b'; $c = '%2$s &amp; %s'; preg_match( '/\/?page=(\d+)/', $u );
+
+php
+  add_filter( 'acme/view/query', array( 'Acme\View', 'query' ), 10, 2 );
+
+php
+  $d = 10 / 2 / 1; $e = Face::add( $d ); $u = 'https://www.example.com/docs/page/';
+
+php
+  $u = 'https://api.example.com/v1/list?form_id=' . $id . '&status=active';
+
+php
+  // don't touch: it's 'fine'
+
+php
+  switch ( $t ) { case 'password': $label = 'Enter it'; break; case 'a': $x = 'shown'; }
+
+php
+  $label = __( 'Password', 'acme' ); $fields['password']['label'] = 'Your password'; $token_type = 'bearer';
+
+php
+  if ( isset( $_POST['password'] ) && 'open' === $x ) { echo 'shown'; }
+
+php
+  acme_log( $password, 'shown' ); $f = array( 'password' => array( 'icon' => 'lock-2', 'label' => 'Your password' ) );
+
+php
+  $passing_score = 70; $passed = 'Good'; $sorted_keys = 'x'; $author = 'Jane';
+
+php
+  function acme_total( $entry, $key = 'total' ) { ?> <p class="a">It's <b><?php echo $entry['a']; ?></b></p> <?php return 'shown'; }
+
+php
+  wp_enqueue_script( 'password-strength-meter', 'x.js', array( 'jquery' ), '1.2.3', true );
+
+php
+  $html = '<div class="gv-table" id="a">' . $b . '</div>'; $t = date( 'Y-m-d', 1700000000 );
+
+php
+  $x = $a ? 'one' : 'two'; $y = $m['key'] ?? 'shown'; $s = "Hello {$n['a']}, {$n["b"]}"; $z = 'shown';
+
+js
+  data.token = null; let token = null; const t = getToken( 'x' ); var a = 'shown';
+
+js
+  s = s.replace( /'/g, "x" ).replace( /[/"]/, 'y' ); var a = 'shown';
+
+js
+  jQuery( document ).on( 'gform_post_render', function ( e, id ) { $( '#input_5_3' ).val( 'shown' ); } );
+
+js
+  gform.addFilter( 'gform_datepicker_options_pre_init', function( o, f ) { o.minDate = 0; return o; } );
+
+js
+  var b = 4 / 2, c = `Hi ${ name }, it's`, d = a ? 'x' : 'y'; // it's fine
+
+js
+  if ( e.key === 'Enter' ) { go( 'shown' ); }
+
+css
+  input[type="password"]:focus { color: red; } .elementor-element-1a2b3c4d5e6f7a8b9c { background: url(https://a.example/x.png?ver=2); }
+

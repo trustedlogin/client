@@ -1,0 +1,188 @@
+<?php
+/**
+ * What the cleaner takes out of the code of a site, and what it leaves.
+ *
+ * @package TrustedLogin\Client
+ */
+
+use TrustedLogin\Agent\LogCleaner;
+use TrustedLogin\Agent\SecretName;
+use TrustedLogin\Tests\Helpers\AgentTestCase;
+
+require_once __DIR__ . '/Helpers/AgentTestCase.php';
+
+/**
+ * @group agent
+ */
+class TrustedLoginAgentCodeCleaningTest extends AgentTestCase {
+
+	protected $has_tables = false;
+
+	private function cleaner( array $secrets = array( 'S3cret-Value' ) ) {
+		return new LogCleaner( '/srv/site/', '/srv/site/wp-content', $secrets, array( 'shop_db' ) );
+	}
+
+	/**
+	 * The cases in data-agent-code.txt.
+	 *
+	 * @param bool $is_private Those with something to take out, or those that stay.
+	 *
+	 * @return array[]
+	 */
+	private function cases( $is_private ) {
+		preg_match_all( $is_private ? '/^(\w+)\n- (.*)\n\+ (.*)$/m' : '/^(\w+)\n  (.*)$/m', file_get_contents( __DIR__ . '/data-agent-code.txt' ), $cases, PREG_SET_ORDER );
+
+		return array_column( array_map( 'array_slice', $cases, array_fill( 0, count( $cases ), 1 ) ), null, 1 );
+	}
+
+	public function private_code() {
+		return $this->cases( true );
+	}
+
+	/**
+	 * @dataProvider private_code
+	 */
+	public function test_takes_keys_out_of_code( $language, $code, $expected ) {
+		$cleaned = $this->cleaner()->code( $code, $language );
+
+		$this->assertSame( $expected, $cleaned['code'] );
+		$this->assertStringNotContainsString( 'HIDE', $cleaned['code'] );
+		$this->assertFalse( $cleaned['is_cut'] );
+	}
+
+	public function useful_code() {
+		return $this->cases( false );
+	}
+
+	/**
+	 * @dataProvider useful_code
+	 */
+	public function test_leaves_what_the_code_does( $language, $code ) {
+		$this->assertSame( $code, $this->cleaner()->code( $code, $language )['code'] );
+	}
+
+	public function test_a_key_that_is_cut_in_half_is_left_out() {
+		$cleaned = $this->cleaner()->code( str_repeat( ' ', LogCleaner::CODE_LIMIT - 8 ) . 'x7Kp9LmQ2vRt5WzNa', 'php' );
+
+		$this->assertSame( array( '', true ), array( trim( $cleaned['code'] ), $cleaned['is_cut'] ), 'A part of a key does not look like one.' );
+	}
+
+	public function test_reads_code_over_several_lines() {
+		$code = array(
+			"\$headers = array( 'X-Api-Key: ' . \$this->key );\nif ( \$total > 100 ) {\n\t\$x = 'done';\n}\nrun( \$x );" => null,
+			"// don't\n\$a = 'b';\n/*\n * It's here.\n */\n\$c = 'd';" => null,
+			"\$token\n\t= // it's here\n\t'HIDE';"  => "\$token\n\t= // it's here\n\t[redacted];",
+			"\$secret = <<<'END'\nHIDE\nHIDE\nEND;\n\$b = 'c';" => "\$secret = [redacted];\n\$b = 'c';",
+			"\$a = <<<HTML\n<input name=\"token\" value=\"HIDE\">\nHTML;\n\$b = 'c';" => "\$a = <<<HTML\n<input name=\"token\" value=\"[redacted]\">\nHTML;\n\$b = 'c';",
+			"/**\n * @var string \$api_key = 'HIDE'\n * password: HIDE\n */" => "/**\n * @var string \$api_key = [redacted]\n * password: [redacted]\n */",
+			"\$token = \"HIDE"                       => '$token = [redacted]',
+			"\$k = '-----BEGIN PRIVATE KEY-----\n" . str_repeat( "SElERUhJREU\n", 9 ) . "-----END PRIVATE KEY-----'; \$b = 'c';" => "\$k = '[redacted]'; \$b = 'c';",
+			"\$start = '-----BEGIN PRIVATE KEY-----';\nrun( \$start );" => null,
+		);
+
+		foreach ( $code as $given => $expected ) {
+			$this->assertSame( $expected ?? $given, $this->cleaner()->code( $given, 'php' )['code'] );
+		}
+
+		// A line of JavaScript can end without a semicolon.
+		$script = "var token = window.t\ngo( 'shown' )";
+		$this->assertSame( $script, $this->cleaner()->code( $script, 'js' )['code'] );
+
+		$this->assertSame( "let token = null\nlet a = 'shown'\ntoken = [redacted]\na = 'shown'", $this->cleaner()->code( "let token = null\nlet a = 'shown'\ntoken = 'HIDE'\na = 'shown'", 'js' )['code'], 'A line can end a statement.' );
+	}
+
+	public function test_other_private_text_is_taken_out() {
+		$code = array(
+			"\$x = 'x7Kp9LmQ2vRt5WzNa';"                => "\$x = '[redacted]';",
+			"mail( 'jane@customer.example' );"          => "mail( '[email]' );",
+			"include '/srv/janedoe/private/x.php';"    => "include '[path]/private/x.php';",
+			"include '/srv/site/wp-content/x.php';"     => "include './wp-content/x.php';",
+			"\$a = 'S3cret-Value'; use_db( 'shop_db' );" => "\$a = '[secret]'; use_db( '[secret]' );",
+			"\$a = 'https://api.example.com/x7Kp9LmQ2vRt5WzNa/send';" => "\$a = 'https://api.example.com/[redacted]/send';",
+			"\$a = 'https://a.example/x/webhook/abc';"  => "\$a = 'https://a.example/x/webhook/[redacted]';",
+			"\$a = 'https://a.example/x?name=a-long-value-1&page=2';" => "\$a = 'https://a.example/x?name=[...]&page=2';",
+		);
+
+		foreach ( $code as $given => $expected ) {
+			$this->assertSame( $expected, $this->cleaner()->code( $given, 'php' )['code'] );
+		}
+	}
+
+	public function names() {
+		$names = array(
+			SecretName::YES   => 'api_key apiKey apiKeyLive ACME_API_KEY X-Api-Key x-functions-key subscription_key consumerKeyId password userPassword user_pass smtp_pass smtppass pw pwd CURLOPT_USERPWD client_secret accessToken Authorization auth auth_token license_key license dsn connection_string Cookie AUTH_SALT private_key site_key credentials recaptcha-secret-key passphrase aws_access_key_id',
+			SecretName::MAYBE => 'lock_key unit_key webhook webhook_url slack_webhook license_saved',
+			SecretName::NO    => 'key keys meta_key sort_key metaKey cache_key field_key author authors keywords passing_score passed bypass compass license_status password_strength token_type cookie_notice monkey passport passenger invalid_token has_password token_url authority description title status TokenException',
+		);
+		$out   = array();
+
+		foreach ( $names as $grade => $list ) {
+			foreach ( explode( ' ', $list ) as $name ) {
+				$out[ $name ] = array( $name, $grade );
+			}
+		}
+
+		return $out;
+	}
+
+	/**
+	 * @dataProvider names
+	 */
+	public function test_knows_the_names_of_credentials( $name, $grade ) {
+		$this->assertSame( $grade, SecretName::grade( $name ) );
+	}
+
+	public function test_a_name_that_can_be_one_hides_only_what_is_not_words() {
+		$this->assertSame( "\$lock_key = 'my_lock'; \$lock_key = [redacted]; \$webhook = [redacted];", $this->cleaner()->code( "\$lock_key = 'my_lock'; \$lock_key = 'a1b2'; \$webhook = 'https://a.example/in';", 'php' )['code'] );
+		$this->assertSame( SecretName::NO, SecretName::grade( 'Enter the password of your account' ), 'A sentence is no name.' );
+	}
+
+	public function test_a_database_password_that_is_a_word_does_not_hide_a_name() {
+		$this->assertSame( "\$[secret] = [redacted]; \$db_[secret]_old = [redacted];", $this->cleaner( array( 'password' ) )->code( "\$password = 'HIDE'; \$db_password_old = 'HIDE';", 'php' )['code'] );
+	}
+
+	public function test_long_code_is_cut_and_a_key_there_is_still_known() {
+		$code    = str_repeat( "echo 1;\n", (int) ( LogCleaner::CODE_LIMIT / 8 ) - 2 ) . "\$token =\n'" . str_repeat( 'HIDE ', 20 );
+		$cleaned = $this->cleaner()->code( $code, 'php' );
+
+		$this->assertTrue( $cleaned['is_cut'] );
+		$this->assertStringEndsWith( "echo 1;\n\$token =\n[redacted]", $cleaned['code'] );
+		$this->assertStringNotContainsString( 'HIDE', $cleaned['code'] );
+	}
+
+	public function test_text_with_a_broken_character_is_not_lost() {
+		$this->assertStringContainsString( "';\n\$b = 'c';", $this->cleaner()->code( "\$a = 'Caf\xe9';\n\$b = 'c';", 'php' )['code'] );
+		$this->assertStringEndsWith( ' and more', $this->cleaner()->field( "Caf\xe9 and more" ) );
+	}
+
+	public function test_code_that_a_pattern_fails_on_is_left_out() {
+		// Taking away half of a character breaks the text, and patterns fail on broken text.
+		$this->assertNull( $this->cleaner( array( "\xA9" ) )->code( "\$token = 'é';", 'php' ) );
+		$this->assertNull( $this->cleaner( array( "\xA9" ) )->field( 'é' ) );
+	}
+
+	public function slow_code() {
+		$code = array();
+
+		foreach ( array( "\$token = '", '$token = "\\"', "\$token = <<<A\nx\n", 'token=', "'a' === ", "'", '$tokens=[', 'aB3', '/home/a', "'a' . ", 'https://hook/', 'https://a(b) ', 'token ', 'x', '\\', '(', 'https://', '`${', '`${`', '`', "`\${'", '/[', 'a=/', '<script>', '<?', '?>', '<input name=', 'Authorization: ', '"a":"b",', '-----BEGIN PRIVATE KEY-----' ) as $part ) {
+			$code[ $part ] = array( str_repeat( $part, (int) ( LogCleaner::CODE_LIMIT / strlen( $part ) ) ) );
+		}
+
+		return $code;
+	}
+
+	/**
+	 * @dataProvider slow_code
+	 */
+	public function test_is_fast_with_any_code( $code ) {
+		$started = microtime( true );
+
+		foreach ( array( 'php', 'js', 'html' ) as $language ) {
+			$this->assertNotNull( $this->cleaner()->code( '$token = ' . $code, $language ) );
+		}
+
+		$this->cleaner()->field( $code );
+
+		$this->assertLessThan( 2, microtime( true ) - $started );
+	}
+}
