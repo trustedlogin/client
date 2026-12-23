@@ -9,7 +9,7 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"POT-Creation-Date: 2026-12-22T08:16:15+00:00\n"
+"POT-Creation-Date: 2026-12-23T20:31:17+00:00\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "X-Generator: WP-CLI 2.12.0\n"
 "X-Domain: trustedlogin\n"
@@ -35,25 +35,25 @@ msgid "Grant Support Access"
 msgstr ""
 
 #. translators: 1: site name, 2: vendor name.
-#: src/Agent/Agent.php:542
+#: src/Agent/Agent.php:545
 #, php-format
 msgid "[%1$s] AI agent access for %2$s has ended"
 msgstr ""
 
 #. translators: 1: vendor name, 2: site address, 3: date and time.
-#: src/Agent/Agent.php:546
+#: src/Agent/Agent.php:549
 #, php-format
 msgid "AI agent access for %1$s on %2$s ended on %3$s."
 msgstr ""
 
 #. translators: %s: why access ended.
-#: src/Agent/Agent.php:548
+#: src/Agent/Agent.php:551
 #, php-format
 msgid "Reason: %s"
 msgstr ""
 
 #. translators: %d: number of calls.
-#: src/Agent/Agent.php:550
+#: src/Agent/Agent.php:553
 #, php-format
 msgid "%d call was made."
 msgid_plural "%d calls were made."
@@ -61,168 +61,180 @@ msgstr[0] ""
 msgstr[1] ""
 
 #. translators: %s: support reference.
-#: src/Agent/Agent.php:555
+#: src/Agent/Agent.php:558
 #, php-format
 msgid "Support reference: %s"
 msgstr ""
 
 #. translators: %s: page address.
-#: src/Agent/Agent.php:559
+#: src/Agent/Agent.php:562
 #, php-format
 msgid "Every call is listed in the call log on the support access page: %s"
 msgstr ""
 
-#: src/Agent/Agent.php:608
+#: src/Agent/Agent.php:611
 msgid "an administrator of this site ended it"
 msgstr ""
 
-#: src/Agent/Agent.php:609
+#: src/Agent/Agent.php:612
 msgid "a support login on this site ended it"
 msgstr ""
 
-#: src/Agent/Agent.php:610
+#: src/Agent/Agent.php:613
 msgid "the time allowed ran out"
 msgstr ""
 
-#: src/Agent/Agent.php:611
-#: src/Agent/CallLog.php:410
+#: src/Agent/Agent.php:614
+#: src/Agent/CallLog.php:416
 msgid "all allowed calls were used"
 msgstr ""
 
-#: src/Agent/Agent.php:612
-#: src/Agent/CallLog.php:411
+#: src/Agent/Agent.php:615
+#: src/Agent/CallLog.php:417
 msgid "all allowed requests were used"
 msgstr ""
 
-#: src/Agent/Agent.php:613
+#: src/Agent/Agent.php:616
 msgid "support access ended"
 msgstr ""
 
-#: src/Agent/Agent.php:614
+#: src/Agent/Agent.php:617
 msgid "the support team ended it"
 msgstr ""
 
-#: src/Agent/Agent.php:615
+#: src/Agent/Agent.php:618
 msgid "new agent access replaced it"
 msgstr ""
 
-#: src/Agent/Agent.php:616
+#: src/Agent/Agent.php:619
 msgid "it could not be sent to the support team"
 msgstr ""
 
-#: src/Agent/Agent.php:617
+#: src/Agent/Agent.php:620
 msgid "the support team's signing key was revoked"
 msgstr ""
 
 #. translators: %s: site address.
-#: src/Agent/Agent.php:837
+#: src/Agent/Agent.php:840
 #, php-format
 msgid "AI agents can only reach a site with an address that starts with https://. The address of this site is %s."
 msgstr ""
 
 #. translators: 1: site address, 2: WordPress address.
-#: src/Agent/Agent.php:842
+#: src/Agent/Agent.php:845
 #, php-format
 msgid "AI agents need the site and WordPress to be on the same domain. Here they are %1$s and %2$s. If you can also log in at %1$s, grant access from there."
 msgstr ""
 
 #. translators: %s: site address.
-#: src/Agent/Agent.php:847
+#: src/Agent/Agent.php:850
 #, php-format
 msgid "AI agents can only reach a domain made of the letters a to z, numbers, dots and hyphens. The address of this site is %s."
 msgstr ""
 
 #. translators: %s: site address.
-#: src/Agent/Agent.php:854
+#: src/Agent/Agent.php:857
 #, php-format
 msgid "AI agents can't reach a domain that ends in a dot or a number. The address of this site is %s."
 msgstr ""
 
 #. translators: %s: site address.
-#: src/Agent/Agent.php:860
+#: src/Agent/Agent.php:863
 #, php-format
 msgid "AI agents can only reach a site on port 443 or 8080. The address of this site is %s."
 msgstr ""
 
-#: src/Agent/Agent.php:875
+#: src/Agent/Agent.php:878
 msgid "The support team has not said which AI service reads the results."
 msgstr ""
 
-#: src/Agent/Agent.php:913
+#: src/Agent/Agent.php:916
 msgid "This site no longer offers one of the requested actions."
 msgstr ""
 
-#: src/Agent/Agent.php:920
+#: src/Agent/Agent.php:923
 msgid "Choose at least one action to allow."
 msgstr ""
 
-#: src/Agent/Agent.php:987
+#: src/Agent/Agent.php:990
 msgid "This site could not get the support team's signing key. Try again in a few minutes."
 msgstr ""
 
-#: src/Agent/Agent.php:999
+#: src/Agent/Agent.php:1002
 msgid "The support team has no active signing key."
 msgstr ""
 
-#: src/Agent/Agent.php:1124
+#: src/Agent/Agent.php:1127
 msgid "Support access is not active."
 msgstr ""
 
-#: src/Agent/Agent.php:1209
+#: src/Agent/Agent.php:1212
 msgid "TrustedLogin could not store the AI agent access, so agents can't use this site. Support access works. You can allow the agent again later."
 msgstr ""
 
-#: src/Agent/Agent.php:1258
+#: src/Agent/Agent.php:1261
 msgid "AI agent access ended, because this site could not send it to the support team again. Support access works. You can allow the agent again."
 msgstr ""
 
 #. translators: %s: the reason.
-#: src/Agent/Agent.php:1299
+#: src/Agent/Agent.php:1302
 #, php-format
 msgid "AI agent access was not added: %s"
 msgstr ""
 
-#: src/Agent/Agent.php:1388
+#: src/Agent/Agent.php:1391
 msgid "This site no longer offers any of the allowed actions."
 msgstr ""
 
-#: src/Agent/Agent.php:1483
+#: src/Agent/Agent.php:1486
 msgid "The actions you ticked are too large to send to the support team together. Untick one or more of them."
 msgstr ""
 
-#: src/Agent/Agent.php:1649
+#: src/Agent/Agent.php:1652
 msgid "The vendor encryption key is not valid."
 msgstr ""
 
-#: src/Agent/Builtins.php:36
+#: src/Agent/Builtins.php:39
 msgid "Read the site environment"
 msgstr ""
 
-#: src/Agent/Builtins.php:37
+#: src/Agent/Builtins.php:40
 msgid "WordPress, PHP and database versions, debug settings, PHP limits, HTTPS, permalinks, cache drop-ins and a fixed list of PHP extensions. No paths, hosts, keys or user data."
 msgstr ""
 
-#: src/Agent/Builtins.php:47
+#: src/Agent/Builtins.php:50
 msgid "List plugins and themes"
 msgstr ""
 
-#: src/Agent/Builtins.php:49
+#: src/Agent/Builtins.php:52
 msgid "Plugins that run on this site with version, auto-update state and available updates as last checked, must-use plugins, drop-ins, and the active theme."
 msgstr ""
 
-#: src/Agent/Builtins.php:50
+#: src/Agent/Builtins.php:53
 msgid "Installed plugins with version, active and auto-update state, available updates as last checked, must-use plugins, drop-ins, and the active theme."
 msgstr ""
 
-#: src/Agent/Builtins.php:63
+#: src/Agent/Builtins.php:66
+msgid "Read the Site Health report"
+msgstr ""
+
+#: src/Agent/Builtins.php:67
+msgid "The information under Tools > Site Health > Info: WordPress, server, database, themes, plugins, settings in wp-config.php, and what some other plugins add to it. Fields marked as private are left out, and the rest is cleaned of secrets, server folders and personal data."
+msgstr ""
+
+#: src/Agent/Builtins.php:68
+msgid "Other plugins can add their own data to this report. It is cleaned before leaving your site, but cleaning cannot be perfect. The agent's AI provider will read it."
+msgstr ""
+
+#: src/Agent/Builtins.php:78
 msgid "Read recent PHP errors"
 msgstr ""
 
-#: src/Agent/Builtins.php:64
+#: src/Agent/Builtins.php:79
 msgid "Recent errors, warnings and notices from this site's PHP error log, cleaned of secrets, server folders and personal data. If several sites share the log, errors that do not name a file of this site are left out and counted."
 msgstr ""
 
-#: src/Agent/Builtins.php:65
+#: src/Agent/Builtins.php:80
 msgid "Error messages can include visitor data. They are cleaned before leaving your site, but cleaning cannot be perfect. The agent's AI provider will read them."
 msgstr ""
 
@@ -247,261 +259,299 @@ msgid "Result"
 msgstr ""
 
 #. translators: %d: number of requests.
-#: src/Agent/CallLog.php:96
+#: src/Agent/CallLog.php:102
 #, php-format
 msgid "%d more refused request was counted and is not listed."
 msgid_plural "%d more refused requests were counted and are not listed."
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/Agent/CallLog.php:160
+#: src/Agent/CallLog.php:166
 msgid "Newer"
 msgstr ""
 
-#: src/Agent/CallLog.php:163
+#: src/Agent/CallLog.php:169
 msgid "Older"
 msgstr ""
 
 #. translators: 1: number of the first row, 2: number of the last row, 3: number of rows.
-#: src/Agent/CallLog.php:168
+#: src/Agent/CallLog.php:174
 #, php-format
 msgid "%1$s to %2$s of %3$s"
 msgstr ""
 
 #. translators: %s: number of a WordPress user who no longer exists.
-#: src/Agent/CallLog.php:228
+#: src/Agent/CallLog.php:234
 #, php-format
 msgid "Deleted user %s"
 msgstr ""
 
 #. translators: %s: name of a support login.
-#: src/Agent/CallLog.php:232
+#: src/Agent/CallLog.php:238
 #, php-format
 msgid "%s (support login)"
 msgstr ""
 
 #. translators: %s: name of a person.
-#: src/Agent/CallLog.php:236
+#: src/Agent/CallLog.php:242
 #, php-format
 msgid "%s (support team)"
 msgstr ""
 
 #. translators: %s: number of a person.
-#: src/Agent/CallLog.php:238
+#: src/Agent/CallLog.php:244
 #, php-format
 msgid "Support team member %s"
 msgstr ""
 
 #. translators: %s: name of an automated support agent.
-#: src/Agent/CallLog.php:243
+#: src/Agent/CallLog.php:249
 #, php-format
 msgid "%s (bot)"
 msgstr ""
 
 #. translators: %s: ID of an automated support agent.
-#: src/Agent/CallLog.php:245
+#: src/Agent/CallLog.php:251
 #, php-format
 msgid "Support bot %s"
 msgstr ""
 
 #. translators: 1: an automated support agent, 2: name of the person at the vendor who approved it.
-#: src/Agent/CallLog.php:250
+#: src/Agent/CallLog.php:256
 #, php-format
 msgid "%1$s, approved by %2$s"
 msgstr ""
 
-#: src/Agent/CallLog.php:253
+#: src/Agent/CallLog.php:259
 msgid "This site"
 msgstr ""
 
-#: src/Agent/CallLog.php:266
+#: src/Agent/CallLog.php:272
 msgid "AI agent access allowed"
 msgstr ""
 
-#: src/Agent/CallLog.php:267
+#: src/Agent/CallLog.php:273
 msgid "The agent started a run"
 msgstr ""
 
-#: src/Agent/CallLog.php:268
+#: src/Agent/CallLog.php:274
 msgid "AI agent access paused"
 msgstr ""
 
-#: src/Agent/CallLog.php:269
+#: src/Agent/CallLog.php:275
 msgid "AI agent access resumed"
 msgstr ""
 
-#: src/Agent/CallLog.php:270
+#: src/Agent/CallLog.php:276
 msgid "AI agent access ended"
 msgstr ""
 
 #. translators: %s: names and values that a request held.
-#: src/Agent/CallLog.php:281
+#: src/Agent/CallLog.php:287
 #, php-format
 msgid "Asked for: %s"
 msgstr ""
 
-#: src/Agent/CallLog.php:298
+#: src/Agent/CallLog.php:304
 msgid "End AI agent access"
 msgstr ""
 
-#: src/Agent/CallLog.php:337
+#: src/Agent/CallLog.php:343
 msgid "Running, or stopped before it finished"
 msgstr ""
 
 #. translators: 1: vendor name, 2: size, such as 2 KB.
-#: src/Agent/CallLog.php:341
+#: src/Agent/CallLog.php:347
 #, php-format
 msgid "Sent to %1$s (%2$s)"
 msgstr ""
 
 #. translators: %s: why nothing was sent.
-#: src/Agent/CallLog.php:344
+#: src/Agent/CallLog.php:350
 #, php-format
 msgid "Nothing sent: %s"
 msgstr ""
 
 #. translators: %s: why a request was refused.
-#: src/Agent/CallLog.php:347
+#: src/Agent/CallLog.php:353
 #, php-format
 msgid "Refused: %s"
 msgstr ""
 
-#: src/Agent/CallLog.php:349
+#: src/Agent/CallLog.php:355
 msgid "Counted as one support login"
 msgstr ""
 
-#: src/Agent/CallLog.php:379
+#: src/Agent/CallLog.php:385
 msgid "paused on this page"
 msgstr ""
 
-#: src/Agent/CallLog.php:380
+#: src/Agent/CallLog.php:386
 msgid "no agent activity"
 msgstr ""
 
-#: src/Agent/CallLog.php:381
+#: src/Agent/CallLog.php:387
 msgid "several requests stopped before they finished"
 msgstr ""
 
-#: src/Agent/CallLog.php:395
+#: src/Agent/CallLog.php:401
 msgid "this site could not check the signing key of the support team"
 msgstr ""
 
-#: src/Agent/CallLog.php:396
+#: src/Agent/CallLog.php:402
 msgid "the action did not return what it promised"
 msgstr ""
 
-#: src/Agent/CallLog.php:397
+#: src/Agent/CallLog.php:403
 msgid "the plugin did not allow it"
 msgstr ""
 
-#: src/Agent/CallLog.php:400
+#: src/Agent/CallLog.php:406
 msgid "a value in the request was missing or wrong"
 msgstr ""
 
-#: src/Agent/CallLog.php:401
+#: src/Agent/CallLog.php:407
 msgid "this site does not offer this action"
 msgstr ""
 
-#: src/Agent/CallLog.php:402
+#: src/Agent/CallLog.php:408
 msgid "the action has changed since you allowed it"
 msgstr ""
 
-#: src/Agent/CallLog.php:403
+#: src/Agent/CallLog.php:409
 msgid "you did not allow access for this kind of user"
 msgstr ""
 
-#: src/Agent/CallLog.php:404
+#: src/Agent/CallLog.php:410
 msgid "you did not allow this action"
 msgstr ""
 
-#: src/Agent/CallLog.php:405
+#: src/Agent/CallLog.php:411
 msgid "access was paused"
 msgstr ""
 
-#: src/Agent/CallLog.php:406
+#: src/Agent/CallLog.php:412
 msgid "access had ended"
 msgstr ""
 
-#: src/Agent/CallLog.php:407
+#: src/Agent/CallLog.php:413
 msgid "the same request arrived twice"
 msgstr ""
 
-#: src/Agent/CallLog.php:408
+#: src/Agent/CallLog.php:414
 msgid "too many requests in one minute"
 msgstr ""
 
-#: src/Agent/CallLog.php:409
+#: src/Agent/CallLog.php:415
 msgid "the site was busy"
 msgstr ""
 
-#: src/Agent/CallLog.php:412
+#: src/Agent/CallLog.php:418
 msgid "the site was not ready for agents"
 msgstr ""
 
-#: src/Agent/CallLog.php:413
+#: src/Agent/CallLog.php:419
 msgid "TrustedLogin did not confirm the run"
 msgstr ""
 
-#: src/Agent/CallLog.php:414
+#: src/Agent/CallLog.php:420
 msgid "the support team had not confirmed the start of this run yet"
 msgstr ""
 
-#: src/Agent/CallLog.php:415
+#: src/Agent/CallLog.php:421
 msgid "TrustedLogin had no login waiting for this run"
 msgstr ""
 
-#: src/Agent/CallLog.php:418
+#: src/Agent/CallLog.php:424
 msgid "a safety check failed"
 msgstr ""
 
-#: src/Agent/CallLog.php:419
+#: src/Agent/CallLog.php:425
 msgid "the action took too long"
 msgstr ""
 
-#: src/Agent/CallLog.php:420
+#: src/Agent/CallLog.php:426
 msgid "the action stopped before it finished"
 msgstr ""
 
-#: src/Agent/CallLog.php:421
+#: src/Agent/CallLog.php:427
 msgid "the action failed with an error"
 msgstr ""
 
-#: src/Agent/CallLog.php:424
+#: src/Agent/CallLog.php:430
 msgid "the result held a secret of this site"
 msgstr ""
 
-#: src/Agent/CallLog.php:425
+#: src/Agent/CallLog.php:431
 msgid "the result was too large"
 msgstr ""
 
-#: src/Agent/CallLog.php:426
+#: src/Agent/CallLog.php:432
 msgid "the action tried to change the database"
 msgstr ""
 
-#: src/Agent/CallLog.php:427
+#: src/Agent/CallLog.php:433
 msgid "the action tried to use another site of the network"
 msgstr ""
 
-#: src/Agent/CallLog.php:428
+#: src/Agent/CallLog.php:434
 msgid "the action tried to send text outside its result"
 msgstr ""
 
 #. translators: %s: error code of a plugin.
-#: src/Agent/CallLog.php:441
+#: src/Agent/CallLog.php:447
 #, php-format
 msgid "the action reported an error (%s)"
+msgstr ""
+
+#. translators: %s: name of a plugin.
+#: src/Agent/CustomCode.php:148
+#, php-format
+msgid "List custom code that changes %s"
+msgstr ""
+
+#. translators: %s: starts of names of hooks, words and folders.
+#: src/Agent/CustomCode.php:151
+#, php-format
+msgid "Functions of your theme, other plugins and snippets that change this plugin, and templates your theme replaces: their names, files and titles. Not the code. It looks for: %s."
+msgstr ""
+
+#: src/Agent/CustomCode.php:220
+msgid "Read that custom code"
+msgstr ""
+
+#: src/Agent/CustomCode.php:221
+msgid "The code of the functions, templates and snippets in the list. From your theme, must-use plugins and snippet plugins, not from other plugins."
+msgstr ""
+
+#: src/Agent/CustomCode.php:222
+msgid "Code can hold keys and passwords. They are removed before the code leaves your site, but one with an unusual name can be missed. The agent's AI provider will read the code."
+msgstr ""
+
+#: src/Agent/Description.php:141
+msgid "this plugin"
+msgstr ""
+
+#: src/Agent/Description.php:178
+msgid "What the agent reads here can include personal data, or say something about your business. It is cleaned before leaving your site, but cleaning cannot be perfect. The agent's AI provider will read it."
+msgstr ""
+
+#. translators: 1: names of settings. 2: how many more there are.
+#: src/Agent/Fields.php:177
+#, php-format
+msgid "%1$s and %2$d more"
 msgstr ""
 
 #: src/Agent/Grants.php:187
 msgid "Agent access would already be over."
 msgstr ""
 
-#: src/Agent/Grants.php:236
+#: src/Agent/Grants.php:235
 #: src/Agent/Link.php:113
 msgid "This access request has already been used on this site."
 msgstr ""
 
-#: src/Agent/Grants.php:237
+#: src/Agent/Grants.php:318
 msgid "This site could not save the access. Try again in a few minutes."
 msgstr ""
 
@@ -521,6 +571,34 @@ msgstr ""
 
 #: src/Agent/Link.php:108
 msgid "This access request asks for an action this site does not offer. Ask the support team for a new link."
+msgstr ""
+
+#. translators: %s: a type of content on the site, such as Forms.
+#: src/Agent/Objects.php:94
+#, php-format
+msgid "Read %s"
+msgstr ""
+
+#. translators: %s: names of fields, such as Layout, Rules.
+#: src/Agent/Objects.php:96
+#, php-format
+msgid "A list with titles, status and dates. Of each one also: %s."
+msgstr ""
+
+#. translators: %s: name of a plugin.
+#: src/Agent/Objects.php:175
+#, php-format
+msgid "Read the settings of %s"
+msgstr ""
+
+#. translators: %s: names of settings.
+#: src/Agent/Objects.php:177
+#, php-format
+msgid "These settings: %s."
+msgstr ""
+
+#: src/Agent/Objects.php:206
+msgid "Of others that are stored with them, only the name."
 msgstr ""
 
 #: src/Agent/Screen.php:456
@@ -635,184 +713,190 @@ msgstr ""
 msgid "Pause after %s without use, counted from the agent's first action"
 msgstr ""
 
-#: src/Agent/Screen.php:821
+#. translators: %s: vendor name.
+#: src/Agent/Screen.php:830
+#, php-format
+msgid "What the agent can read of %s"
+msgstr ""
+
+#: src/Agent/Screen.php:853
 msgid "This action can return sensitive information. It is not selected unless you select it."
 msgstr ""
 
 #. translators: 1: field name, 2: reason the vendor gives.
-#: src/Agent/Screen.php:825
+#: src/Agent/Screen.php:857
 #, php-format
 msgid "Returns %1$s: %2$s"
 msgstr ""
 
 #. translators: %s: vendor name.
-#: src/Agent/Screen.php:880
+#: src/Agent/Screen.php:913
 #, php-format
 msgid "Let %s's support team use an AI agent on this site"
 msgstr ""
 
 #. translators: %s: vendor name.
-#: src/Agent/Screen.php:882
+#: src/Agent/Screen.php:915
 #, php-format
 msgid "Let %s's automated support agent (AI) work on this site"
 msgstr ""
 
 #. translators: %s: vendor name.
-#: src/Agent/Screen.php:884
+#: src/Agent/Screen.php:917
 #, php-format
 msgid "Let %s use an AI agent on this site, run by its support team or automated"
 msgstr ""
 
-#: src/Agent/Screen.php:901
+#: src/Agent/Screen.php:934
 msgid "Choose at least one action the agent can run, or untick the AI agent box."
 msgstr ""
 
-#: src/Agent/Screen.php:905
+#: src/Agent/Screen.php:938
 msgid "Allowing AI agent access..."
 msgstr ""
 
-#: src/Agent/Screen.php:906
+#: src/Agent/Screen.php:939
 msgid "AI agent access was not added. Try again in a few minutes."
 msgstr ""
 
 #. translators: %d: number of hours.
-#: src/Agent/Screen.php:918
+#: src/Agent/Screen.php:951
 #, php-format
 msgid "The agent can only run the actions you allow below, for up to %d hours and never longer than support access. Every request is recorded on the support access page of this site, where you can pause or end agent access at any time."
 msgstr ""
 
-#: src/Agent/Screen.php:922
+#: src/Agent/Screen.php:955
 msgid "This site could not reach its own agent address. A security plugin or a host rule may block agent requests. You can still allow it; requests from outside may work."
 msgstr ""
 
-#: src/Agent/Screen.php:925
+#: src/Agent/Screen.php:958
 msgid "Actions the agent can run"
 msgstr ""
 
-#: src/Agent/Screen.php:928
+#: src/Agent/Screen.php:961
 msgid "Allow AI agent access"
 msgstr ""
 
-#: src/Agent/Screen.php:958
+#: src/Agent/Screen.php:991
 msgid "Agent code:"
 msgstr ""
 
 #. translators: %s: vendor name.
-#: src/Agent/Screen.php:960
+#: src/Agent/Screen.php:993
 #, php-format
 msgid "Send it to support with your access key. The automated support agent needs it to start. Only send it to %s, and never post it in public."
 msgstr ""
 
-#: src/Agent/Screen.php:962
+#: src/Agent/Screen.php:995
 msgid "Copied"
 msgstr ""
 
-#: src/Agent/Screen.php:962
+#: src/Agent/Screen.php:995
 msgid "Copy the agent code"
 msgstr ""
 
-#: src/Agent/Screen.php:1041
+#: src/Agent/Screen.php:1074
 msgid "Access to this site"
 msgstr ""
 
-#: src/Agent/Screen.php:1045
+#: src/Agent/Screen.php:1078
 msgid "Support login"
 msgstr ""
 
 #. translators: %s: date and time.
-#: src/Agent/Screen.php:1049
-#: src/Agent/Screen.php:1078
+#: src/Agent/Screen.php:1082
+#: src/Agent/Screen.php:1111
 #, php-format
 msgid "Expires %s"
 msgstr ""
 
-#: src/Agent/Screen.php:1060
+#: src/Agent/Screen.php:1093
 msgid "Active"
 msgstr ""
 
-#: src/Agent/Screen.php:1061
+#: src/Agent/Screen.php:1094
 msgid "Paused"
 msgstr ""
 
-#: src/Agent/Screen.php:1062
+#: src/Agent/Screen.php:1095
 msgid "Ended"
 msgstr ""
 
 #. translators: 1: Paused or Ended, 2: why.
-#: src/Agent/Screen.php:1069
+#: src/Agent/Screen.php:1102
 #, php-format
 msgid "%1$s: %2$s"
 msgstr ""
 
-#: src/Agent/Screen.php:1075
+#: src/Agent/Screen.php:1108
 msgid "AI agent"
 msgstr ""
 
-#: src/Agent/Screen.php:1075
+#: src/Agent/Screen.php:1108
 msgid "Agent access"
 msgstr ""
 
 #. translators: %s: date and time.
-#: src/Agent/Screen.php:1078
+#: src/Agent/Screen.php:1111
 #, php-format
 msgid "Ran until %s"
 msgstr ""
 
-#: src/Agent/Screen.php:1080
+#: src/Agent/Screen.php:1113
 msgid "Ends with support access"
 msgstr ""
 
 #. translators: 1: calls used, 2: call limit.
-#: src/Agent/Screen.php:1083
+#: src/Agent/Screen.php:1116
 #, php-format
 msgid "%1$d of %2$d calls"
 msgstr ""
 
-#: src/Agent/Screen.php:1088
+#: src/Agent/Screen.php:1121
 msgid "Pause"
 msgstr ""
 
-#: src/Agent/Screen.php:1091
+#: src/Agent/Screen.php:1124
 msgid "Resume"
 msgstr ""
 
-#: src/Agent/Screen.php:1094
+#: src/Agent/Screen.php:1127
 msgid "End"
 msgstr ""
 
 #. translators: %s: support reference.
-#: src/Agent/Screen.php:1100
+#: src/Agent/Screen.php:1133
 #, php-format
 msgid "AI agent access %s"
 msgstr ""
 
 #. translators: %s: date and time.
-#: src/Agent/Screen.php:1102
+#: src/Agent/Screen.php:1135
 #, php-format
 msgid "AI agent access from %s"
 msgstr ""
 
-#: src/Agent/Screen.php:1111
+#: src/Agent/Screen.php:1144
 msgid "AI agent access"
 msgstr ""
 
-#: src/Agent/Screen.php:1124
+#: src/Agent/Screen.php:1157
 msgid "an automated support agent (AI)"
 msgstr ""
 
-#: src/Agent/Screen.php:1125
+#: src/Agent/Screen.php:1158
 msgid "a support team member using an AI agent"
 msgstr ""
 
-#: src/Agent/Screen.php:1126
+#: src/Agent/Screen.php:1159
 msgid "a support team member or an automated support agent (AI)"
 msgstr ""
 
-#: src/Agent/Screen.php:1147
+#: src/Agent/Screen.php:1180
 msgid "Revoke all access"
 msgstr ""
 
-#: src/Agent/Screen.php:1151
+#: src/Agent/Screen.php:1184
 msgid "End all agent access"
 msgstr ""
 
@@ -828,19 +912,19 @@ msgstr ""
 msgid "The database check failed."
 msgstr ""
 
-#: src/Agent/Storage.php:415
+#: src/Agent/Storage.php:414
 msgid "The agent tables could not be created."
 msgstr ""
 
-#: src/Agent/Storage.php:420
+#: src/Agent/Storage.php:419
 msgid "Agent access needs InnoDB database tables, and this site created them with another storage engine."
 msgstr ""
 
-#: src/Agent/Storage.php:425
+#: src/Agent/Storage.php:424
 msgid "Agent access needs the database connection to commit each statement on its own (autocommit), and it is turned off on this site."
 msgstr ""
 
-#: src/Agent/Storage.php:429
+#: src/Agent/Storage.php:428
 msgid "The database on this site did not run the statements agent access depends on."
 msgstr ""
 
@@ -857,17 +941,17 @@ msgstr ""
 msgid "You do not have the ability to create users."
 msgstr ""
 
-#: src/Client.php:454
-#: src/Client.php:667
+#: src/Client.php:453
+#: src/Client.php:666
 msgid "Support access requires a secure (HTTPS) connection. Please enable HTTPS on this site and try again."
 msgstr ""
 
-#: src/Client.php:641
+#: src/Client.php:640
 msgid "Support access has ended. Reload the page to grant it again."
 msgstr ""
 
-#: src/Client.php:696
-#: src/Client.php:719
+#: src/Client.php:695
+#: src/Client.php:718
 msgid "The pending revoke could not be cancelled. Please try again."
 msgstr ""
 
@@ -879,11 +963,11 @@ msgstr ""
 msgid "Support access could not be set up. The plugin's support team's encryption key didn't match the configured fingerprint — please contact them."
 msgstr ""
 
-#: src/Endpoint.php:483
+#: src/Endpoint.php:485
 msgid "Support login could not complete"
 msgstr ""
 
-#: src/Endpoint.php:484
+#: src/Endpoint.php:486
 msgid "Return to your support tool to try again."
 msgstr ""
 
@@ -1416,8 +1500,8 @@ msgid "Support access could not be set up. The plugin's support team's response 
 msgstr ""
 
 #: src/Revoker.php:112
-#: src/SupportUser.php:781
-#: src/SupportUser.php:832
+#: src/SupportUser.php:850
+#: src/SupportUser.php:901
 msgid "The support user was not deleted."
 msgstr ""
 
@@ -1449,20 +1533,20 @@ msgstr ""
 
 #. translators: %s is replaced with the name of the software developer (e.g. "Acme Widgets").
 #: src/SupportRole.php:304
-#: src/SupportUser.php:434
+#: src/SupportUser.php:503
 #, php-format
 msgid "%s Support"
 msgstr ""
 
-#: src/SupportUser.php:291
+#: src/SupportUser.php:286
 msgid "User not created; User with that email already exists"
 msgstr ""
 
-#: src/SupportUser.php:922
-#: src/SupportUser.php:987
+#: src/SupportUser.php:991
+#: src/SupportUser.php:1056
 msgid "The access expiration could not be saved."
 msgstr ""
 
-#: src/SupportUser.php:993
+#: src/SupportUser.php:1062
 msgid "The access expiration could not be rescheduled."
 msgstr ""
