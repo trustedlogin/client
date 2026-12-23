@@ -60,6 +60,13 @@ final class Fields {
 	private $cleaner;
 
 	/**
+	 * What the customer reads for a name, by the whole name.
+	 *
+	 * @var array<string, string>
+	 */
+	private $labels = array();
+
+	/**
 	 * When to stop.
 	 *
 	 * @var float
@@ -69,12 +76,12 @@ final class Fields {
 	/**
 	 * Constructor.
 	 *
-	 * @param array $names `array( 'currency', 'options' => array( 'cache', 'columns' ) )`.
+	 * @param array $names `array( 'currency', 'cache' => 'Caching', 'options' => array( 'columns' => 'Columns' ) )`.
 	 *
 	 * @throws \InvalidArgumentException When the list is not of that kind.
 	 */
 	public function __construct( array $names ) {
-		$this->names = self::normalize( $names );
+		$this->names = $this->normalize( $names );
 		$count       = count( $this->flat() );
 
 		if ( $count > self::MAX_NAMES ) {
@@ -83,24 +90,28 @@ final class Fields {
 	}
 
 	/**
-	 * Checks the list.
+	 * Checks the list, and sets the texts for the customer aside.
 	 *
-	 * @param array $names List.
+	 * @param array  $names  List.
+	 * @param string $before Names above it.
 	 *
 	 * @throws \InvalidArgumentException When it is wrong.
 	 *
 	 * @return array
 	 */
-	private static function normalize( array $names ): array {
+	private function normalize( array $names, string $before = '' ): array {
 		$out = array();
 
 		foreach ( $names as $name => $inner ) {
 			if ( is_int( $name ) && ( is_string( $inner ) || is_int( $inner ) ) && '' !== (string) $inner ) {
 				$out[ (string) $inner ] = null;
 			} elseif ( '' !== $name && is_array( $inner ) && $inner ) {
-				$out[ (string) $name ] = self::normalize( $inner );
+				$out[ (string) $name ] = $this->normalize( $inner, $before . $name . '.' );
+			} elseif ( '' !== $name && is_string( $inner ) && '' !== trim( $inner ) ) {
+				$out[ (string) $name ]           = null;
+				$this->labels[ $before . $name ] = $inner;
 			} else {
-				throw new \InvalidArgumentException( 'Fields are names, or names with a list of the keys to read.' );
+				throw new \InvalidArgumentException( 'Fields are names, names with a text for the customer, or names with a list of the keys to read.' );
 			}
 		}
 
@@ -139,12 +150,26 @@ final class Fields {
 	}
 
 	/**
+	 * Whether only some keys are read of one of the names.
+	 *
+	 * @return bool
+	 */
+	public function has_parts(): bool {
+		return (bool) array_filter( $this->names );
+	}
+
+	/**
 	 * The names in words, for the description of an operation.
 	 *
 	 * @return string
 	 */
 	public function summary(): string {
-		$names = $this->flat();
+		$names = array();
+
+		foreach ( $this->flat() as $name ) {
+			$names[] = $this->labels[ $name ] ?? $name;
+		}
+
 		$shown = implode( ', ', array_slice( $names, 0, 30 ) );
 		$more  = count( $names ) - 30;
 
@@ -169,6 +194,8 @@ final class Fields {
 							'type' => 'string',
 							'enum' => $this->flat(),
 						),
+						// The vendor's text for it, when there is one.
+						'label' => array( 'type' => 'string' ),
 						// Null when it is not set.
 						'value' => array( 'type' => array( 'string', 'integer', 'number', 'boolean', 'null' ) ),
 						// For a list or an object, in place of `value`.
@@ -188,12 +215,14 @@ final class Fields {
 	/**
 	 * Reads the values.
 	 *
-	 * @param callable $get     ( string $name ): mixed. Null when it is not set.
-	 * @param float    $seconds Time to clean them in.
+	 * @param callable $get         ( string $name ): mixed. Null when it is not set.
+	 * @param bool     $is_settings Whether they are settings. An option that holds many settings gives only their
+	 *                              names when the vendor did not list the ones to read.
+	 * @param float    $seconds     Time to clean them in.
 	 *
 	 * @return array{fields: array, not_shown: string[], truncated: bool}
 	 */
-	public function read( callable $get, float $seconds = self::TIME_LIMIT ): array {
+	public function read( callable $get, bool $is_settings = false, float $seconds = self::TIME_LIMIT ): array {
 		$this->cleaner = LogCleaner::for_site();
 		$this->stop_at = microtime( true ) + $seconds;
 
@@ -205,10 +234,27 @@ final class Fields {
 		$bytes  = 0;
 
 		foreach ( $this->names as $name => $inner ) {
-			$this->pick( (string) $name, call_user_func( $get, (string) $name ), $inner, SecretName::NO, $result, $bytes );
+			$value = call_user_func( $get, (string) $name );
+
+			if ( $is_settings && null === $inner && self::has_names( self::to_array( $value ) ) ) {
+				$inner = array();
+			}
+
+			$this->pick( (string) $name, $value, $inner, SecretName::NO, $result, $bytes );
 		}
 
 		return $result;
+	}
+
+	/**
+	 * Whether an array holds values by name, and is no list.
+	 *
+	 * @param array $values Array.
+	 *
+	 * @return bool
+	 */
+	private static function has_names( array $values ): bool {
+		return (bool) array_filter( array_keys( $values ), 'is_string' );
 	}
 
 	/**
@@ -247,17 +293,12 @@ final class Fields {
 		}
 
 		$array = is_scalar( $value ) && ! is_string( $value ) ? array() : self::to_array( $value );
+		$field = array( 'name' => $name ) + ( isset( $this->labels[ $name ] ) ? array( 'label' => $this->labels[ $name ] ) : array() );
 
 		try {
-			$field = $array
-				? array(
-					'name' => $name,
-					'json' => (string) wp_json_encode( $this->clean( $grade, $array, 0 ), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ),
-				)
-				: array(
-					'name'  => $name,
-					'value' => is_scalar( $value ) ? $this->clean( $grade, $value, 0 ) : null,
-				);
+			$field += $array
+				? array( 'json' => (string) wp_json_encode( $this->clean( $grade, $array, 0 ), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) )
+				: array( 'value' => is_scalar( $value ) ? $this->clean( $grade, $value, 0 ) : null );
 		} catch ( \OverflowException $e ) {
 			$result['truncated'] = true;
 			return;

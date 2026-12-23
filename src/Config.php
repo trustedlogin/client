@@ -139,10 +139,13 @@ final class Config {
 		// the site, as array( 'name' => '', 'privacy_url' => '' ). The customer
 		// reads it before allowing access. Without a name, agent access is not
 		// offered.
+		// `agent/can_read`: what agents can read of your plugin, or a function
+		// that returns it. See docs/agent-access.md.
 		'agent'            => array(
 			'enabled'     => false,
 			'actors'      => 'any',
 			'ai_provider' => null,
+			'can_read'    => null,
 		),
 		'webhook'          => array(
 			'url'           => null, // @deprecated 1.10.0 — register via SaaS dashboard.

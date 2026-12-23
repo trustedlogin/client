@@ -809,15 +809,47 @@ JS;
 	 * @return string
 	 */
 	private function operations_list( array $names, string $field_name, string $title ): string {
-		$html = '<fieldset class="tl-agent-ops"><legend>' . esc_html( $title ) . '</legend><ul>';
+		$groups = array( array(), array() );
+		$shared = Description::warning();
+		$warns  = false;
+
 		foreach ( $names as $name ) {
 			$op = $this->agent->registry()->get( $name );
-			if ( ! $op ) {
-				continue;
-			}
 
+			if ( $op ) {
+				$groups[ (int) $op['described'] ][ $name ] = $op;
+				$warns                                     = $warns || ( $op['described'] && $op['sensitive'] && $shared === $op['warning'] );
+			}
+		}
+
+		$html = '<fieldset class="tl-agent-ops"><legend>' . esc_html( $title ) . '</legend>' . $this->operation_boxes( $groups[0], $field_name );
+
+		if ( $groups[1] ) {
+			$id = 'tl-agent-' . $this->agent->ns() . '-' . sanitize_key( $field_name ) . '--about';
+			/* translators: %s: vendor name. */
+			$html .= '<fieldset class="tl-agent-ops__group"' . ( $warns ? ' aria-describedby="' . esc_attr( $id ) . '"' : '' ) . '><legend>' . esc_html( sprintf( __( 'What the agent can read of %s', 'trustedlogin' ), (string) $this->agent->config()->get_setting( 'vendor/title', '' ) ) ) . '</legend>';
+			$html .= $warns ? '<p id="' . esc_attr( $id ) . '" class="description tl-agent-warning">' . esc_html( $shared ) . '</p>' : '';
+			$html .= $this->operation_boxes( $groups[1], $field_name ) . '</fieldset>';
+		}
+
+		return $html . '</fieldset>';
+	}
+
+	/**
+	 * A tick box for each operation, with what the customer has to know.
+	 *
+	 * @param array[] $operations Operations by name.
+	 * @param string  $field_name Field name for the checkboxes.
+	 *
+	 * @return string
+	 */
+	private function operation_boxes( array $operations, string $field_name ): string {
+		$html = '<ul>';
+
+		foreach ( $operations as $name => $op ) {
 			$texts = array( array( 'description', (string) $op['description'] ) );
-			if ( $op['sensitive'] ) {
+			// The warning that a group shares is above it.
+			if ( $op['sensitive'] && ! ( $op['described'] && Description::warning() === $op['warning'] ) ) {
 				$texts[] = array( 'description tl-agent-warning', '' !== (string) $op['warning'] ? (string) $op['warning'] : __( 'This action can return sensitive information. It is not selected unless you select it.', 'trustedlogin' ) );
 			}
 			foreach ( self::not_secret_reasons( $op['output_schema'] ) as $field => $why ) {
@@ -836,7 +868,8 @@ JS;
 
 			$html .= '<li><label><input type="checkbox" name="' . esc_attr( $field_name ) . '" value="' . esc_attr( $name ) . '"' . ( $op['sensitive'] ? '' : ' checked="checked"' ) . ' aria-describedby="' . esc_attr( implode( ' ', $ids ) ) . '" /> <strong>' . esc_html( $op['label'] ) . '</strong></label>' . $about . '</li>';
 		}
-		return $html . '</ul></fieldset>';
+
+		return $operations ? $html . '</ul>' : '';
 	}
 
 	/**

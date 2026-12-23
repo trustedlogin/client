@@ -62,6 +62,19 @@
 			}
 		}
 
+		.tl-agent-ops__group {
+			margin: 20px 0 0;
+			padding: 0;
+			border: 0;
+			min-width: 0;
+
+			> .tl-agent-warning {
+				margin: 4px 0 0;
+				font-size: 13px;
+				line-height: 1.7;
+			}
+		}
+
 		.tl-agent-warning {
 			color: #b32d2e;
 		}

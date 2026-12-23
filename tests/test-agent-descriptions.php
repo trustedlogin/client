@@ -7,9 +7,11 @@
  */
 
 use TrustedLogin\Agent\CustomCode;
+use TrustedLogin\Agent\Description;
 use TrustedLogin\Agent\Fields;
 use TrustedLogin\Agent\OperationCheck;
-use TrustedLogin\Agent\Registrar;
+use TrustedLogin\Agent\Registry;
+use TrustedLogin\Tests\Helpers\AgentSite;
 use TrustedLogin\Tests\Helpers\AgentTestCase;
 
 require_once __DIR__ . '/Helpers/AgentTestCase.php';
@@ -40,8 +42,16 @@ class TrustedLoginAgentDescriptionsTest extends AgentTestCase {
 	 */
 	private $theme = '';
 
+	public function setUp(): void {
+		parent::setUp();
+
+		register_post_type( 'acme_form', array( 'label' => 'Forms' ) );
+	}
+
 	public function tearDown(): void {
 		global $wpdb;
+
+		unregister_post_type( 'acme_form' );
 
 		foreach ( $this->posts as $post ) {
 			wp_delete_post( $post, true );
@@ -90,8 +100,16 @@ class TrustedLoginAgentDescriptionsTest extends AgentTestCase {
 		rmdir( $folder );
 	}
 
-	private function registrar(): Registrar {
-		return new Registrar( $this->agent->registry() );
+	/**
+	 * Adds an entry of the vendor's setting `agent/can_read`.
+	 *
+	 * @param string $name Name.
+	 * @param mixed  $args What it has.
+	 *
+	 * @return true|WP_Error
+	 */
+	private function describe( $name, $args ) {
+		return $this->agent->registry()->describe( $name, $args );
 	}
 
 	/**
@@ -151,7 +169,7 @@ class TrustedLoginAgentDescriptionsTest extends AgentTestCase {
 	}
 
 	private function add_forms( array $changes = array() ) {
-		return $this->registrar()->add_objects(
+		return $this->describe(
 			'forms',
 			array_merge(
 				array(
@@ -341,7 +359,7 @@ class TrustedLoginAgentDescriptionsTest extends AgentTestCase {
 		$asked = array();
 
 		$this->assertTrue(
-			$this->registrar()->add_objects(
+			$this->describe(
 				'feeds',
 				array(
 					'label'  => 'Look at your feeds',
@@ -412,11 +430,11 @@ class TrustedLoginAgentDescriptionsTest extends AgentTestCase {
 		update_option( 'acme_note', "Call 203.0.113.77\nor x7Kp9LmQ2vRt5WzNa and https://hooks.example.com/catch/12/NOT-SHOWN" );
 
 		$this->assertTrue(
-			$this->registrar()->add_settings(
+			$this->describe(
 				'settings',
 				array(
 					'label'  => 'Look at settings',
-					'fields' => array( 'acme_note', 'acme_missing', 'acme_options' => array( 'cache', 'columns', 'webhook', 'credentials' => array( 'live', 'status' ), 'license_status', 'license_key', 'license_data' ) ),
+					'options' => array( 'acme_note', 'acme_missing', 'acme_options' => array( 'cache', 'columns', 'webhook', 'credentials' => array( 'live', 'status' ), 'license_status', 'license_key', 'license_data' ) ),
 				)
 			)
 		);
@@ -443,12 +461,12 @@ class TrustedLoginAgentDescriptionsTest extends AgentTestCase {
 		);
 		$this->assertSame( array( array( 'acme_options.from' ), false ), array( $result['not_shown'], $result['truncated'] ) );
 
-		$this->registrar()->add_settings(
+		$this->describe(
 			'own-settings',
 			array(
 				'label'  => 'Look at settings',
-				'fields' => array( 'currency' ),
-				'read'   => static function () {
+				'options' => array( 'currency' ),
+				'read'    => static function () {
 					return array(
 						'currency' => 'EUR',
 						'other'    => 'NOT-LISTED',
@@ -467,11 +485,11 @@ class TrustedLoginAgentDescriptionsTest extends AgentTestCase {
 		update_option( 'acme_deep', json_decode( str_repeat( '[', 20 ) . '"deep"' . str_repeat( ']', 20 ), true ) );
 
 		$add = function ( $name, array $fields ) {
-			$this->registrar()->add_settings(
+			$this->describe(
 				$name,
 				array(
-					'label'  => 'Settings',
-					'fields' => $fields,
+					'label'   => 'Settings',
+					'options' => $fields,
 				)
 			);
 
@@ -488,7 +506,7 @@ class TrustedLoginAgentDescriptionsTest extends AgentTestCase {
 	}
 
 	public function test_stops_reading_when_the_time_is_up() {
-		$read = ( new Fields( array( 'a', 'b' ) ) )->read( '__return_empty_string', 0 );
+		$read = ( new Fields( array( 'a', 'b' ) ) )->read( '__return_empty_string', false, 0 );
 
 		$this->assertSame( array( array(), true ), array( $read['fields'], $read['truncated'] ) );
 	}
@@ -497,38 +515,26 @@ class TrustedLoginAgentDescriptionsTest extends AgentTestCase {
 		$hash = function ( callable $add ) {
 			$copy = clone $this->agent->registry();
 
-			$this->assertTrue( $add( new Registrar( $copy ), 'same' ) );
+			$this->assertTrue( $add( $copy ) );
 
 			return $copy->get( 'same' )['hash'];
 		};
 
-		$settings = static function ( array $fields ) {
-			return static function ( Registrar $registrar, $name ) use ( $fields ) {
-				return $registrar->add_settings(
-					$name,
-					array(
-						'label'  => 'Settings',
-						'fields' => $fields,
-					)
-				);
+		$entry    = static function ( array $args ) {
+			return static function ( Registry $registry ) use ( $args ) {
+				return $registry->describe( 'same', $args );
 			};
 		};
-		$objects  = static function ( $type ) {
-			return static function ( Registrar $registrar, $name ) use ( $type ) {
-				return $registrar->add_objects(
-					$name,
-					array(
-						'label'     => 'Objects',
-						'post_type' => $type,
-						'fields'    => array( 'a' ),
-					)
-				);
-			};
+		$settings = static function ( array $options ) use ( $entry ) {
+			return $entry( array( 'options' => $options ) );
 		};
-		$code     = static function ( array $args ) {
-			return static function ( Registrar $registrar, $name ) use ( $args ) {
-				return $registrar->add_custom_code( $name, $args );
-			};
+		$objects  = static function ( $type ) use ( $entry ) {
+			return $entry(
+				array(
+					'post_type' => $type,
+					'fields'    => array( 'a' ),
+				)
+			);
 		};
 
 		$this->assertSame( $hash( $settings( array( 'a' ) ) ), $hash( $settings( array( 'a' ) ) ) );
@@ -552,21 +558,18 @@ class TrustedLoginAgentDescriptionsTest extends AgentTestCase {
 			),
 		);
 
-		$this->assertCount( count( $searches ), array_unique( array_map( $hash, array_map( $code, $searches ) ) ) );
+		$this->assertCount( count( $searches ), array_unique( array_map( $hash, array_map( $entry, $searches ) ) ) );
 	}
 
 	public function test_every_action_starts_unticked_unless_the_vendor_says_otherwise() {
 		$this->add_forms();
 		$this->add_forms_as( 'open-forms', array( 'sensitive' => false ) );
-		$this->registrar()->add_custom_code(
+		$this->describe(
 			'custom-code',
 			array(
 				'hooks'     => array( 'acme_' ),
 				'sensitive' => false,
-				'read'      => array(
-					'label'     => 'Read it',
-					'sensitive' => false,
-				),
+				'code'      => array( 'label' => 'Read it' ),
 			)
 		);
 
@@ -584,8 +587,18 @@ class TrustedLoginAgentDescriptionsTest extends AgentTestCase {
 		}
 	}
 
+	public function test_a_vendor_can_leave_out_reading_the_code() {
+		foreach ( array( 'with' => true, 'without' => false ) as $name => $code ) {
+			$added = $this->describe( $name, array( 'prefix' => 'acme', 'code' => $code ) );
+
+			$this->assertTrue( $added );
+			$this->assertNotNull( $this->agent->registry()->get( $name ) );
+			$this->assertSame( $code && ! is_multisite(), null !== $this->agent->registry()->get( $name . '-source' ) );
+		}
+	}
+
 	private function add_forms_as( $name, array $changes ) {
-		$this->registrar()->add_objects(
+		$this->describe(
 			$name,
 			$changes + array(
 				'label'     => 'Forms',
@@ -597,57 +610,377 @@ class TrustedLoginAgentDescriptionsTest extends AgentTestCase {
 		$this->assertStringContainsString( '129 and 9 more', $this->agent->registry()->get( $name )['description'] );
 	}
 
-	public function test_the_descriptions_in_the_guide_work() {
+	public function test_the_description_in_the_guide_works() {
 		$guide = file_get_contents( dirname( __DIR__ ) . '/docs/agent-access.md' );
 
-		$this->assertSame( 1, preg_match( "/## Describe your plugin.*?```php\n(add_action\(.*?)```/s", $guide, $match ) );
+		$this->assertSame( 1, preg_match( "/## Describe your plugin.*?```php\n'agent' => (array\(.*?),\n```/s", $guide, $match ) );
 
-		$ns = \TrustedLogin\Tests\Helpers\AgentSite::NS;
-		eval( str_replace( 'trustedlogin/pro-block-builder/', "trustedlogin/{$ns}/", $match[1] ) );
-
-		$this->client = \TrustedLogin\Tests\Helpers\AgentSite::start();
-		$this->agent  = \TrustedLogin\Tests\Helpers\AgentSite::agent();
+		register_post_type( 'pbb_template', array( 'label' => 'Block Templates' ) );
+		update_option( 'pbb_settings', array( 'columns' => 3 ) );
+		$this->start_with( eval( "return {$match[1]};" ), 'Pro Block Builder' );
 
 		$names = array( 'templates', 'settings', 'custom-code', 'custom-code-source' );
 		$names = is_multisite() ? array_slice( $names, 0, 3 ) : $names;
+		$all   = $this->agent->registry()->all();
 
-		$this->assertSame( $names, array_values( array_intersect( $names, array_keys( $this->agent->registry()->all() ) ) ) );
+		$this->assertSame( $names, array_values( array_intersect( $names, array_keys( $all ) ) ) );
 		$this->assertSame( array(), $this->agent->registry()->errors() );
 		$this->assertSame( array(), $this->run_action( 'templates' )['objects'] );
-		$this->assertContains( 'pbb_settings.columns', array_column( $this->run_action( 'settings' )['fields'], 'name' ) );
+		$this->assertSame( 3, $this->values( $this->run_action( 'settings' ) )['pbb_settings.columns'] );
 		$this->assertContains( 'hook: pbb_', $this->run_action( 'custom-code' )['looked_for'] );
+
+		// What the guide says the customer reads.
+		foreach ( array( 'templates', 'settings' ) as $name ) {
+			$this->assertStringContainsString( "**{$all[ $name ]['label']}**<br>{$all[ $name ]['description']}\n", $guide );
+		}
+
+		$this->assertStringContainsString( "**{$all['custom-code']['label']}**\n", $guide );
+
+		unregister_post_type( 'pbb_template' );
+	}
+
+	/**
+	 * Starts the vendor's plugin again.
+	 *
+	 * @param array  $settings Its `agent` settings.
+	 * @param string $title    Its title.
+	 */
+	private function start_with( array $settings, $title = 'Acme' ) {
+		$vendor = array_merge( AgentSite::settings()['vendor'], array( 'title' => $title ) );
+
+		$this->client = AgentSite::start( $settings, array( 'vendor' => $vendor ) );
+		$this->agent  = AgentSite::agent();
+	}
+
+	public function test_the_customer_reads_the_texts_of_the_vendor() {
+		update_option( 'acme_options', array( 'columns' => 3 ) );
+		$this->start_with(
+			array(
+				'can_read' => array(
+					'forms'    => array(
+						'post_type' => 'acme_form',
+						'fields'    => array(
+							'post_name',
+							'_acme_form' => array( 'rules' => 'Rules' ),
+						),
+					),
+					'settings' => array(
+						'options' => array(
+							'acme_options' => array( 'columns' => 'Columns' ),
+						),
+					),
+					'plain'    => array(
+						'options' => array( 'acme_note' => 'Note' ),
+						'plugin'  => 'Acme Pro',
+					),
+					'own'      => array(
+						'options'     => array( 'acme_note' => 'Note' ),
+						'label'       => 'My label',
+						'description' => 'My description',
+						'warning'     => 'My warning',
+					),
+				),
+			)
+		);
+
+		$all = $this->agent->registry()->all();
+
+		$this->assertSame( array( 'Read Forms', 'A list with titles, status and dates. Of each one also: post_name, Rules. Of others that are stored with them, only the name.' ), array( $all['forms']['label'], $all['forms']['description'] ) );
+		$this->assertSame( array( 'Read the settings of Acme', 'These settings: Columns. Of others that are stored with them, only the name.' ), array( $all['settings']['label'], $all['settings']['description'] ) );
+		$this->assertSame( array( 'Read the settings of Acme Pro', 'These settings: Note. Of others that are stored with them, only the name.' ), array( $all['plain']['label'], $all['plain']['description'] ) );
+		$this->assertSame( array( 'My label', 'My description', 'My warning' ), array( $all['own']['label'], $all['own']['description'], $all['own']['warning'] ) );
+		$this->assertSame(
+			array(
+				'label' => 'Columns',
+				'name'  => 'acme_options.columns',
+				'value' => 3,
+			),
+			$this->run_action( 'settings' )['fields'][0],
+			'The agent gets both names.'
+		);
+	}
+
+	public function test_other_texts_need_no_new_permission() {
+		$hash = function ( array $options ) {
+			$copy = clone $this->agent->registry();
+			$copy->describe( 'same', array( 'options' => $options ) );
+
+			return $copy->get( 'same' )['hash'];
+		};
+
+		$this->assertSame( $hash( array( 'a', 'b' => array( 'c' ) ) ), $hash( array( 'a' => 'One', 'b' => array( 'c' => 'Two' ) ) ) );
+	}
+
+	public function test_an_option_with_many_settings_gives_only_their_names_until_they_are_listed() {
+		update_option( 'acme_options', array( 'columns' => 3, 'mail' => 'NOT-LISTED' ) );
+		update_option( 'acme_json', '{"columns":3,"mail":"NOT-LISTED"}' );
+		update_option( 'acme_order', array( 'name', 'date' ) );
+
+		// It looks as if it reads one key.
+		$this->describe( 'settings', array( 'options' => array( 'acme_options' => 'columns', 'acme_json', 'acme_order' ) ) );
+		$result = $this->run_action( 'settings' );
+
+		$this->assertSame( array( 'acme_order' => array( 'name', 'date' ) ), $this->values( $result ) );
+		$this->assertSame( array( 'acme_options.columns', 'acme_options.mail', 'acme_json.columns', 'acme_json.mail' ), $result['not_shown'] );
+
+		$id = $this->add_post( array(), array( '_acme_layout' => array( 'rows' => 2 ) ) );
+		$this->add_forms( array( 'fields' => array( '_acme_layout' => 'Layout' ) ) );
+		$this->assertSame( array( '_acme_layout' => array( 'rows' => 2 ) ), $this->values( $this->run_action( 'forms', array( 'id' => (string) $id ) )['objects'][0] ), 'A field of an object gives all of it.' );
+	}
+
+	public function test_a_prefix_finds_hooks_classes_and_templates() {
+		$looked_for = function ( array $args ) {
+			$this->agent->registry()->describe( 'code-' . md5( wp_json_encode( $args ) ), $args );
+
+			return $this->run_action( 'code-' . md5( wp_json_encode( $args ) ) )['looked_for'];
+		};
+
+		$acme = array( 'hook: acme_', 'hook: acme/', 'word: .acme-', 'template: acme' );
+
+		$this->assertSame( $acme, $looked_for( array( 'prefix' => 'acme' ) ) );
+		$this->assertSame(
+			array( 'hook: gk/acme/', 'hook: acme_', 'hook: acme/', 'hook: acme-pro_', 'hook: acme-pro/', 'word: AcmeForm', 'word: .acme-', 'word: .acme-pro-', 'template: acme', 'template: acme-pro' ),
+			$looked_for(
+				array(
+					'prefix' => array( 'acme', 'acme-pro' ),
+					'hooks'  => array( 'gk/acme/' ),
+					'words'  => array( 'AcmeForm' ),
+				)
+			)
+		);
+	}
+
+	public function test_can_read_can_be_a_function_and_an_add_on_can_add_to_it() {
+		$runs = 0;
+
+		add_filter(
+			'trustedlogin/' . AgentSite::NS . '/agent/can_read',
+			static function ( array $all ) {
+				return $all + array(
+					'add-on' => array( 'options' => array( 'acme_add_on' ) ),
+				);
+			}
+		);
+		$this->start_with(
+			array(
+				'can_read' => static function () use ( &$runs ) {
+					++$runs;
+
+					return array(
+						'settings' => array( 'options' => array( 'acme_note' ) ),
+					);
+				},
+			)
+		);
+
+		$all = $this->agent->registry()->all();
+
+		$this->assertSame( array( 'settings', 'add-on' ), array_values( array_intersect( array( 'settings', 'add-on' ), array_keys( $all ) ) ) );
+		$this->assertSame( array( 'Read the settings of Acme', 'Read the settings of this plugin' ), array( $all['settings']['label'], $all['add-on']['label'] ) );
+		$this->assertSame( 1, $runs );
+	}
+
+	public function test_a_function_that_fails_does_not_stop_the_site() {
+		$this->start_with(
+			array(
+				'can_read' => static function () {
+					throw new Error( 'broken' );
+				},
+			)
+		);
+
+		$this->assertArrayHasKey( 'tl-environment', $this->agent->registry()->all() );
+		$this->assertArrayHasKey( 'get-settings', $this->agent->registry()->all(), 'The actions the vendor wrote.' );
+	}
+
+	public function wrong_settings() {
+		$settings = array( 'settings' => array( 'options' => array( 'acme_note' ) ) );
+
+		return array(
+			'a misspelled setting'      => array( array( 'can_raed' => $settings ), array() ),
+			'a text'                    => array( array( 'can_read' => 'no_such_function' ), array() ),
+			'a name of another plugin'  => array( array( 'can_read' => $settings ), array( 'settings' => array( 'options' => array( 'acme_other' ) ) ) ),
+		);
+	}
+
+	/**
+	 * @dataProvider wrong_settings
+	 */
+	public function test_a_wrong_setting_is_reported( array $settings, array $others ) {
+		$this->setExpectedIncorrectUsage( 'agent/can_read' );
+		add_filter(
+			'trustedlogin/' . AgentSite::NS . '/agent/can_read',
+			static function () use ( $others ) {
+				return $others;
+			},
+			1
+		);
+
+		$this->start_with( $settings );
+		$found = $this->agent->registry()->get( 'settings' );
+
+		$this->assertSame( (bool) $others, (bool) $found );
+
+		if ( $others ) {
+			$this->assertStringContainsString( 'acme_other', $found['description'], 'The first one stays.' );
+		}
+	}
+
+	public function test_the_page_shows_the_shared_warning_once() {
+		$this->start_with(
+			array(
+				'can_read' => array(
+					'forms'       => array(
+						'post_type' => 'acme_form',
+						'fields'    => array( '_acme_layout' ),
+					),
+					'settings'    => array( 'options' => array( 'acme_note' ) ),
+					'own'         => array(
+						'options' => array( 'acme_note' ),
+						'warning' => 'My warning',
+					),
+					'custom-code' => array( 'prefix' => 'acme' ),
+				),
+			)
+		);
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		is_multisite() && grant_super_admin( get_current_user_id() );
+
+		$page = new DOMDocument();
+		$page->loadHTML( $this->agent->screen()->grant_option_html(), LIBXML_NOERROR );
+		$find  = new DOMXPath( $page );
+		$group = $find->query( '//fieldset[@class="tl-agent-ops"]/fieldset' );
+
+		$this->assertSame( 1, $group->length );
+		$this->assertSame( 'What the agent can read of Acme', $find->evaluate( 'string(legend)', $group->item( 0 ) ) );
+
+		$boxes = array();
+
+		foreach ( $find->query( './/input', $group->item( 0 ) ) as $box ) {
+			$boxes[] = $box->getAttribute( 'value' );
+		}
+
+		$this->assertSame( is_multisite() ? array( 'forms', 'settings', 'own', 'custom-code' ) : array( 'forms', 'settings', 'own', 'custom-code', 'custom-code-source' ), $boxes );
+		$this->assertSame( 0, $find->query( './/input[@checked]', $group->item( 0 ) )->length );
+
+		$warnings = array();
+
+		foreach ( $find->query( './/*[contains(@class, "tl-agent-warning")]', $group->item( 0 ) ) as $warning ) {
+			$warnings[] = $warning->textContent;
+		}
+
+		$this->assertSame( array( Description::warning(), 'My warning' ), array_slice( $warnings, 0, 2 ), 'Above the boxes, and at the one that has its own.' );
+		$this->assertCount( is_multisite() ? 2 : 3, $warnings, 'Reading code has its own.' );
+		$this->assertSame( $find->evaluate( 'string(p/@id)', $group->item( 0 ) ), $group->item( 0 )->getAttribute( 'aria-describedby' ) );
+
+		// Every box and the group name only texts that are on the page.
+		foreach ( $find->query( '//*[@aria-describedby]' ) as $element ) {
+			foreach ( explode( ' ', $element->getAttribute( 'aria-describedby' ) ) as $id ) {
+				$this->assertSame( 1, $find->query( "//*[@id='{$id}']" )->length, $id );
+			}
+		}
+
+		// The log keeps what the customer read.
+		$this->assertSame( Description::warning(), $this->agent->registry()->get( 'forms' )['warning'] );
+	}
+
+	public function test_the_page_has_no_group_without_a_description_and_no_warning_when_nothing_needs_it() {
+		$html = $this->agent->screen()->grant_option_html();
+		$this->assertStringNotContainsString( 'tl-agent-ops__group', $html );
+
+		$this->start_with(
+			array(
+				'can_read' => array(
+					'settings' => array(
+						'options'   => array( 'acme_note' ),
+						'sensitive' => false,
+					),
+				),
+			)
+		);
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		is_multisite() && grant_super_admin( get_current_user_id() );
+
+		$html = $this->agent->screen()->grant_option_html();
+		$this->assertStringContainsString( '<fieldset class="tl-agent-ops__group"><legend>', $html );
+		$this->assertStringNotContainsString( esc_html( Description::warning() ), $html );
 	}
 
 	public function wrong_descriptions() {
-		$label = array( 'label' => 'x' );
+		$objects  = array( 'post_type' => 'acme_form' );
+		$settings = static function ( array $options ) {
+			return array( 'options' => $options );
+		};
 
 		return array(
-			'objects without a type'   => array( 'add_objects', $label + array( 'fields' => array( 'a' ) ), 'need a post_type' ),
-			'objects without a read'   => array( 'add_objects', $label + array( 'fields' => array( 'a' ), 'list' => '__return_empty_array' ), 'need a post_type' ),
-			'objects without fields'   => array( 'add_objects', $label + array( 'post_type' => 'a' ), 'needs a list' ),
-			'an empty name'            => array( 'add_settings', $label + array( 'fields' => array( '' ) ), 'Fields are names' ),
-			'an empty part'            => array( 'add_settings', $label + array( 'fields' => array( 'a' => array() ) ), 'Fields are names' ),
-			'a value in the list'      => array( 'add_settings', $label + array( 'fields' => array( 'a' => 'b' ) ), 'Fields are names' ),
-			'too many names'           => array( 'add_settings', $label + array( 'fields' => range( 1, Fields::MAX_NAMES + 1 ) ), 'At most 300' ),
-			'a read that is no code'   => array( 'add_settings', $label + array( 'fields' => array( 'a' ), 'read' => 'no_such_function' ), 'must be a function' ),
-			'no label'                 => array( 'add_settings', array( 'fields' => array( 'a' ) ), 'need a label' ),
-			'nothing to look for'      => array( 'add_custom_code', array( 'skip_plugins' => array( 'acme' ) ), 'needs hooks' ),
-			'every hook'               => array( 'add_custom_code', array( 'hooks' => array( '' ) ), 'at least 3' ),
-			'a hook that is too short' => array( 'add_custom_code', array( 'hooks' => array( 'wp' ) ), 'at least 3' ),
-			'a word with a space'      => array( 'add_custom_code', array( 'words' => array( 'a b c' ) ), 'no spaces' ),
-			'a folder above the theme' => array( 'add_custom_code', array( 'templates' => array( '../../uploads' ) ), 'path in the theme' ),
-			'the theme itself'         => array( 'add_custom_code', array( 'templates' => array( '.' ) ), 'path in the theme' ),
-			'every plugin'             => array( 'add_custom_code', array( 'hooks' => array( 'acme_' ), 'skip_plugins' => array( '*' ) ), 'name of its folder' ),
+			'nothing'                  => array( array(), 'needs post_type, list, options or prefix' ),
+			'a text'                   => array( 'acme_options', 'needs post_type, list, options or prefix' ),
+			'two kinds'                => array( $objects + $settings( array( 'a' ) ), 'mixes objects and settings' ),
+			'a misspelled part'        => array( $objects + array( 'field' => array( 'a' ) ), 'no use for `field`' ),
+			'a part of another kind'   => array( $settings( array( 'a' ) ) + array( 'fields' => array( 'b' ) ), 'no use for `fields`' ),
+			'a misspelled post type'   => array(
+				array(
+					'post_type' => 'acme_from',
+					'fields'    => array( 'a' ),
+				),
+				'no post type `acme_from`',
+			),
+			'objects without a read'   => array(
+				array(
+					'label'  => 'x',
+					'fields' => array( 'a' ),
+					'list'   => '__return_empty_array',
+				),
+				'need a post_type',
+			),
+			'functions without label'  => array(
+				array(
+					'fields' => array( 'a' ),
+					'list'   => '__return_empty_array',
+					'read'   => '__return_empty_array',
+				),
+				'need a label',
+			),
+			'objects without fields'   => array( $objects, 'needs a list' ),
+			'an empty name'            => array( $settings( array( '' ) ), 'Fields are names' ),
+			'an empty part'            => array( $settings( array( 'a' => array() ) ), 'Fields are names' ),
+			'an empty text'            => array( $settings( array( 'a' => ' ' ) ), 'Fields are names' ),
+			'a value in the list'      => array( $settings( array( 'a' => 5 ) ), 'Fields are names' ),
+			'too many names'           => array( $settings( range( 1, Fields::MAX_NAMES + 1 ) ), 'At most 300' ),
+			'a read that is no code'   => array( $settings( array( 'a' ) ) + array( 'read' => 'no_such_function' ), 'must be a function' ),
+			'only plugins to skip'     => array( array( 'skip_plugins' => array( 'acme' ) ), 'needs post_type' ),
+			'nothing to look for'      => array( array( 'hooks' => array() ), 'needs hooks' ),
+			'every hook'               => array( array( 'hooks' => array( '' ) ), 'at least 3' ),
+			'a hook that is too short' => array( array( 'hooks' => array( 'wp' ) ), 'at least 3' ),
+			'a prefix too short'       => array( array( 'prefix' => 'wp' ), 'at least 3' ),
+			'a prefix with its sign'   => array( array( 'prefix' => 'acme_' ), 'at least 3' ),
+			'a word with a space'      => array( array( 'words' => array( 'a b c' ) ), 'no spaces' ),
+			'a folder above the theme' => array( array( 'templates' => array( '../../uploads' ) ), 'path in the theme' ),
+			'the theme itself'         => array( array( 'templates' => array( '.' ) ), 'path in the theme' ),
+			'every plugin'             => array(
+				array(
+					'hooks'        => array( 'acme_' ),
+					'skip_plugins' => array( '*' ),
+				),
+				'name of its folder',
+			),
+			'reading code ticked'      => array(
+				array(
+					'prefix' => 'acme',
+					'code'   => array( 'sensitive' => false ),
+				),
+				'code is true, false, or a list',
+			),
 		);
 	}
 
 	/**
 	 * @dataProvider wrong_descriptions
 	 */
-	public function test_a_wrong_description_is_refused_and_says_why( $method, array $args, $reason ) {
+	public function test_a_wrong_description_is_refused_and_says_why( $args, $reason ) {
 		$this->setExpectedIncorrectUsage( 'TrustedLogin\Agent\Registry::register' );
 
-		$added = $this->registrar()->$method( 'wrong', $args );
+		$added = $this->describe( 'wrong', $args );
 
 		$this->assertWPError( $added );
 		$this->assertStringContainsString( $reason, $added->get_error_message() );
@@ -684,7 +1017,7 @@ class TrustedLoginAgentDescriptionsTest extends AgentTestCase {
 
 	private function add_code( array $args = array() ) {
 		$this->assertTrue(
-			$this->registrar()->add_custom_code(
+			$this->describe(
 				'custom-code',
 				$args + array(
 					'hooks'     => array( 'acme_' ),
@@ -780,7 +1113,7 @@ class TrustedLoginAgentDescriptionsTest extends AgentTestCase {
 		include $folder . '/extra.php';
 
 		$this->add_code();
-		$this->registrar()->add_custom_code(
+		$this->describe(
 			'without-extras',
 			array(
 				'hooks'        => array( 'acme_' ),

@@ -15,7 +15,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 /**
  * Finds the code on a site that changes the vendor's plugin: functions on its
  * hooks, templates that a theme replaces, and snippets that name one of its
- * hooks or words. Makes the operations of `Registrar::add_custom_code()`.
+ * hooks or words. Makes the operations for custom code of `agent/can_read`.
  *
  * An agent can read only what this finds, by the ID it gets in the list. It
  * can't name a file.
@@ -66,11 +66,21 @@ final class CustomCode {
 	/**
 	 * Constructor.
 	 *
-	 * @param array $args Arguments, see Registrar::add_custom_code().
+	 * @param array $args Arguments, see docs/agent-access.md.
 	 *
 	 * @throws \InvalidArgumentException When they are wrong.
 	 */
 	public function __construct( array $args ) {
+		foreach ( (array) ( $args['prefix'] ?? array() ) as $prefix ) {
+			if ( ! is_string( $prefix ) || ! preg_match( '~^[A-Za-z][\w-]*[A-Za-z\d]$~D', $prefix ) || strlen( $prefix ) < 3 ) {
+				throw new \InvalidArgumentException( 'A prefix is the word that names of your hooks start with, such as `acme`, with at least 3 characters.' );
+			}
+
+			$args['hooks']     = array_merge( (array) ( $args['hooks'] ?? array() ), array( $prefix . '_', $prefix . '/' ) );
+			$args['words']     = array_merge( (array) ( $args['words'] ?? array() ), array( '.' . $prefix . '-' ) );
+			$args['templates'] = array_merge( (array) ( $args['templates'] ?? array() ), array( $prefix ) );
+		}
+
 		$rules = array(
 			'hooks'        => array( '~^[\w/.-]{3,}$~D', 'A hook is the start of its name, with at least 3 characters.' ),
 			'words'        => array( '~^\S{3,}$~D', 'A word has at least 3 characters and no spaces.' ),
@@ -94,25 +104,53 @@ final class CustomCode {
 	}
 
 	/**
+	 * The operation that lists the code, and the one that reads it. Code is
+	 * not read on a network.
+	 *
+	 * @param string $name Name of the first.
+	 * @param array  $args Arguments.
+	 *
+	 * @throws \InvalidArgumentException When `code` is wrong.
+	 *
+	 * @return array<string, array>
+	 */
+	public function definitions( string $name, array $args ): array {
+		$code     = $args['code'] ?? true;
+		$is_texts = is_array( $code ) && ! array_diff( array_keys( $code ), array( 'label', 'description', 'warning' ) );
+
+		if ( ! is_bool( $code ) && ! $is_texts ) {
+			throw new \InvalidArgumentException( 'code is true, false, or a list with label, description and warning.' );
+		}
+
+		$definitions = array( $name => $this->list_definition( $args ) );
+
+		if ( false === $code || ! self::can_read() ) {
+			return $definitions;
+		}
+
+		return $definitions + array( $name . '-source' => $this->read_definition( $is_texts ? $code : array() ) );
+	}
+
+	/**
 	 * The operation that lists the code.
 	 *
 	 * @param array $args Arguments.
 	 *
 	 * @return array
 	 */
-	public function list_definition( array $args ): array {
+	private function list_definition( array $args ): array {
 		$str = array( 'type' => 'string' );
 
-		return Objects::with_texts(
+		return Description::with_texts(
 			$args,
 			array(
-				'label'            => __( 'List custom code that changes this plugin', 'trustedlogin' ),
+				/* translators: %s: name of a plugin. */
+				'label'            => sprintf( __( 'List custom code that changes %s', 'trustedlogin' ), $args['plugin'] ),
 				'description'      => sprintf(
 					/* translators: %s: starts of names of hooks, words and folders. */
 					__( 'Functions of your theme, other plugins and snippets that change this plugin, and templates your theme replaces: their names, files and titles. Not the code. It looks for: %s.', 'trustedlogin' ),
 					implode( ', ', array_unique( array_merge( $this->look_for['hooks'], $this->look_for['words'], $this->look_for['templates'] ) ) )
 				),
-				'warning'          => __( 'Names and titles of your code can say something about your business. The agent\'s AI provider will read them.', 'trustedlogin' ),
 				'input_schema'     => array(),
 				'output_schema'    => array(
 					'type'                 => 'object',
@@ -169,16 +207,15 @@ final class CustomCode {
 	/**
 	 * The operation that reads code from the list.
 	 *
-	 * @param array $args Arguments.
+	 * @param array $texts Texts of the vendor.
 	 *
 	 * @return array
 	 */
-	public function read_definition( array $args ): array {
-		$str  = array( 'type' => 'string' );
-		$read = (array) ( $args['read'] ?? array() );
+	private function read_definition( array $texts ): array {
+		$str = array( 'type' => 'string' );
 
-		return Objects::with_texts(
-			$read,
+		return Description::with_texts(
+			$texts,
 			array(
 				'label'            => __( 'Read that custom code', 'trustedlogin' ),
 				'description'      => __( 'The code of the functions, templates and snippets in the list. From your theme, must-use plugins and snippet plugins, not from other plugins.', 'trustedlogin' ),

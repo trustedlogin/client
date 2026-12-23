@@ -50,13 +50,14 @@ $config = new \ProBlockBuilder\TrustedLogin\Config( array(
 |---|---|
 | `agent/enabled` | Must be exactly `true`. Default: `false`. |
 | `agent/ai_provider` | **Required.** The AI service that reads the results. The customer sees its name, and a link to `privacy_url`, before they allow anything. Without a `name`, the customer gets no agent option and the reason goes to the TrustedLogin log. |
+| `agent/can_read` | What the agent can read of your plugin. See [Describe your plugin](#describe-your-plugin). |
 | `agent/actors` | Who may use the access: `staff` (people on your team, with an agent), `bot` (a bot you registered on the Connector) or `any` (both). Default: `any`. The customer reads who it is. |
 
 If your team works with more than one AI service, name the one your support process uses. When `actors` includes staff, the page also says that staff may read the results with an AI tool of their own.
 
 ## What the customer sees
 
-The Grant Support Access page shows a tick box for the agent. It is never ticked for the customer. Below it are your actions, each with your label and description. Actions you mark as sensitive start unticked.
+The Grant Support Access page shows a tick box for the agent. It is never ticked for the customer. Below it are the actions, each with its label and description. Actions you mark as sensitive start unticked.
 
 - Access ends when support access ends, and after 72 hours at most. It cannot be extended. The customer can allow the agent again on the same page while support access is active.
 - It pauses when the agent does nothing for the time the customer chose. The default is 24 hours. The time counts from the agent's first action, so access does not pause while the ticket waits for an answer. Only the customer can resume it.
@@ -69,69 +70,95 @@ The option is hidden while your website publishes no signing key for agents. The
 
 ## Describe your plugin
 
-Most support questions need the same things: the settings of one form, a few options, and the code that somebody added. Say where your plugin keeps them, and the SDK makes the actions:
+Most support questions need the same things: the settings of one form, a few options, and the code that somebody added. Say where your plugin keeps them, and the SDK makes the actions. Add `can_read` to the `agent` settings:
 
 ```php
-add_action( 'trustedlogin/pro-block-builder/agent/register_operations', function ( $registrar ) {
-	$registrar->add_objects( 'templates', array(
-		'label'     => __( 'Look at your block templates', 'pro-block-builder' ),
-		'post_type' => 'pbb_template',
-		'fields'    => array( '_pbb_layout', '_pbb_rules' ),
-	) );
-
-	$registrar->add_settings( 'settings', array(
-		'label'  => __( 'Look at the settings of Pro Block Builder', 'pro-block-builder' ),
-		'fields' => array( 'pbb_version', 'pbb_settings' => array( 'columns', 'cache' ) ),
-	) );
-
-	$registrar->add_custom_code( 'custom-code', array(
-		'label'     => __( 'List custom code that changes Pro Block Builder', 'pro-block-builder' ),
-		'hooks'     => array( 'pbb_' ),
-		'words'     => array( '.pbb-' ),
-		'templates' => array( 'pro-block-builder' ),
-	) );
-} );
+'agent' => array(
+	'enabled'     => true,
+	'ai_provider' => array( 'name' => 'Example AI', 'privacy_url' => 'https://ai.example.com/privacy' ),
+	'can_read'    => array(
+		'templates'   => array(
+			'post_type' => 'pbb_template',
+			'fields'    => array( '_pbb_layout' => 'Layout', '_pbb_rules' => 'Rules' ),
+		),
+		'settings'    => array(
+			'options' => array( 'pbb_version' => 'Version', 'pbb_settings' => array( 'columns' => 'Columns', 'cache' => 'Caching' ) ),
+		),
+		'custom-code' => array( 'prefix' => 'pbb' ),
+	),
+),
 ```
 
-The customer sees a tick box for each. All start unticked, because titles, texts and code can hold personal data. To start one ticked, set `sensitive` to `false`.
+The customer sees a tick box for each:
 
-### Objects: `add_objects()`
+> ☐ **Read Block Templates**<br>A list with titles, status and dates. Of each one also: Layout, Rules.
+>
+> ☐ **Read the settings of Pro Block Builder**<br>These settings: Version, Columns, Caching. Of others that are stored with them, only the name.
+>
+> ☐ **List custom code that changes Pro Block Builder**
+
+- **The names on the left are yours to choose,** such as `templates`. The agent calls the action by it. The rules are the same as for [your own actions](#write-an-action).
+- **What an entry has says what it is:** `post_type` for objects, `options` for settings, and `prefix` for custom code.
+- **All start unticked,** because titles, texts and code can hold personal data. To start one ticked, set `sensitive` to `false`.
+- **To translate the texts, use a function.** `can_read` can be the name of a function that returns the list. It runs after `init`, when translations are loaded.
+- **Every entry can have** a `label`, a `description` and a `warning` of its own, and `plugin`, the name of your plugin in the default texts. It is your `vendor/title` when you leave it out.
+- **A mistake is reported** with `_doing_it_wrong()`, also a misspelled name. Turn on `WP_DEBUG` while you write it.
+
+### Start from a draft
+
+This command looks at your plugin on a test site and writes a draft for you to shorten:
+
+```
+wp eval-file vendor/trustedlogin/client/bin/agent-draft.php pro-block-builder
+```
+
+`pro-block-builder` is the folder of your plugin. Use a site with a few templates and settings, because the draft names what it finds there. It holds names and no values. Names that look like a password or a key are left out and listed in a comment. Data in tables of your own needs [two functions](#objects), and the draft names those tables.
+
+Read the draft before you use it. Remove what support does not need, and write the texts as your customers know them.
+
+### Objects
 
 The agent can list the objects by title, with their status and dates, and read one with the fields you listed.
 
 | Argument | Meaning |
 |---|---|
-| `label` | **Required.** What the customer reads next to the tick box. |
-| `fields` | **Required.** What the agent gets of an object: meta keys, and `post_content`, `post_excerpt`, `post_name`, `post_parent` or `menu_order`. |
 | `post_type` | The post type of the objects. |
+| `fields` | **Required.** What the agent gets of an object: meta keys, and `post_content`, `post_excerpt`, `post_name`, `post_parent` or `menu_order`. |
 | `list` and `read` | In place of `post_type`, when the objects are not posts. `list` gets `( $search, $limit, $offset )` and returns arrays with `id`, `title`, `status`, `created` and `modified`. `read` gets `( $id )` and returns the values of `fields` by name, or `null`. |
-| `description`, `warning`, `sensitive` | As for your own actions. The default description names the fields. |
+| `label` | Default: the name of the post type. **Required** with `list` and `read`. |
 
-### Settings: `add_settings()`
+### Settings
 
-`fields` names your options. When your settings are not options, add a function `read` that returns the values by name.
+| Argument | Meaning |
+|---|---|
+| `options` | **Required.** Names of options. |
+| `read` | When your settings are not options: a function that returns the values by name. |
 
 ### Which fields to list
 
 **Only what is on the list leaves the site.** List what support asks customers for, and nothing that support does not need.
 
-- **To read a part of an array, or of JSON, name its keys:** `'pbb_settings' => array( 'columns', 'cache' )`. The agent gets the names of the other keys, without their values, so it knows what it can ask the customer about.
-- **A name without keys gives the whole value.** Do that for a layout or a rule, not for an option that also holds an API key. A text of more than 4,000 characters is cut, and ends with `[...]`.
+- **Give each a name that customers know:** `'_pbb_layout' => 'Layout'`. Without one, they read `_pbb_layout`. The agent gets both.
+- **To read a part of an array, or of JSON, name its keys:** `'pbb_settings' => array( 'columns' => 'Columns' )`. The agent gets the names of the other keys, without their values, so it knows what it can ask the customer about.
+- **An option that holds many settings gives only their names** until you list the ones to read. A field of an object gives its whole value. A text of more than 4,000 characters is cut, and ends with `[...]`.
 - **The SDK cleans the values, and it can miss something.** It replaces values with a name such as `api_key` or `password`, and texts that look like a key, an email address or an IP address. A secret under a name like `field_7` that does not look like a key gets out.
-- **A longer list needs a new permission.** The list is part of the action, so the agent's calls are refused until the customer allows the agent again. See [When you change an action](#when-you-change-an-action).
+- **A longer list needs a new permission.** The list is part of the action, so the agent's calls are refused until the customer allows the agent again. You can change the texts at any time. See [When you change an action](#when-you-change-an-action).
+- **A name that is a number can't have a text.** Write `array( '7' )`, and say in `description` what it is.
 
-### Custom code: `add_custom_code()`
+### Custom code
 
-This is for problems that come from code somebody added to the site. It adds two actions. The first lists the code, and the second, `custom-code-source`, reads what is in that list.
+This is for problems that come from code somebody added to the site. It makes two actions. The first lists the code, and the second, `custom-code-source`, reads what is in that list.
 
 | Argument | Meaning |
 |---|---|
+| `prefix` | The word your names start with. `pbb` looks for the hooks `pbb_` and `pbb/`, the CSS classes `.pbb-` and the theme folder `pbb`. Can be a list. |
 | `hooks` | How the names of your hooks start. The agent sees which functions are on them, from where, and in which file and line. |
 | `words` | Other words that show a snippet is about your plugin: a CSS class such as `.pbb-`, or the name of a JavaScript object. |
 | `templates` | Folders in a theme that replace your templates. |
 | `skip_plugins` | Folders of your other plugins, such as `pbb-*`. Their functions are left out, like those of the plugin the SDK is in. |
-| `label`, `description`, `warning`, `sensitive` | For the list. |
-| `read` | `label`, `description` and `warning` of the action that reads the code. `false` leaves that action out. |
+| `code` | `false` leaves out the action that reads the code. Or a list with `label`, `description` and `warning` for it. It always starts unticked. |
+
+Use `prefix`, or `hooks`, `words` and `templates`, or both together.
 
 Where the agent can read code:
 
@@ -373,7 +400,8 @@ add_filter( 'trustedlogin/pro-block-builder/agent/builtin_operations', function 
 
 | Hook | What it changes |
 |---|---|
-| `trustedlogin/{namespace}/agent/register_operations` | Action. Describe your plugin and register your actions here. |
+| `trustedlogin/{namespace}/agent/can_read` | What agents can read of your plugin. An add-on can add its own entries to the list. |
+| `trustedlogin/{namespace}/agent/register_operations` | Action. Register the actions you wrote here. |
 | `trustedlogin/{namespace}/agent/builtin_operations` | Which actions of the SDK are offered. You can remove names, not add them. |
 | `trustedlogin/{namespace}/agent/calls_per_minute` | Calls a minute for each customer. Default 60, at most 999. |
 | `trustedlogin/{namespace}/agent/retention_days` | Days the log is kept after access ends. Default 90. |

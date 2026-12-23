@@ -13,7 +13,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
- * Makes the operations of `Registrar::add_objects()` and `add_settings()`.
+ * Makes the operations for objects and settings of `agent/can_read`.
  */
 final class Objects {
 
@@ -63,7 +63,7 @@ final class Objects {
 	 * The operation for objects.
 	 *
 	 * @param string $name Name.
-	 * @param array  $args Arguments, see Registrar::add_objects().
+	 * @param array  $args Arguments, see docs/agent-access.md.
 	 *
 	 * @throws \InvalidArgumentException When they are wrong.
 	 *
@@ -78,15 +78,22 @@ final class Objects {
 			throw new \InvalidArgumentException( 'Objects need a post_type, or the functions list and read.' );
 		}
 
+		$registered = $is_post_type ? get_post_type_object( $type ) : null;
+
+		if ( ! $registered && empty( $args['label'] ) ) {
+			throw new \InvalidArgumentException( $is_post_type ? esc_html( sprintf( 'There is no post type `%s`. Check its name. When it is not always registered, give it a label.', $type ) ) : 'Objects from functions need a label.' );
+		}
+
 		$objects = new self( $args, $fields );
 		$str     = array( 'type' => 'string' );
 
-		return self::with_texts(
+		return Description::with_texts(
 			$args,
 			array(
-				/* translators: %s: names of the fields. */
-				'description'      => sprintf( __( 'A list with titles, status and dates, and these fields of each: %s.', 'trustedlogin' ), $fields->summary() ),
-				'warning'          => __( 'Titles and texts can include personal data. They are cleaned before leaving your site, but cleaning cannot be perfect. The agent\'s AI provider will read them.', 'trustedlogin' ),
+				/* translators: %s: a type of content on the site, such as Forms. */
+				'label'            => $registered ? sprintf( __( 'Read %s', 'trustedlogin' ), $registered->labels->name ) : '',
+				/* translators: %s: names of fields, such as Layout, Rules. */
+				'description'      => sprintf( __( 'A list with titles, status and dates. Of each one also: %s.', 'trustedlogin' ), $fields->summary() ) . ( $fields->has_parts() ? ' ' . self::about_others() : '' ),
 				'input_schema'     => array(
 					'type'                 => 'object',
 					'additionalProperties' => false,
@@ -147,26 +154,27 @@ final class Objects {
 	/**
 	 * The operation for settings.
 	 *
-	 * @param array $args Arguments, see Registrar::add_settings().
+	 * @param array $args Arguments, see docs/agent-access.md.
 	 *
 	 * @throws \InvalidArgumentException When they are wrong.
 	 *
 	 * @return array
 	 */
 	public static function settings_definition( array $args ): array {
-		$fields = new Fields( (array) ( $args['fields'] ?? array() ) );
+		$fields = new Fields( (array) $args['options'] );
 		$read   = $args['read'] ?? null;
 
 		if ( null !== $read && ! is_callable( $read ) ) {
 			throw new \InvalidArgumentException( 'read must be a function.' );
 		}
 
-		return self::with_texts(
+		return Description::with_texts(
 			$args,
 			array(
-				/* translators: %s: names of the settings. */
-				'description'      => sprintf( __( 'These settings: %s. Of other settings stored with them, only the name.', 'trustedlogin' ), $fields->summary() ),
-				'warning'          => __( 'Texts in settings can include personal data. They are cleaned before leaving your site, but cleaning cannot be perfect. The agent\'s AI provider will read them.', 'trustedlogin' ),
+				/* translators: %s: name of a plugin. */
+				'label'            => sprintf( __( 'Read the settings of %s', 'trustedlogin' ), $args['plugin'] ),
+				/* translators: %s: names of settings. */
+				'description'      => sprintf( __( 'These settings: %s.', 'trustedlogin' ), $fields->summary() ) . ' ' . self::about_others(),
 				'input_schema'     => array(),
 				'output_schema'    => array(
 					'type'                 => 'object',
@@ -179,7 +187,8 @@ final class Objects {
 					return $fields->read(
 						static function ( $name ) use ( $read, $values ) {
 							return null === $read ? get_option( $name, null ) : ( $values[ $name ] ?? null );
-						}
+						},
+						true
 					);
 				},
 				'max_output_bytes' => 262144,
@@ -188,23 +197,13 @@ final class Objects {
 	}
 
 	/**
-	 * Fills the parts of a definition that the vendor can leave out.
+	 * Tells the customer about `not_shown`. An option can turn out to hold
+	 * many settings, so it is said of all settings.
 	 *
-	 * @param array $args       What the vendor gave.
-	 * @param array $definition Definition.
-	 *
-	 * @return array
+	 * @return string
 	 */
-	public static function with_texts( array $args, array $definition ): array {
-		foreach ( array( 'label', 'description', 'warning' ) as $text ) {
-			$definition[ $text ] = (string) ( $args[ $text ] ?? $definition[ $text ] ?? '' );
-		}
-
-		return $definition + array(
-			'permission'       => '__return_true',
-			'deadline_seconds' => 15,
-			'sensitive'        => (bool) ( $args['sensitive'] ?? true ),
-		);
+	private static function about_others(): string {
+		return __( 'Of others that are stored with them, only the name.', 'trustedlogin' );
 	}
 
 	/**

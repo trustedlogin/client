@@ -118,6 +118,25 @@ class TrustedLoginAgentCopiesTest extends AgentTestCase {
 	/**
 	 * @dataProvider other_copies
 	 */
+	public function test_the_agent_can_read_what_both_plugins_describe( $copy ) {
+		$can_read = static function ( $name ) {
+			return array( 'can_read' => array( $name => array( 'options' => array( 'acme_note' => $name ) ) ) );
+		};
+
+		// Both plugins load before WordPress starts its REST API.
+		unset( $GLOBALS['trustedlogin_agent_copies'] );
+		$this->client = new TrustedLogin\Client( AgentSite::config( $can_read( 'one' ) ) );
+		$other        = $this->start_other_plugin( $copy, $can_read( 'two' ) );
+		$agent        = 'NewerCopy' === $copy ? $other->agent() : $this->client->agent();
+
+		$this->assertTrue( $agent->is_owner() );
+		$this->assertStringContainsString( 'one', $agent->registry()->get( 'one' )['description'] );
+		$this->assertStringContainsString( 'two', $agent->registry()->get( 'two' )['description'] );
+	}
+
+	/**
+	 * @dataProvider other_copies
+	 */
 	public function test_one_tick_makes_one_grant( $copy ) {
 		$this->start_other_plugin( $copy );
 

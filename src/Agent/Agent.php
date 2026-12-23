@@ -214,6 +214,9 @@ final class Agent {
 
 		AgentAccess::add_copy( $this->ns(), $this );
 
+		// Each copy of the SDK, for the one that acts for them all.
+		add_filter( 'trustedlogin/' . $this->ns() . '/agent/can_read', array( new Description( $this->config ), 'add' ), 5 );
+
 		add_action( 'rest_api_init', array( $this, 'rest_api_init' ) );
 		add_filter( 'map_meta_cap', array( $this, 'map_meta_cap' ), 10, 3 );
 		add_filter( 'trustedlogin/' . $this->ns() . '/envelope/meta', array( $this, 'envelope_meta' ), 20 );

@@ -16,8 +16,9 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
- * Holds the operations agents can call in one namespace. Vendors add
- * operations through the registrar passed to
+ * Holds the operations agents can call in one namespace. Vendors describe
+ * their plugin in the setting `agent/can_read`, and add operations of their
+ * own through the registrar passed to
  * `trustedlogin/{ns}/agent/register_operations`.
  */
 final class Registry {
@@ -126,34 +127,71 @@ final class Registry {
 			$this->register( $name, $all_builtins[ $name ], true );
 		}
 
+		$this->run_vendor_code(
+			'agent/can_read',
+			function () {
+				/**
+				 * Filters what agents can read of the vendor's plugins. Each
+				 * plugin of this namespace adds its setting `agent/can_read`
+				 * here, at priority 5.
+				 *
+				 * @since 1.13.0
+				 *
+				 * @param array $can_read Entries by name, see docs/agent-access.md.
+				 */
+				$described = apply_filters( 'trustedlogin/' . $this->ns . '/agent/can_read', array() );
+
+				foreach ( is_array( $described ) ? $described : array() as $name => $args ) {
+					$this->describe( (string) $name, $args );
+				}
+			}
+		);
+
+		$this->run_vendor_code(
+			'agent/register_operations',
+			function () {
+				/**
+				 * Registers vendor operations for agents.
+				 *
+				 * Two plugins of one vendor can each bring a copy of the SDK with its
+				 * own PHP prefix, and either can call this hook. So do not name a class
+				 * of the SDK as the type of `$registrar`, or of `$grant` in the
+				 * callables of an operation.
+				 *
+				 * The SDK refuses output fields named like credentials, and withholds
+				 * any result that holds this site's database password or salts. It
+				 * cannot recognize other secrets: an operation must not return API
+				 * keys, license keys, tokens, passwords or personal data. Everything
+				 * an operation returns goes to the vendor and the AI service it uses.
+				 *
+				 * @since 1.13.0
+				 *
+				 * @param Registrar $registrar Call `add()`.
+				 */
+				do_action( 'trustedlogin/' . $this->ns . '/agent/register_operations', new Registrar( $this ) );
+			}
+		);
+	}
+
+	/**
+	 * Runs code of the vendor. It runs on every REST request and on the Grant
+	 * page, so an error in it must not stop them.
+	 *
+	 * @param string   $hook Name of the hook, for the log.
+	 * @param callable $run  What to run.
+	 *
+	 * @return void
+	 */
+	private function run_vendor_code( string $hook, callable $run ): void {
 		$running = count( $GLOBALS['wp_current_filter'] ?? array() );
 
-		/**
-		 * Registers vendor operations for agents.
-		 *
-		 * Two plugins of one vendor can each bring a copy of the SDK with its
-		 * own PHP prefix, and either can call this hook. So do not name a class
-		 * of the SDK as the type of `$registrar`, or of `$grant` in the
-		 * callables of an operation.
-		 *
-		 * The SDK refuses output fields named like credentials, and withholds
-		 * any result that holds this site's database password or salts. It
-		 * cannot recognize other secrets: an operation must not return API
-		 * keys, license keys, tokens, passwords or personal data. Everything
-		 * an operation returns goes to the vendor and the AI service it uses.
-		 *
-		 * @since 1.13.0
-		 *
-		 * @param Registrar $registrar Call `add_objects()`, `add_settings()`, `add_custom_code()` or `add()`.
-		 */
 		try {
-			do_action( 'trustedlogin/' . $this->ns . '/agent/register_operations', new Registrar( $this ) );
+			call_user_func( $run );
 		} catch ( \Throwable $e ) {
-			// The hook runs on every REST request and on the Grant page.
 			array_splice( $GLOBALS['wp_current_filter'], $running );
 
 			if ( $this->logging ) {
-				$this->logging->log( 'A callback of agent/register_operations stopped, so some agent actions can be missing: ' . $e->getMessage(), __METHOD__, 'error' );
+				$this->logging->log( 'A callback of ' . $hook . ' stopped, so some agent actions can be missing: ' . $e->getMessage(), __METHOD__, 'error' );
 			}
 		}
 	}
@@ -176,8 +214,37 @@ final class Registry {
 
 		$result['name']            = $name;
 		$result['builtin']         = $builtin;
+		$result['described']       = false;
 		$result['hash']            = self::hash( $name, $result['input_schema'], $result['output_schema'], $result['sensitive'] );
 		$this->operations[ $name ] = $result;
+
+		return true;
+	}
+
+	/**
+	 * Adds what the vendor described in one entry of `agent/can_read`.
+	 *
+	 * @param string $name Name of the entry.
+	 * @param mixed  $args What it has.
+	 *
+	 * @return true|WP_Error
+	 */
+	public function describe( string $name, $args ) {
+		try {
+			$definitions = Description::definitions( $name, $args );
+		} catch ( \InvalidArgumentException $e ) {
+			return $this->refuse( $name, new WP_Error( 'invalid_description', $e->getMessage() ) );
+		}
+
+		foreach ( $definitions as $key => $definition ) {
+			$added = $this->register( (string) $key, $definition );
+
+			if ( is_wp_error( $added ) ) {
+				return $added;
+			}
+
+			$this->operations[ $key ]['described'] = true;
+		}
 
 		return true;
 	}
@@ -190,7 +257,7 @@ final class Registry {
 	 *
 	 * @return WP_Error
 	 */
-	public function refuse( string $name, WP_Error $error ): WP_Error {
+	private function refuse( string $name, WP_Error $error ): WP_Error {
 		if ( function_exists( '_doing_it_wrong' ) ) {
 			_doing_it_wrong( __CLASS__ . '::register', esc_html( $name . ': ' . $error->get_error_message() ), '1.13.0' );
 		}
