@@ -720,8 +720,12 @@ class TrustedLoginAgentDescriptionsTest extends AgentTestCase {
 		add_filter( 'acme_not_loaded', array( 'Acme_Class_That_Is_Not_Loaded', 'run' ) );
 		add_filter( 'acme_not_loaded', 'Acme_Class_That_Is_Not_Loaded::run' );
 		add_filter( 'acme_built_in', 'esc_html' );
-		// The function is in a folder of its own, like one of a plugin that is not in the plugin folder.
-		add_filter( 'acme_elsewhere', array( $this, 'values' ) );
+		// A function in a folder that is no plugin and no theme. The tests can run from the plugin folder.
+		$elsewhere = $this->make_folder( $this->theme . '-elsewhere' );
+		$class     = 'Acme_Elsewhere_' . wp_generate_password( 8, false );
+		file_put_contents( $elsewhere . '/run.php', "<?php class {$class} { public static function run() {} }" );
+		include $elsewhere . '/run.php';
+		add_filter( 'acme_elsewhere', array( $class, 'run' ) );
 
 		$this->add_code();
 
@@ -740,7 +744,7 @@ class TrustedLoginAgentDescriptionsTest extends AgentTestCase {
 		$this->assertSame( array( '{closure}', '20', 'theme', 'functions.php', 3, $can_read ), $functions['acme_total'] );
 		$this->assertSame( array( '__return_false', '10', 'theme', 'functions.php', 7, $can_read ), $functions['acme_open'], 'The line that adds it.' );
 		$this->assertSame( array( 'strtoupper', '10', 'theme', 'functions.php', 8, $can_read ), $functions['acme_title'] );
-		$this->assertSame( array( __CLASS__ . '::values', false ), array( $functions['acme_elsewhere'][0], $functions['acme_elsewhere'][5] ) );
+		$this->assertSame( array( $class . '::run', false ), array( $functions['acme_elsewhere'][0], $functions['acme_elsewhere'][5] ) );
 		$this->assertSame( array( 'acme_total', 'acme_open', 'acme_title', 'acme_total_5', 'acme_elsewhere' ), array_keys( $functions ) );
 		$this->assertCount( 5, $result['functions'], 'Not one that only a line that is turned off adds.' );
 		$this->assertSame( array( 'row.php' ), array_map( 'basename', array_column( $result['templates'], 'file' ) ) );
