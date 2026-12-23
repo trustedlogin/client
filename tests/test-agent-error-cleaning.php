@@ -434,6 +434,46 @@ Stack trace:
 		}
 	}
 
+	/**
+	 * A database password can be a word that also occurs in the names of fields.
+	 *
+	 * @dataProvider fields_named_like_the_database_password
+	 *
+	 * @param string $text     Text.
+	 * @param string $expected Cleaned text.
+	 */
+	public function test_a_database_password_that_is_a_word_does_not_hide_a_field( $text, $expected ) {
+		$settings = array( 'secrets' => array( 'password' ) );
+
+		$this->assertSame( 'PHP Warning: ' . $expected, $this->message( "{time} PHP Warning:  {$text}", $settings ) );
+
+		$cleaner = new LogCleaner( self::ROOT, self::ROOT . 'wp-content', array( 'password' ), array() );
+
+		$this->assertSame( $expected, $cleaner->value( $text, false ) );
+	}
+
+	public function test_a_database_password_in_a_path_is_shown_as_a_secret() {
+		$settings = array( 'secrets' => array( 'password' ) );
+		$fatal    = "{time} PHP Fatal error:  Uncaught Error: x in /srv/password/acme.php:3\nStack trace:\n#0 /srv/password/b.php(4): my_password_check()\n#1 {main}\n  thrown in /srv/password/acme.php on line 3";
+
+		$this->assertSame( 'PHP Warning: x in [path]/[secret]/acme.php on line 7', $this->message( '{time} PHP Warning:  x in /srv/password/acme.php on line 7', $settings ) );
+		$this->assertSame( "PHP Fatal error: Uncaught Error: x in [path]/[secret]/acme.php:3\nStack trace:\n#0 [path]/[secret]/b.php(4): my_[secret]_check(...)\n#1 {main}", $this->message( $fatal, $settings ) );
+	}
+
+	public function fields_named_like_the_database_password() {
+		return array(
+			'JSON'             => array( '{"password":"hunter2","mode":"live"}', '{"[secret]":[redacted],"mode":"live"}' ),
+			'end of a name'    => array( '{"smtp_password":"hunter2"}', '{"smtp_[secret]":[redacted]}' ),
+			'start of a name'  => array( '{"password_hash":"hunter2"}', '{"[secret]_hash":[redacted]}' ),
+			'middle of a name' => array( 'user_password_old=hunter2 end', 'user_[secret]_old=[redacted] end' ),
+			'array key'        => array( "array( 'password' => 'hunter2', 'port' => 25 )", "array( '[secret]' => [redacted], 'port' => 25 )" ),
+			'print_r'          => array( 'Array ( [password] => hunter2 [port] => 25 )', 'Array ( [[secret]] => [redacted] [port] => 25 )' ),
+			'encoded'          => array( '{\"password\":\"hunter2\"}', '{"[secret]":[redacted]}' ),
+			'element'          => array( 'x <password>hunter2</password> y', 'x <[secret]>[redacted]</[secret]> y' ),
+			'plain text'       => array( 'The password is wrong', 'The [secret] is wrong' ),
+		);
+	}
+
 	public function test_names_of_the_database_are_removed_as_words() {
 		$settings = array( 'names' => array( 'WordPress', 'database', 'acme', 'example' ) );
 		$sql      = "{time} WordPress database error Table 'acme.wp_x' doesn't exist for query SELECT 'Jane' made by a";

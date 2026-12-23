@@ -45,6 +45,13 @@ final class LogCleaner {
 	const CUT = ' [...]';
 
 	/**
+	 * Stands for a secret until the end, when it becomes `[secret]`. The secret
+	 * can be a word such as `password` that is also part of a field's name. This
+	 * word keeps the name whole, and PRIVATE_FIELD still matches it.
+	 */
+	const HIDDEN = 'tlsecretvalue';
+
+	/**
 	 * A folder or file name in a path. It can hold up to three spaces when
 	 * another name follows, as in `/Users/Jane Doe/Local Sites/`.
 	 */
@@ -230,7 +237,7 @@ final class LogCleaner {
 
 		try {
 			$text = $this->without_sql( $text, $is_database, $is_cut ) . ( '' === $callers ? '' : ' made by ' . $callers );
-			$text = str_replace( $this->secrets, '[secret]', $text );
+			$text = str_replace( $this->secrets, self::HIDDEN, $text );
 
 			if ( strlen( $text ) > self::TEXT_LIMIT ) {
 				// The last word can be a part of a secret, and one long word can be all there is.
@@ -240,7 +247,7 @@ final class LogCleaner {
 			}
 
 			$text     = trim( $prefix . $this->clean( $text ) );
-			$location = '' === $path ? '' : ' in ' . $this->path( $path ) . $line;
+			$location = '' === $path ? '' : ' in ' . $this->put_back( $this->path( $path ) ) . $line;
 		} catch ( \UnexpectedValueException $e ) {
 			return null;
 		}
@@ -270,8 +277,8 @@ final class LogCleaner {
 		$this->aside = array();
 
 		try {
-			$file = '' === $m[2] ? '[internal function]' : $this->path( $m[2] ) . $m[3];
-			$call = $this->clean( str_replace( $this->secrets, '[secret]', $m[4] ) );
+			$file = '' === $m[2] ? '[internal function]' : $this->put_back( $this->path( $m[2] ) ) . $m[3];
+			$call = $this->clean( str_replace( $this->secrets, self::HIDDEN, $m[4] ) );
 		} catch ( \UnexpectedValueException $e ) {
 			return null;
 		}
@@ -299,7 +306,7 @@ final class LogCleaner {
 
 		try {
 			$text = $is_from_wordpress ? $text : $this->without_sql( $text, false, false );
-			$text = str_replace( $this->secrets, '[secret]', $text );
+			$text = str_replace( $this->secrets, self::HIDDEN, $text );
 
 			if ( strlen( $text ) > self::TEXT_LIMIT ) {
 				$text = substr( $text, 0, self::TEXT_LIMIT );
@@ -372,7 +379,7 @@ final class LogCleaner {
 			$text = self::swap( '/<\/?(?:a|abbr|b|code|em|i|small|span|strong|u)(?=[\s\/>])[^<>]*+>/i', '', $text );
 			$text = self::swap( '/<\/?(?:br|button|div|form|h[1-6]|hr|img|input|label|li|ol|option|p|pre|script|select|style|table|tbody|td|th|thead|tr|ul)(?=[\s\/>])[^<>]*+>/i', ' ', $text );
 
-			$decoded = str_replace( $this->secrets, '[secret]', self::decode( $text ) );
+			$decoded = str_replace( $this->secrets, self::HIDDEN, self::decode( $text ) );
 
 			if ( $decoded === $text || self::DECODE_LIMIT === $i ) {
 				break;
@@ -385,20 +392,23 @@ final class LogCleaner {
 	}
 
 	/**
-	 * Puts the text that was set aside in the place of its markers.
+	 * Puts the text that was set aside in the place of its markers, and
+	 * `[secret]` in the place of each secret.
 	 *
 	 * @param string $text Text.
 	 *
 	 * @return string
 	 */
 	private function put_back( string $text ): string {
-		return self::swap(
+		$text = self::swap(
 			'/[\x01\x03]([\x10-\x19]++)\x02/',
 			function ( $m ) {
 				return $this->aside[ (int) strtr( $m[1], "\x10\x11\x12\x13\x14\x15\x16\x17\x18\x19", '0123456789' ) ];
 			},
 			$text
 		);
+
+		return str_replace( self::HIDDEN, '[secret]', $text );
 	}
 
 	/**
@@ -495,7 +505,7 @@ final class LogCleaner {
 
 		$text = self::without_statement( $text );
 		$keep = function ( $m ) {
-			return $this->set_aside( str_replace( $this->secrets, '[secret]', $this->without_names( $m[0] ) ) );
+			return $this->set_aside( str_replace( $this->secrets, self::HIDDEN, $this->without_names( $m[0] ) ) );
 		};
 		$text = self::swap( '/(?<!Unknown )\b(?:[Tt]able|[Cc]olumn|[Ff]ield|[Kk]ey|name) \'[\w.$-]{1,130}+\'(?!\w)|\bin \'(?:field list|(?:where|order|group|having|on) clause|group statement)\'|\b(?:[Cc]an|doesn|isn|didn|couldn|wasn|aren|don|hasn)\'t\b/u', $keep, $text );
 
@@ -692,7 +702,7 @@ final class LogCleaner {
 	 * @return string
 	 */
 	private function path( string $path ): string {
-		$path  = str_replace( $this->secrets, '[secret]', $this->mark_roots( $path ) );
+		$path  = str_replace( $this->secrets, self::HIDDEN, $this->mark_roots( $path ) );
 		$path  = self::swap( '~[\\\\/]++~', '/', preg_replace( '~^phar://~', '', $path ) ?? '' );
 		$mark  = '' === $path ? 0 : ord( $path[0] );
 		$shown = array_values( $this->roots )[ $mark - 4 ] ?? '';
