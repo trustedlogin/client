@@ -266,13 +266,21 @@ A customer allows an action as it is. The SDK stores a hash of its name, its inp
 |---|---|
 | `tl-environment` | WordPress, PHP and database versions, debug settings, PHP limits, HTTPS, permalinks, cache drop-ins and some PHP extensions. |
 | `tl-plugins` | Plugins and themes with their versions, and known updates. On a network: only the plugins that run on this site. |
+| `tl-site-health` | The report under **Tools > Site Health > Info**, as WordPress copies it: without private fields. It is cleaned like the PHP errors, because other plugins add to it. Sensitive. Not on networks. |
 | `tl-php-errors` | Recent PHP errors, with secrets and personal data removed as well as it can. Sensitive. Not on networks. |
+
+`tl-site-health` has all of WordPress's own sections, except the sizes of folders and whether the site can reach wordpress.org. Two things decide whether the part of another plugin is in it:
+
+- **When the plugin adds it.** The agent's call is a REST request, so a plugin that uses the `debug_information` filter only in wp-admin is missing. To have your own section in the report, add the filter on every request.
+- **What the plugin does there.** What it writes to the database is not stored. When it fails, the agent gets WordPress's own sections and `plugin_failed` is `true`.
+
+Mark keys and tokens in your own section as `private`. Then WordPress and the agent both leave them out.
 
 To offer fewer of them:
 
 ```php
 add_filter( 'trustedlogin/pro-block-builder/agent/builtin_operations', function ( $names ) {
-	return array_diff( $names, array( 'tl-php-errors' ) );
+	return array_diff( $names, array( 'tl-site-health', 'tl-php-errors' ) );
 } );
 ```
 

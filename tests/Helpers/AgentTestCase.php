@@ -788,8 +788,8 @@ abstract class AgentTestCase extends \WP_UnitTestCase {
 				'expires_at'       => time() + HOUR_IN_SECONDS,
 				'key_id'           => $key['id'],
 				'ns'               => AgentSite::NS,
-				// tl-php-errors is offered only on a single site.
-				'operations'       => is_multisite() ? array( 'tl-environment', 'tl-plugins', 'get-settings' ) : array( 'tl-environment', 'tl-plugins', 'tl-php-errors', 'get-settings' ),
+				// tl-site-health and tl-php-errors are offered only on a single site.
+				'operations'       => is_multisite() ? array( 'tl-environment', 'tl-plugins', 'get-settings' ) : array( 'tl-environment', 'tl-plugins', 'tl-site-health', 'tl-php-errors', 'get-settings' ),
 				'reason'           => 'Customer reports the settings page is blank',
 				'reference'        => 'TICKET-LINK',
 				'request_id'       => Codec::random_id(),

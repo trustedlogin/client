@@ -15,9 +15,10 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
- * `tl-environment`, `tl-plugins` and `tl-php-errors`. Every output field is
- * named in the schema and filled here; nothing passes through from WordPress
- * or third-party data structures.
+ * `tl-environment`, `tl-plugins`, `tl-site-health` and `tl-php-errors`. Every
+ * output field is named in the schema and filled here; nothing passes through
+ * from WordPress or third-party data structures. `tl-site-health` is the
+ * exception: it returns names and values that other plugins choose, cleaned.
  */
 final class Builtins {
 
@@ -61,7 +62,19 @@ final class Builtins {
 		);
 
 		if ( ! is_multisite() ) {
-			$defs['tl-php-errors'] = array(
+			$defs['tl-site-health'] = array(
+				'label'            => __( 'Read the Site Health report', 'trustedlogin' ),
+				'description'      => __( 'The information under Tools > Site Health > Info: WordPress, server, database, themes, plugins, settings in wp-config.php, and what some other plugins add to it. Fields marked as private are left out, and the rest is cleaned of secrets, server folders and personal data.', 'trustedlogin' ),
+				'warning'          => __( 'Other plugins can add their own data to this report. It is cleaned before leaving your site, but cleaning cannot be perfect. The agent\'s AI provider will read it.', 'trustedlogin' ),
+				'input_schema'     => array(),
+				'output_schema'    => SiteHealth::output_schema(),
+				'permission'       => $always_allowed,
+				'execute'          => array( $this, 'site_health' ),
+				'deadline_seconds' => 15,
+				'max_output_bytes' => 140000,
+				'sensitive'        => true,
+			);
+			$defs['tl-php-errors']  = array(
 				'label'            => __( 'Read recent PHP errors', 'trustedlogin' ),
 				'description'      => __( 'Recent errors, warnings and notices from this site\'s PHP error log, cleaned of secrets, server folders and personal data. If several sites share the log, errors that do not name a file of this site are left out and counted.', 'trustedlogin' ),
 				'warning'          => __( 'Error messages can include visitor data. They are cleaned before leaving your site, but cleaning cannot be perfect. The agent\'s AI provider will read them.', 'trustedlogin' ),
@@ -411,6 +424,17 @@ final class Builtins {
 			'name'       => self::text( $theme->get( 'Name' ) ),
 			'version'    => self::text( $theme->get( 'Version' ) ),
 		);
+	}
+
+	/**
+	 * Runs tl-site-health.
+	 *
+	 * @param Grant $grant Grant.
+	 *
+	 * @return array
+	 */
+	public function site_health( Grant $grant ): array { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.Found -- Operation callable signature.
+		return SiteHealth::read();
 	}
 
 	/**

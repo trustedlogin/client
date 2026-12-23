@@ -153,6 +153,9 @@ final class Guard {
 	 * Blocks every statement that is not a plain read. Blocking a write to a
 	 * transient does not fail the call: WordPress deletes a transient that is
 	 * over when code reads it, and code that reads one often stores it again.
+	 * A query that another filter emptied does not run either, so it says
+	 * nothing about the operation. {@see SiteHealth} empties the writes of
+	 * other plugins.
 	 *
 	 * @param string $query SQL.
 	 *
@@ -161,7 +164,7 @@ final class Guard {
 	public function filter_query( $query ) {
 		$query = (string) $query;
 
-		if ( self::is_read( $query ) ) {
+		if ( '' === $query || self::is_read( $query ) ) {
 			return $query;
 		}
 

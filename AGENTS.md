@@ -209,7 +209,7 @@ vendor/bin/phpunit --filter TrustedLoginAgentRouteTest            # one class
 composer lint:agent-compat                                        # PHP 7.2 syntax
 ```
 
-They need `WP_TESTS_DIR` like the other integration tests (`tests/AGENTS.md`). Run both, because `tl-php-errors` is offered only on a single site. `tests/AGENTS.md`, Agent tests, explains how to write one.
+They need `WP_TESTS_DIR` like the other integration tests (`tests/AGENTS.md`). Run both, because `tl-site-health` and `tl-php-errors` are offered only on a single site. `tests/AGENTS.md`, Agent tests, explains how to write one.
 
 `tests/agent-local/sdk-agent-run.sh` drives the Grant Support Access page in a browser. It needs a local customer site in Docker whose test vendor sets `agent/ai_provider`, so CI does not run it.
 

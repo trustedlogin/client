@@ -1,6 +1,6 @@
 <?php
 /**
- * Removes secrets and personal data from error messages.
+ * Removes secrets and personal data from error messages and reports.
  *
  * @package TrustedLogin\Client
  */
@@ -13,7 +13,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
- * Cleans the text of one error at a time.
+ * Cleans the text of one error, or one value of a report, at a time.
  *
  * The file and line number of the error are split off first, so nothing that
  * happens to the text can remove them. Files, addresses and other text that
@@ -280,6 +280,43 @@ final class LogCleaner {
 	}
 
 	/**
+	 * Cleans one value of a report.
+	 *
+	 * WordPress's own values hold no keys, addresses or personal data, but a
+	 * version such as 5.8.1.2 looks like an IP address and `author: ` like a
+	 * credential. So only secrets, folders and database names are removed from them.
+	 *
+	 * @param string $text              Value, on one line.
+	 * @param bool   $is_from_wordpress Whether WordPress wrote it, and not a plugin.
+	 *
+	 * @return string|null Null when the value can't be cleaned.
+	 */
+	public function value( string $text, bool $is_from_wordpress ): ?string {
+		$this->aside = array();
+
+		// Control characters mark the text that is set aside.
+		$text = (string) preg_replace( '/[\x00-\x1f\x7f]++/', ' ', $text );
+
+		try {
+			$text = $is_from_wordpress ? $text : $this->without_sql( $text, false, false );
+			$text = str_replace( $this->secrets, '[secret]', $text );
+
+			if ( strlen( $text ) > self::TEXT_LIMIT ) {
+				$text = substr( $text, 0, self::TEXT_LIMIT );
+				$text = substr( $text, 0, (int) strrpos( $text, ' ' ) ) . self::CUT;
+			}
+
+			$text = $is_from_wordpress
+				? $this->put_back( $this->without_names( $this->without_folders( $this->without_queries( $text ) ) ) )
+				: $this->clean( $text );
+		} catch ( \UnexpectedValueException $e ) {
+			return null;
+		}
+
+		return mb_strlen( $text ) > self::LINE_LIMIT ? mb_substr( $text, 0, self::LINE_LIMIT - strlen( self::CUT ) ) . self::CUT : trim( $text );
+	}
+
+	/**
 	 * Runs preg_replace() or preg_replace_callback().
 	 *
 	 * @param string          $pattern Pattern.
@@ -344,8 +381,17 @@ final class LogCleaner {
 			$text = $decoded;
 		}
 
-		$text = $this->without_names( self::without_values( $text ) );
+		return $this->put_back( $this->without_names( self::without_values( $text ) ) );
+	}
 
+	/**
+	 * Puts the text that was set aside in the place of its markers.
+	 *
+	 * @param string $text Text.
+	 *
+	 * @return string
+	 */
+	private function put_back( string $text ): string {
 		return self::swap(
 			'/[\x01\x03]([\x10-\x19]++)\x02/',
 			function ( $m ) {

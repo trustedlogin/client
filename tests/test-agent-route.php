@@ -228,6 +228,17 @@ class TrustedLoginAgentRouteTest extends AgentTestCase {
 		$this->assertArrayHasKey( 'available', $answer[1]['result'] );
 	}
 
+	public function test_site_health_answers() {
+		if ( is_multisite() ) {
+			$this->markTestSkipped( 'tl-site-health is offered only on a single site.' );
+		}
+
+		$answer = $this->call( $this->mint( array( 'tl-site-health' ) ), 'tl-site-health' );
+
+		$this->assert_answered( $answer );
+		$this->assertSame( 'wp-core', $answer[1]['result']['sections'][0]['id'] );
+	}
+
 	public function test_a_call_that_is_not_signed_for_this_grant_and_site_is_refused_and_leaves_no_trace() {
 		$grant  = $this->mint();
 		$before = array( $this->grant_row( $grant['id'] ), $this->events( $grant['id'] ) );

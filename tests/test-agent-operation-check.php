@@ -350,7 +350,7 @@ class TrustedLoginAgentOperationCheckTest extends AgentTestCase {
 
 	public function test_the_actions_of_the_sdk_change_nothing() {
 		$check  = new OperationCheck( $this->client->agent() );
-		$names  = is_multisite() ? array( 'tl-environment', 'tl-plugins' ) : array( 'tl-environment', 'tl-plugins', 'tl-php-errors' );
+		$names  = is_multisite() ? array( 'tl-environment', 'tl-plugins' ) : array( 'tl-environment', 'tl-plugins', 'tl-site-health', 'tl-php-errors' );
 		$listed = array_values( preg_grep( '/^tl-/', array_keys( $this->agent->registry()->all() ) ) );
 
 		$this->assertSame( $names, $listed );
@@ -358,7 +358,10 @@ class TrustedLoginAgentOperationCheckTest extends AgentTestCase {
 		foreach ( $names as $name ) {
 			$report = $check->run( $name );
 
-			$this->assertSame( array( '', array(), array() ), array( $report['error'], $report['refused'], $report['changes'] ), $name );
+			// WordPress asks whether it can reach wordpress.org while it builds the report.
+			$refused = 'tl-site-health' === $name ? array( 'http' ) : array();
+
+			$this->assertSame( array( '', $refused, array() ), array( $report['error'], $report['refused'], $report['changes'] ), $name );
 			$this->assertNotEmpty( $report['result'], $name );
 		}
 	}
