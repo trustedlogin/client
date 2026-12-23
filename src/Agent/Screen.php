@@ -735,7 +735,7 @@ JS;
 		$html .= '<input type="hidden" name="tl_req" value="' . esc_attr( $req ) . '" />';
 		$html .= '<input type="hidden" name="tl_sig" value="' . esc_attr( $sig ) . '" />';
 
-		$html .= $this->operations_list( (array) $link['operations'], 'operations[]', __( 'The agent can only run the actions you tick here', 'trustedlogin' ) );
+		$html .= $this->operations_list( (array) $link['operations'], 'operations[]' );
 
 		$support = $this->agent->active_support();
 		$format  = get_option( 'date_format' ) . ' ' . get_option( 'time_format' );
@@ -745,7 +745,7 @@ JS;
 			/* translators: %s: date and time. */
 			: __( 'Access lasts until %s.', 'trustedlogin' );
 		$html .= '<p>' . esc_html( sprintf( $until, wp_date( $format, Agent::link_expiry( $link, $support ) ) ) ) . '</p>';
-		$html .= '<p class="tl-agent-choosers">' . $this->inactivity_select( 'inactivity' ) . '</p>';
+		$html .= $this->inactivity_select( 'inactivity' );
 
 		/* translators: %s: vendor name. */
 		$html .= '<p class="description">' . $this->disclosure_html( (string) $link['actor_type'] ) . ' ' . esc_html( sprintf( __( 'Every request is recorded in the access list below, and %s keeps its own record. You can pause or end access there at any time.', 'trustedlogin' ), $vendor ) ) . '</p>';
@@ -767,16 +767,15 @@ JS;
 		$provider = $this->agent->ai_provider();
 
 		/* translators: 1: vendor name, 2: name of an AI service. */
-		$html = esc_html( sprintf( __( 'The results are sent to %1$s and read by the AI service %2$s.', 'trustedlogin' ), $vendor, $provider['name'] ) );
+		$html = esc_html( sprintf( __( 'What it finds goes to %1$s and its AI service, %2$s.', 'trustedlogin' ), $vendor, $provider['name'] ) );
+
+		if ( 'bot' !== $actors ) {
+			$html .= ' ' . esc_html__( 'Its support staff may use other AI tools too.', 'trustedlogin' );
+		}
 
 		if ( '' !== $provider['privacy_url'] ) {
 			/* translators: %s: name of an AI service. */
-			$html .= ' <a href="' . esc_url( $provider['privacy_url'] ) . '" target="_blank" rel="noopener noreferrer">' . esc_html( sprintf( __( 'Privacy policy of %s', 'trustedlogin' ), $provider['name'] ) ) . '</a>.';
-		}
-
-		if ( 'bot' !== $actors ) {
-			/* translators: %s: vendor name. */
-			$html .= ' ' . esc_html( sprintf( __( 'Support staff at %s may also read them with an AI tool of their own.', 'trustedlogin' ), $vendor ) );
+			$html .= ' <a href="' . esc_url( $provider['privacy_url'] ) . '" target="_blank" rel="noopener noreferrer">' . esc_html( sprintf( __( 'Privacy policy of %s', 'trustedlogin' ), $provider['name'] ) ) . '</a>';
 		}
 
 		return $html;
@@ -796,80 +795,87 @@ JS;
 		}
 
 		/* translators: %s: a menu with times, such as 1 day. */
-		return '<label>' . sprintf( esc_html__( 'Pause after %s without use, counted from the agent\'s first action', 'trustedlogin' ), $html . '</select>' ) . '</label>';
+		return '<details class="tl-agent-choosers"><summary>' . esc_html__( 'More options', 'trustedlogin' ) . '</summary><label>' . sprintf( esc_html__( 'Pause after %s without use', 'trustedlogin' ), $html . '</select>' ) . '</label></details>';
 	}
 
 	/**
-	 * Operation checkboxes. Sensitive operations start unchecked.
+	 * Operation checkboxes: first those that start ticked, then the sensitive
+	 * ones with one warning for all of them.
 	 *
 	 * @param string[] $names      Operation names.
 	 * @param string   $field_name Field name for the checkboxes.
-	 * @param string   $title      Name of the group.
 	 *
 	 * @return string
 	 */
-	private function operations_list( array $names, string $field_name, string $title ): string {
-		$groups = array( array(), array() );
-		$shared = Description::warning();
-		$warns  = false;
+	private function operations_list( array $names, string $field_name ): string {
+		$groups = array( '', '' );
 
 		foreach ( $names as $name ) {
 			$op = $this->agent->registry()->get( $name );
 
 			if ( $op ) {
-				$groups[ (int) $op['described'] ][ $name ] = $op;
-				$warns                                     = $warns || ( $op['described'] && $op['sensitive'] && $shared === $op['warning'] );
+				$groups[ (int) $op['sensitive'] ] .= $this->operation_box( $name, $op, $field_name );
 			}
 		}
 
-		$html = '<fieldset class="tl-agent-ops"><legend>' . esc_html( $title ) . '</legend>' . $this->operation_boxes( $groups[0], $field_name );
+		$html = '<fieldset class="tl-agent-ops"><legend>' . esc_html__( 'The agent can only do what you tick here', 'trustedlogin' ) . '</legend>' . ( '' === $groups[0] ? '' : '<ul>' . $groups[0] . '</ul>' );
 
-		if ( $groups[1] ) {
+		if ( '' !== $groups[1] ) {
+			// The box and the request panel can both have it.
 			$id = 'tl-agent-' . $this->agent->ns() . '-' . sanitize_key( $field_name ) . '--about';
+
+			$html .= '<fieldset class="tl-agent-ops__group" aria-describedby="' . esc_attr( $id ) . '"><legend>' . esc_html__( 'Can include personal data', 'trustedlogin' ) . '</legend>';
 			/* translators: %s: vendor name. */
-			$html .= '<fieldset class="tl-agent-ops__group"' . ( $warns ? ' aria-describedby="' . esc_attr( $id ) . '"' : '' ) . '><legend>' . esc_html( sprintf( __( 'What the agent can read of %s', 'trustedlogin' ), (string) $this->agent->config()->get_setting( 'vendor/title', '' ) ) ) . '</legend>';
-			$html .= $warns ? '<p id="' . esc_attr( $id ) . '" class="description tl-agent-warning">' . esc_html( $shared ) . '</p>' : '';
-			$html .= $this->operation_boxes( $groups[1], $field_name ) . '</fieldset>';
+			$html .= '<p id="' . esc_attr( $id ) . '" class="description">' . esc_html( sprintf( __( 'Tick these only if %s asks. Passwords, keys and email addresses are removed first, but some can be missed.', 'trustedlogin' ), (string) $this->agent->config()->get_setting( 'vendor/title', '' ) ) ) . '</p>';
+			$html .= '<ul>' . $groups[1] . '</ul></fieldset>';
 		}
 
 		return $html . '</fieldset>';
 	}
 
 	/**
-	 * A tick box for each operation, with what the customer has to know.
+	 * One operation: a tick box with its label, and the rest to open.
 	 *
-	 * @param array[] $operations Operations by name.
-	 * @param string  $field_name Field name for the checkboxes.
+	 * @param string $name       Name.
+	 * @param array  $op         Operation.
+	 * @param string $field_name Field name for the checkbox.
 	 *
 	 * @return string
 	 */
-	private function operation_boxes( array $operations, string $field_name ): string {
-		$html = '<ul>';
+	private function operation_box( string $name, array $op, string $field_name ): string {
+		$warning = $op['sensitive'] ? (string) $op['warning'] : '';
+		$texts   = array( (string) $op['description'] );
+		$note    = '';
+		$about   = '';
 
-		foreach ( $operations as $name => $op ) {
-			$texts = array( array( 'description', (string) $op['description'] ) );
-			// The warning that a group shares is above it.
-			if ( $op['sensitive'] && ! ( $op['described'] && Description::warning() === $op['warning'] ) ) {
-				$texts[] = array( 'description tl-agent-warning', '' !== (string) $op['warning'] ? (string) $op['warning'] : __( 'This action can return sensitive information. It is not selected unless you select it.', 'trustedlogin' ) );
-			}
-			foreach ( self::not_secret_reasons( $op['output_schema'] ) as $field => $why ) {
-				/* translators: 1: field name, 2: reason the vendor gives. */
-				$texts[] = array( 'description', sprintf( __( 'Returns %1$s: %2$s', 'trustedlogin' ), $field, $why ) );
-			}
-
-			// The box and the request panel can both list an action.
-			$id    = 'tl-agent-' . $this->agent->ns() . '-' . sanitize_key( $field_name ) . '-' . $name . '-';
-			$ids   = array();
-			$about = '';
-			foreach ( $texts as $i => $text ) {
-				$ids[]  = $id . $i;
-				$about .= '<br /><span id="' . esc_attr( $id . $i ) . '" class="' . esc_attr( $text[0] ) . '">' . esc_html( $text[1] ) . '</span>';
-			}
-
-			$html .= '<li><label><input type="checkbox" name="' . esc_attr( $field_name ) . '" value="' . esc_attr( $name ) . '"' . ( $op['sensitive'] ? '' : ' checked="checked"' ) . ' aria-describedby="' . esc_attr( implode( ' ', $ids ) ) . '" /> <strong>' . esc_html( $op['label'] ) . '</strong></label>' . $about . '</li>';
+		if ( $op['names'] ) {
+			/* translators: %s: names of settings or fields. */
+			$texts[] = sprintf( __( 'Everything it reads: %s.', 'trustedlogin' ), implode( ', ', $op['names'] ) );
 		}
 
-		return $operations ? $html . '</ul>' : '';
+		if ( '' !== $warning && $op['has_own_warning'] ) {
+			// What the vendor wrote for this one is not hidden.
+			$id    = 'tl-agent-' . $this->agent->ns() . '-' . sanitize_key( $field_name ) . '-' . $name . '-warning';
+			$note  = '<p id="' . esc_attr( $id ) . '" class="description tl-agent-ops__note">' . esc_html( $warning ) . '</p>';
+			$about = ' aria-describedby="' . esc_attr( $id ) . '"';
+		} elseif ( Description::warning() !== $warning ) {
+			$texts[] = $warning;
+		}
+
+		foreach ( self::not_secret_reasons( $op['output_schema'] ) as $field => $why ) {
+			/* translators: 1: field name, 2: reason the vendor gives. */
+			$texts[] = sprintf( __( 'Returns %1$s: %2$s', 'trustedlogin' ), $field, $why );
+		}
+
+		$html = '<li><label><input type="checkbox" name="' . esc_attr( $field_name ) . '" value="' . esc_attr( $name ) . '"' . ( $op['sensitive'] ? '' : ' checked="checked"' ) . $about . ' /> <span>' . esc_html( $op['label'] ) . '</span></label>';
+		/* translators: %s: name of an action of the agent, such as "List plugins and themes". */
+		$html .= '<details><summary aria-label="' . esc_attr( sprintf( __( 'Details: %s', 'trustedlogin' ), $op['label'] ) ) . '">' . esc_html__( 'Details', 'trustedlogin' ) . '</summary>';
+
+		foreach ( array_diff( $texts, array( '' ) ) as $text ) {
+			$html .= '<p class="description">' . esc_html( $text ) . '</p>';
+		}
+
+		return $html . '</details>' . $note . '</li>';
 	}
 
 	/**
@@ -914,7 +920,7 @@ JS;
 			/* translators: %s: vendor name. */
 			'bot'   => __( 'Let %s\'s automated support agent (AI) work on this site', 'trustedlogin' ),
 			/* translators: %s: vendor name. */
-			'any'   => __( 'Let %s use an AI agent on this site, run by its support team or automated', 'trustedlogin' ),
+			'any'   => __( 'Let %s\'s support team or automated agent use AI on this site', 'trustedlogin' ),
 		);
 
 		$checks = $this->checks();
@@ -948,15 +954,15 @@ JS;
 		$html .= '<label class="tl-agent-option__toggle"><input type="checkbox" name="tl_agent[enabled]" value="1" aria-controls="' . esc_attr( $details ) . '" /> <strong>' . esc_html( sprintf( $labels[ $this->agent->actor_policy() ], $vendor ) ) . '</strong></label>';
 		$html .= '<div class="tl-agent-option__details" hidden id="' . esc_attr( $details ) . '">';
 		/* translators: %d: number of hours. */
-		$html .= '<p class="description">' . esc_html( sprintf( __( 'The agent can only run the actions you allow below, for up to %d hours and never longer than support access. Every request is recorded on the support access page of this site, where you can pause or end agent access at any time.', 'trustedlogin' ), (int) ( Grants::MAX_SECONDS / HOUR_IN_SECONDS ) ) ) . '</p>';
+		$html .= '<p class="description">' . esc_html( sprintf( __( 'It stops when support access ends, after %d hours at most. This page shows every request, and you can stop it here at any time.', 'trustedlogin' ), (int) ( Grants::MAX_SECONDS / HOUR_IN_SECONDS ) ) ) . '</p>';
 		$html .= '<p class="description">' . $this->disclosure_html( $this->agent->actor_policy() ) . '</p>';
 
 		if ( ! $checks['loopback'] ) {
 			$html .= '<p class="tl-agent-warning">' . esc_html__( 'This site could not reach its own agent address. A security plugin or a host rule may block agent requests. You can still allow it; requests from outside may work.', 'trustedlogin' ) . '</p>';
 		}
 
-		$html .= $this->operations_list( $names, 'tl_agent[operations][]', __( 'Actions the agent can run', 'trustedlogin' ) );
-		$html .= '<p class="tl-agent-choosers">' . $this->inactivity_select( 'tl_agent[inactivity]' ) . '</p>';
+		$html .= $this->operations_list( $names, 'tl_agent[operations][]' );
+		$html .= $this->inactivity_select( 'tl_agent[inactivity]' );
 		if ( $has_support ) {
 			$html .= '<p><button type="button" class="button button-primary tl-agent-allow">' . esc_html__( 'Allow AI agent access', 'trustedlogin' ) . '</button></p>';
 		}

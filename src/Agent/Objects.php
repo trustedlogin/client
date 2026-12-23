@@ -94,6 +94,7 @@ final class Objects {
 				'label'            => $registered ? sprintf( __( 'Read %s', 'trustedlogin' ), $registered->labels->name ) : '',
 				/* translators: %s: names of fields, such as Layout, Rules. */
 				'description'      => sprintf( __( 'A list with titles, status and dates. Of each one also: %s.', 'trustedlogin' ), $fields->summary() ) . ( $fields->has_parts() ? ' ' . self::about_others() : '' ),
+				'names'            => $fields->in_words(),
 				'input_schema'     => array(
 					'type'                 => 'object',
 					'additionalProperties' => false,
@@ -175,6 +176,7 @@ final class Objects {
 				'label'            => sprintf( __( 'Read the settings of %s', 'trustedlogin' ), $args['plugin'] ),
 				/* translators: %s: names of settings. */
 				'description'      => sprintf( __( 'These settings: %s.', 'trustedlogin' ), $fields->summary() ) . ' ' . self::about_others(),
+				'names'            => $fields->in_words(),
 				'input_schema'     => array(),
 				'output_schema'    => array(
 					'type'                 => 'object',

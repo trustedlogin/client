@@ -280,14 +280,14 @@ class TrustedLoginAgentGrantTest extends AgentTestCase {
 		$this->assertStringContainsString( 'button-trustedlogin-acme-support', $html );
 		$this->assertStringContainsString( 'Grant Acme Access', $html, 'The support login button is still there.' );
 
-		$this->assertStringContainsString( 'Read the site environment', $html );
+		$this->assertStringContainsString( 'Read WordPress and server versions', $html );
 		$this->assertStringContainsString( 'Read Acme settings', $html );
 		$this->assertMatchesRegularExpression( '/value="tl-environment" checked="checked"/', $html );
 
 		if ( ! is_multisite() ) {
 			$this->assertStringContainsString( 'Read recent PHP errors', $html );
-			$this->assertMatchesRegularExpression( '/value="tl-php-errors" aria-describedby="[^"]*" \/>/', $html, 'A sensitive action is not ticked.' );
-			$this->assertMatchesRegularExpression( '/value="tl-site-health" aria-describedby="[^"]*" \/>/', $html );
+			$this->assertStringContainsString( 'value="tl-php-errors" />', $html, 'A sensitive action is not ticked.' );
+			$this->assertStringContainsString( 'value="tl-site-health" />', $html );
 			$this->assertStringContainsString( 'cleaning cannot be perfect', $html );
 			$this->assertStringContainsString( 'Other plugins can add their own data to this report.', $html );
 		}
@@ -313,7 +313,7 @@ class TrustedLoginAgentGrantTest extends AgentTestCase {
 		$this->assertStringContainsString( 'id="tl-agent-request"', $html );
 		$this->assertStringNotContainsStringIgnoringCase( 'read only', $html );
 		$this->assertStringNotContainsStringIgnoringCase( 'read-only', $html );
-		$this->assertStringContainsStringIgnoringCase( 'only run the actions', $html );
+		$this->assertStringContainsStringIgnoringCase( 'only do what you tick', $html );
 	}
 
 	public function test_the_page_warns_only_when_the_site_cannot_reach_its_agent_address() {

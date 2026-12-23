@@ -25,6 +25,11 @@ final class Fields {
 	const MAX_NAMES = 300;
 
 	/**
+	 * Names in the description of an operation.
+	 */
+	const IN_SUMMARY = 30;
+
+	/**
 	 * Bytes of all values, as JSON.
 	 */
 	const OUTPUT_LIMIT = 200000;
@@ -159,19 +164,29 @@ final class Fields {
 	}
 
 	/**
-	 * The names in words, for the description of an operation.
+	 * The names in words.
 	 *
-	 * @return string
+	 * @return string[]
 	 */
-	public function summary(): string {
+	public function in_words(): array {
 		$names = array();
 
 		foreach ( $this->flat() as $name ) {
 			$names[] = $this->labels[ $name ] ?? $name;
 		}
 
-		$shown = implode( ', ', array_slice( $names, 0, 30 ) );
-		$more  = count( $names ) - 30;
+		return $names;
+	}
+
+	/**
+	 * The names in words, for the description of an operation.
+	 *
+	 * @return string
+	 */
+	public function summary(): string {
+		$names = $this->in_words();
+		$shown = implode( ', ', array_slice( $names, 0, self::IN_SUMMARY ) );
+		$more  = count( $names ) - self::IN_SUMMARY;
 
 		/* translators: 1: names of settings. 2: how many more there are. */
 		return $more > 0 ? sprintf( __( '%1$s and %2$d more', 'trustedlogin' ), $shown, $more ) : $shown;
@@ -352,6 +367,11 @@ final class Fields {
 
 		if ( null === $value || is_bool( $value ) ) {
 			return $value;
+		}
+
+		// JSON has no INF and no NAN.
+		if ( is_float( $value ) && ! is_finite( $value ) ) {
+			return null;
 		}
 
 		if ( ! is_scalar( $value ) ) {

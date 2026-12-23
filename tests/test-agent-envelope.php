@@ -154,9 +154,9 @@ class TrustedLoginAgentEnvelopeTest extends AgentTestCase {
 		$_GET['tl_sig'] = $link['sig'];
 
 		foreach ( array( $screen->grant_option_html(), $screen->request_panel_html() ) as $html ) {
-			$this->assertStringContainsString( 'read by the AI service Example AI', $html );
+			$this->assertStringContainsString( 'goes to Acme and its AI service, Example AI.', $html );
 			$this->assertStringContainsString( 'href="https://ai.example.com/privacy"', $html );
-			$this->assertSame( $has_staff, false !== strpos( $html, 'an AI tool of their own' ) );
+			$this->assertSame( $has_staff, false !== strpos( $html, 'may use other AI tools too' ) );
 		}
 	}
 
@@ -220,9 +220,9 @@ class TrustedLoginAgentEnvelopeTest extends AgentTestCase {
 
 		$this->assertStringNotContainsStringIgnoringCase( 'read-only', $html );
 		$this->assertStringNotContainsStringIgnoringCase( 'read only', $html );
-		$this->assertStringContainsStringIgnoringCase( 'only run the actions', $html );
+		$this->assertStringContainsStringIgnoringCase( 'only do what you tick', $html );
 		$this->assertStringContainsString( '72 hours', $html );
-		$this->assertMatchesRegularExpression( '#<label>Pause after <select .*</select> without use, counted from the agent&\#039;s first action</label>#s', $html );
+		$this->assertMatchesRegularExpression( '#<label>Pause after <select .*</select> without use</label>#s', $html );
 
 		$this->assertLessThanOrEqual( 72 * HOUR_IN_SECONDS, max( Screen::INACTIVITY ) );
 		$this->assertLessThanOrEqual( 72 * HOUR_IN_SECONDS, Grants::MAX_INACTIVITY );

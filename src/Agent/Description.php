@@ -162,6 +162,13 @@ final class Description {
 			$definition[ $text ] = '' === $given ? (string) ( $definition[ $text ] ?? self::warning() ) : $given;
 		}
 
+		if ( empty( $args['description'] ) && count( $definition['names'] ?? array() ) <= Fields::IN_SUMMARY ) {
+			// The description has them.
+			unset( $definition['names'] );
+		}
+
+		$definition['has_own_warning'] = ! empty( $args['warning'] );
+
 		return $definition + array(
 			'permission'       => '__return_true',
 			'deadline_seconds' => 15,
@@ -170,7 +177,7 @@ final class Description {
 	}
 
 	/**
-	 * The warning that all of them share. The Grant page shows it once.
+	 * The warning that all of them share.
 	 *
 	 * @return string
 	 */

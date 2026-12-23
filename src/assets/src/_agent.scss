@@ -58,20 +58,69 @@
 			}
 
 			li {
-				margin: 0 0 10px;
+				position: relative;
+				margin: 0;
+				padding: 7px 64px 7px 0;
+				border-top: 1px solid #dcdcde;
+
+				&:first-child {
+					border-top: 0;
+				}
+			}
+
+			// At the right of the label. What it opens goes below both.
+			li summary {
+				position: absolute;
+				top: 7px;
+				right: 0;
+				list-style: none;
+
+				&::-webkit-details-marker {
+					display: none;
+				}
+			}
+
+			p {
+				margin: 6px 0 0;
+			}
+
+			li p {
+				margin-right: -64px;
+			}
+		}
+
+		// A long label stays beside its box.
+		.tl-agent-ops label,
+		.tl-agent-option__toggle {
+			display: flex;
+			gap: 8px;
+			align-items: flex-start;
+
+			input {
+				flex: none;
+				margin: 2px 0 0;
+
+				// wp-admin makes the boxes larger on a phone.
+				@media (max-width: 782px) {
+					margin-top: -2px;
+				}
 			}
 		}
 
 		.tl-agent-ops__group {
-			margin: 20px 0 0;
+			margin: 16px 0 0;
 			padding: 0;
 			border: 0;
 			min-width: 0;
+		}
 
-			> .tl-agent-warning {
-				margin: 4px 0 0;
-				font-size: 13px;
-				line-height: 1.7;
+		summary {
+			color: #2271b1;
+			cursor: pointer;
+			font-size: 13px;
+
+			&:hover {
+				text-decoration: underline;
 			}
 		}
 
@@ -79,9 +128,13 @@
 			color: #b32d2e;
 		}
 
-		.tl-agent-choosers label {
-			display: inline-block;
-			margin: 0 16px 8px 0;
+		.tl-agent-choosers {
+			margin: 16px 0;
+
+			label {
+				display: block;
+				margin: 8px 0 0;
+			}
 		}
 
 		.tl-agent-choosers select {
@@ -258,8 +311,12 @@
 			border-radius: 4px;
 			background: #f6f7f7;
 
+			@media (max-width: 782px) {
+				margin: 16px 0;
+				padding: 12px;
+			}
+
 			.tl-agent-option__toggle {
-				display: block;
 				font-size: 1.05em;
 			}
 

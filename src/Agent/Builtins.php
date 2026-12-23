@@ -36,7 +36,7 @@ final class Builtins {
 
 		$defs = array(
 			'tl-environment' => array(
-				'label'            => __( 'Read the site environment', 'trustedlogin' ),
+				'label'            => __( 'Read WordPress and server versions', 'trustedlogin' ),
 				'description'      => __( 'WordPress, PHP and database versions, debug settings, PHP limits, HTTPS, permalinks, cache drop-ins and a fixed list of PHP extensions. No paths, hosts, keys or user data.', 'trustedlogin' ),
 				'input_schema'     => array(),
 				'output_schema'    => self::environment_schema(),

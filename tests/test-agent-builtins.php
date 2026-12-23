@@ -583,6 +583,12 @@ class TrustedLoginAgentBuiltinsTest extends AgentTestCase {
 		$too_large  = Registry::prepare_output( $operation, array( 'a' => str_repeat( 'x', 200 ) ) );
 
 		$this->assertWPError( Registry::prepare_output( $operation, $undeclared ) );
+
+		$operation['output_schema']['properties']['n'] = array( 'type' => 'number' );
+		$no_json                                       = Registry::prepare_output( $operation, array( 'n' => INF ) );
+
+		$this->assertWPError( $no_json, 'JSON has no such number.' );
+		$this->assertSame( 'invalid_output', $no_json->get_error_code() );
 		$this->assertWPError( $too_large );
 		$this->assertSame( 'output_too_large', $too_large->get_error_code() );
 	}

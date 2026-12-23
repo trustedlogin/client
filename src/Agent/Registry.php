@@ -214,7 +214,6 @@ final class Registry {
 
 		$result['name']            = $name;
 		$result['builtin']         = $builtin;
-		$result['described']       = false;
 		$result['hash']            = self::hash( $name, $result['input_schema'], $result['output_schema'], $result['sensitive'] );
 		$this->operations[ $name ] = $result;
 
@@ -242,8 +241,6 @@ final class Registry {
 			if ( is_wp_error( $added ) ) {
 				return $added;
 			}
-
-			$this->operations[ $key ]['described'] = true;
 		}
 
 		return true;
@@ -316,6 +313,10 @@ final class Registry {
 				'max_output_bytes' => 65536,
 				'sensitive'        => false,
 				'warning'          => '',
+				// What it reads, in words, when the description does not have all of it.
+				'names'            => array(),
+				// The warnings of the SDK say what the Grant page says once above all of them.
+				'has_own_warning'  => ! $builtin,
 			)
 		);
 
@@ -547,8 +548,14 @@ final class Registry {
 
 		$value = self::objectify( $value, $op['output_schema'] );
 
+		$json = wp_json_encode( $value );
+
+		if ( ! is_string( $json ) ) {
+			return new WP_Error( 'invalid_output', 'The operation output cannot be JSON.' );
+		}
+
 		// The size as the REST server sends it: with slashes and letters outside a to z escaped.
-		if ( strlen( (string) wp_json_encode( $value ) ) > (int) $op['max_output_bytes'] ) {
+		if ( strlen( $json ) > (int) $op['max_output_bytes'] ) {
 			return new WP_Error( 'output_too_large', 'The operation output is larger than its size cap.' );
 		}
 

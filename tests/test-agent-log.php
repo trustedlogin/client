@@ -185,7 +185,7 @@ class TrustedLoginAgentLogTest extends AgentTestCase {
 		$who  = 'Acme Helper (bot), approved by Jane';
 
 		$this->assertContains( array( $who, 'Test: sleeps Asked for: seconds: 0', 'Sent to Acme (11 B)' ), $rows );
-		$this->assertContains( array( $who, 'Read the site environment', 'Refused: you did not allow this action' ), $rows );
+		$this->assertContains( array( $who, 'Read WordPress and server versions', 'Refused: you did not allow this action' ), $rows );
 		$this->assertContains( array( $who, 'The agent started a run', 'Counted as one support login' ), $rows );
 		$this->assertContains( array( wp_get_current_user()->display_name, 'AI agent access allowed Test: sleeps', '' ), $rows );
 		$this->assertCount( 4, $rows );
@@ -231,7 +231,7 @@ class TrustedLoginAgentLogTest extends AgentTestCase {
 		$html = $this->agent->screen()->top_html( array(), '' );
 
 		$this->assertStringContainsString( 'Ended: a support login on this site ended it', $html );
-		$this->assertStringContainsString( 'Read the site environment</div>', $html, 'The list names actions as the form does.' );
+		$this->assertStringContainsString( 'Read WordPress and server versions</div>', $html, 'The list names actions as the form does.' );
 	}
 
 	public function test_a_support_end_names_the_support_team() {
@@ -278,7 +278,7 @@ class TrustedLoginAgentLogTest extends AgentTestCase {
 			'AI agent access allowed' => 'allowed',
 			'AI agent access paused'  => 'paused',
 			'AI agent access resumed' => 'resumed',
-			'Read the site environment' => 'call',
+			'Read WordPress and server versions' => 'call',
 		);
 		$order = array();
 

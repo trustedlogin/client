@@ -221,6 +221,11 @@ final class Snippets {
 	 * @return array[]
 	 */
 	private static function fluent_snippets(): array {
+		// It keeps those of all sites of a network in one folder.
+		if ( is_multisite() ) {
+			return array();
+		}
+
 		// Its must-use file runs the snippets also without the plugin.
 		if ( ! defined( 'FLUENT_SNIPPETS_PLUGIN_VERSION' ) && ! defined( 'FLUENT_SNIPPETS_RUNNING_MU' ) ) {
 			return array();

@@ -95,12 +95,19 @@ class TrustedLoginAgentScreenReaderTest extends AgentTestCase {
 		$this->assertSame( 2, $boxes->length );
 
 		foreach ( $boxes as $box ) {
-			$this->assertSame( 'The last ten orders. Orders hold customer names. Returns token_count: a number', $this->text_of( $page, $box, 'aria-describedby' ) );
+			$this->assertSame( 'Orders hold customer names.', $this->text_of( $page, $box, 'aria-describedby' ), 'What the vendor warns of.' );
 
-			$group = $page->query( 'ancestor::fieldset[1]/legend', $box );
+			$details = $page->query( 'ancestor::li/details', $box )->item( 0 );
 
-			$this->assertSame( 1, $group->length );
-			$this->assertStringContainsString( 'the agent', strtolower( $group->item( 0 )->textContent ) );
+			$this->assertSame( 'Details: Read orders', $page->evaluate( 'string(summary/@aria-label)', $details ), 'Every action has one, so its name says which.' );
+			$this->assertSame( 'DetailsThe last ten orders.Returns token_count: a number', $details->textContent );
+
+			$groups = $page->query( 'ancestor::fieldset', $box );
+
+			$this->assertSame( 2, $groups->length );
+			$this->assertSame( 'The agent can only do what you tick here', $page->evaluate( 'string(legend)', $groups->item( 0 ) ) );
+			$this->assertSame( 'Can include personal data', $page->evaluate( 'string(legend)', $groups->item( 1 ) ) );
+			$this->assertStringContainsString( 'only if Acme asks', $this->text_of( $page, $groups->item( 1 ), 'aria-describedby' ) );
 		}
 	}
 

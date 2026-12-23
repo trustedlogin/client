@@ -478,6 +478,21 @@ class TrustedLoginAgentDescriptionsTest extends AgentTestCase {
 		$this->assertSame( array( 'currency' => 'EUR' ), $this->values( $this->run_action( 'own-settings' ) ) );
 	}
 
+	public function test_a_number_that_json_does_not_have_is_null() {
+		update_option( 'acme_ratio', INF );
+		update_option( 'acme_sizes', array( 'a' => NAN, 'b' => 1.5 ) );
+		$this->describe( 'settings', array( 'options' => array( 'acme_ratio', 'acme_sizes' => array( 'a', 'b' ) ) ) );
+
+		$this->assertSame(
+			array(
+				'acme_ratio'   => null,
+				'acme_sizes.a' => null,
+				'acme_sizes.b' => 1.5,
+			),
+			$this->values( $this->run_action( 'settings' ) )
+		);
+	}
+
 	public function test_too_much_is_left_out_and_said() {
 		update_option( 'acme_large', array_fill( 0, 60, str_repeat( 'word ', 750 ) ) );
 		update_option( 'acme_small', 'small' );
@@ -631,10 +646,12 @@ class TrustedLoginAgentDescriptionsTest extends AgentTestCase {
 
 		// What the guide says the customer reads.
 		foreach ( array( 'templates', 'settings' ) as $name ) {
-			$this->assertStringContainsString( "**{$all[ $name ]['label']}**<br>{$all[ $name ]['description']}\n", $guide );
+			$this->assertStringContainsString( "☐ {$all[ $name ]['label']} (Details: \"{$all[ $name ]['description']}\")\n", $guide );
 		}
 
-		$this->assertStringContainsString( "**{$all['custom-code']['label']}**\n", $guide );
+		foreach ( array_slice( $names, 2 ) as $name ) {
+			$this->assertStringContainsString( "☐ {$all[ $name ]['label']}\n", $guide );
+		}
 
 		unregister_post_type( 'pbb_template' );
 	}
@@ -826,84 +843,138 @@ class TrustedLoginAgentDescriptionsTest extends AgentTestCase {
 		}
 	}
 
-	public function test_the_page_shows_the_shared_warning_once() {
-		$this->start_with(
-			array(
-				'can_read' => array(
-					'forms'       => array(
-						'post_type' => 'acme_form',
-						'fields'    => array( '_acme_layout' ),
-					),
-					'settings'    => array( 'options' => array( 'acme_note' ) ),
-					'own'         => array(
-						'options' => array( 'acme_note' ),
-						'warning' => 'My warning',
-					),
-					'custom-code' => array( 'prefix' => 'acme' ),
-				),
-			)
-		);
+	/**
+	 * The Grant page for what a vendor describes.
+	 *
+	 * @param array $can_read Setting.
+	 *
+	 * @return DOMXPath
+	 */
+	private function grant_page( array $can_read ) {
+		$this->start_with( array( 'can_read' => $can_read ) );
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
 		is_multisite() && grant_super_admin( get_current_user_id() );
 
 		$page = new DOMDocument();
 		$page->loadHTML( $this->agent->screen()->grant_option_html(), LIBXML_NOERROR );
-		$find  = new DOMXPath( $page );
-		$group = $find->query( '//fieldset[@class="tl-agent-ops"]/fieldset' );
 
-		$this->assertSame( 1, $group->length );
-		$this->assertSame( 'What the agent can read of Acme', $find->evaluate( 'string(legend)', $group->item( 0 ) ) );
-
-		$boxes = array();
-
-		foreach ( $find->query( './/input', $group->item( 0 ) ) as $box ) {
-			$boxes[] = $box->getAttribute( 'value' );
-		}
-
-		$this->assertSame( is_multisite() ? array( 'forms', 'settings', 'own', 'custom-code' ) : array( 'forms', 'settings', 'own', 'custom-code', 'custom-code-source' ), $boxes );
-		$this->assertSame( 0, $find->query( './/input[@checked]', $group->item( 0 ) )->length );
-
-		$warnings = array();
-
-		foreach ( $find->query( './/*[contains(@class, "tl-agent-warning")]', $group->item( 0 ) ) as $warning ) {
-			$warnings[] = $warning->textContent;
-		}
-
-		$this->assertSame( array( Description::warning(), 'My warning' ), array_slice( $warnings, 0, 2 ), 'Above the boxes, and at the one that has its own.' );
-		$this->assertCount( is_multisite() ? 2 : 3, $warnings, 'Reading code has its own.' );
-		$this->assertSame( $find->evaluate( 'string(p/@id)', $group->item( 0 ) ), $group->item( 0 )->getAttribute( 'aria-describedby' ) );
-
-		// Every box and the group name only texts that are on the page.
-		foreach ( $find->query( '//*[@aria-describedby]' ) as $element ) {
-			foreach ( explode( ' ', $element->getAttribute( 'aria-describedby' ) ) as $id ) {
-				$this->assertSame( 1, $find->query( "//*[@id='{$id}']" )->length, $id );
-			}
-		}
-
-		// The log keeps what the customer read.
-		$this->assertSame( Description::warning(), $this->agent->registry()->get( 'forms' )['warning'] );
+		return new DOMXPath( $page );
 	}
 
-	public function test_the_page_has_no_group_without_a_description_and_no_warning_when_nothing_needs_it() {
-		$html = $this->agent->screen()->grant_option_html();
-		$this->assertStringNotContainsString( 'tl-agent-ops__group', $html );
+	/**
+	 * Texts that a query finds.
+	 *
+	 * @param DOMXPath $page  Page.
+	 * @param string   $query Query.
+	 *
+	 * @return string[]
+	 */
+	private function texts( DOMXPath $page, $query ) {
+		return array_map(
+			static function ( $node ) {
+				return $node->nodeValue;
+			},
+			iterator_to_array( $page->query( $query ) )
+		);
+	}
 
-		$this->start_with(
+	private function without_actions_of_tests( array $names ) {
+		return array_values( preg_grep( '/^(?:get-settings$|sdk-test-)/', $names, PREG_GREP_INVERT ) );
+	}
+
+	public function test_the_page_has_one_warning_above_everything_that_can_be_personal() {
+		$page  = $this->grant_page(
 			array(
-				'can_read' => array(
-					'settings' => array(
-						'options'   => array( 'acme_note' ),
-						'sensitive' => false,
-					),
+				'forms'       => array(
+					'post_type' => 'acme_form',
+					'fields'    => array( '_acme_layout' ),
+				),
+				'plain'       => array(
+					'label'     => 'Plain settings',
+					'options'   => array( 'acme_note' ),
+					'sensitive' => false,
+				),
+				'own'         => array(
+					'options' => array( 'acme_note' ),
+					'warning' => 'My warning',
+				),
+				'custom-code' => array( 'prefix' => 'acme' ),
+			)
+		);
+		$group = '//fieldset[@class="tl-agent-ops"]/fieldset';
+
+		$this->assertSame( array( 'tl-environment', 'tl-plugins', 'plain' ), $this->without_actions_of_tests( $this->texts( $page, '//fieldset[@class="tl-agent-ops"]/ul//input/@value' ) ) );
+		$this->assertSame(
+			is_multisite() ? array( 'forms', 'own', 'custom-code' ) : array( 'tl-site-health', 'tl-php-errors', 'forms', 'own', 'custom-code', 'custom-code-source' ),
+			$this->texts( $page, $group . '//input/@value' )
+		);
+		$this->assertSame( 0, $page->query( $group . '//input[@checked]' )->length );
+		$this->assertSame( 0, $page->query( '//fieldset[@class="tl-agent-ops"]/ul//input[not(@checked)]' )->length );
+
+		// What is not in the details: the warning for all, and the one that the vendor wrote.
+		$this->assertSame(
+			array( 'Tick these only if Acme asks. Passwords, keys and email addresses are removed first, but some can be missed.', 'My warning' ),
+			$this->texts( $page, $group . '//p[not(ancestor::details)]' )
+		);
+		$this->assertSame( array( 'A list with titles, status and dates. Of each one also: _acme_layout.' ), $this->texts( $page, '//li[.//input[@value="forms"]]/details/p' ), 'The shared warning is not said again.' );
+
+		if ( ! is_multisite() ) {
+			$this->assertStringContainsString( 'Code can hold keys and passwords.', implode( ' ', $this->texts( $page, '//li[.//input[@value="custom-code-source"]]/details/p' ) ) );
+		}
+
+		// Every box and the group name only texts that are on the page.
+		foreach ( $page->query( '//*[@aria-describedby]' ) as $element ) {
+			foreach ( explode( ' ', $element->getAttribute( 'aria-describedby' ) ) as $id ) {
+				$this->assertSame( 1, $page->query( "//*[@id='{$id}']" )->length, $id );
+			}
+		}
+	}
+
+	public function test_the_page_has_every_name() {
+		$names = array();
+
+		for ( $i = 1; $i <= Fields::IN_SUMMARY + 1; $i++ ) {
+			$names[ "acme_{$i}" ] = "Setting <b>{$i}</b>";
+		}
+
+		$page = $this->grant_page(
+			array(
+				'few'  => array( 'options' => array_slice( $names, 0, Fields::IN_SUMMARY ) ),
+				'many' => array( 'options' => $names ),
+				'own'  => array(
+					'options'     => array( 'acme_1' => 'Color' ),
+					'description' => 'Some settings.',
 				),
 			)
 		);
-		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
-		is_multisite() && grant_super_admin( get_current_user_id() );
+		$read = function ( $name ) use ( $page ) {
+			return $this->texts( $page, "//li[.//input[@value='{$name}']]/details/p" );
+		};
 
-		$html = $this->agent->screen()->grant_option_html();
-		$this->assertStringContainsString( '<fieldset class="tl-agent-ops__group"><legend>', $html );
-		$this->assertStringNotContainsString( esc_html( Description::warning() ), $html );
+		$this->assertCount( 1, $read( 'few' ), 'The description has all of them.' );
+		$this->assertSame( 'Everything it reads: ' . implode( ', ', $names ) . '.', $read( 'many' )[1] );
+		$this->assertSame( array( 'Some settings.', 'Everything it reads: Color.' ), $read( 'own' ), 'A vendor can leave them out of its text.' );
+	}
+
+	public function test_the_page_has_no_warning_when_nothing_needs_it() {
+		add_filter(
+			'trustedlogin/acme-support/agent/builtin_operations',
+			static function () {
+				return array( 'tl-plugins' );
+			}
+		);
+
+		$page = $this->grant_page(
+			array(
+				'settings' => array(
+					'options'   => array( 'acme_note' ),
+					'sensitive' => false,
+				),
+			)
+		);
+
+		$this->assertSame( array( 'tl-plugins', 'settings' ), $this->without_actions_of_tests( $this->texts( $page, '//fieldset//li//input/@value' ) ) );
+		$this->assertSame( array( 'The agent can only do what you tick here' ), $this->texts( $page, '//legend' ) );
 	}
 
 	public function wrong_descriptions() {
@@ -1106,6 +1177,32 @@ class TrustedLoginAgentDescriptionsTest extends AgentTestCase {
 		$this->assertSame( array( '', false, '' ), array( $read( 'functions.php' )['id'], $read( 'functions.php' )['found'], $read( '../../wp-config.php' )['text'] ), 'An agent can\'t name a file.' );
 	}
 
+	public function test_a_template_folder_that_leads_out_of_the_theme_is_left_out() {
+		$this->use_theme( array( 'acme/row.php' => 'row' ) );
+		$theme     = $this->theme;
+		$elsewhere = $this->make_folder( $theme . '-elsewhere' );
+		mkdir( $elsewhere . '/sub' );
+		file_put_contents( $elsewhere . '/other.php', 'NOT-LISTED' );
+		file_put_contents( $elsewhere . '/sub/other.php', 'NOT-LISTED' );
+		symlink( $elsewhere, $theme . '/linked' );
+		symlink( $theme . '/acme', $theme . '/inside' );
+
+		// The theme itself can be a link, as it is for many developers.
+		$this->theme = $theme . '-link';
+		symlink( $theme, $this->theme );
+
+		try {
+			$this->add_code( array( 'templates' => array( 'acme', 'linked', 'linked/sub', 'inside' ) ) );
+			$files = array_column( $this->run_action( 'custom-code' )['templates'], 'file' );
+		} finally {
+			unlink( $this->theme );
+		}
+
+		$this->assertSame( array( 'acme/row.php', 'inside/row.php' ), array_map( static function ( $file ) {
+			return implode( '/', array_slice( explode( '/', $file ), -2 ) );
+		}, $files ) );
+	}
+
 	public function test_skips_the_plugins_of_the_vendor() {
 		$folder = $this->make_folder( WP_PLUGIN_DIR . '/acme-extra-' . strtolower( wp_generate_password( 8, false ) ) );
 
@@ -1238,7 +1335,8 @@ class TrustedLoginAgentDescriptionsTest extends AgentTestCase {
 		ksort( $snippets );
 
 		$this->assertSame(
-			array(
+			// FluentSnippets has one folder for a whole network, so it would show the snippets of other sites.
+			array_diff_key( array(
 				'Additional CSS'    => array( 'WordPress', 'css', 'everywhere', array( '.acme-form' ) ),
 				'Contact form'      => array( 'Gravity Forms Code Chest', 'js', 'form 5', array( 'AcmeForm' ) ),
 				'In Code Snippets'  => array( 'Code Snippets', 'php', 'admin', array( 'acme_total' ) ),
@@ -1247,7 +1345,7 @@ class TrustedLoginAgentDescriptionsTest extends AgentTestCase {
 				'In Woody'          => array( 'Woody Code Snippets', 'php', 'evrywhere', array( 'acme_total' ) ),
 				'In old Woody'      => array( 'Woody Code Snippets', 'php', 'evrywhere', array( 'acme_total' ) ),
 				'Style'             => array( 'Code Snippets', 'css', 'site-css', array( '.acme-row' ) ),
-			),
+			), is_multisite() ? array( 'In FluentSnippets' => 1 ) : array() ),
 			$snippets
 		);
 		$this->assertDoesNotMatchRegularExpression( '/NOT-LISTED|NOT-SHOWN/', wp_json_encode( $result ) );

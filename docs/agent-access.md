@@ -57,7 +57,7 @@ If your team works with more than one AI service, name the one your support proc
 
 ## What the customer sees
 
-The Grant Support Access page shows a tick box for the agent. It is never ticked for the customer. Below it are the actions, each with its label and description. Actions you mark as sensitive start unticked.
+The Grant Support Access page shows a tick box for the agent. It is never ticked for the customer. Below it is a list with one line for each action: its label, and **Details** with the description. Actions you mark as sensitive start unticked. They have a heading of their own, **Can include personal data**, with one warning for all of them.
 
 - Access ends when support access ends, and after 72 hours at most. It cannot be extended. The customer can allow the agent again on the same page while support access is active.
 - It pauses when the agent does nothing for the time the customer chose. The default is 24 hours. The time counts from the agent's first action, so access does not pause while the ticket waits for an answer. Only the customer can resume it.
@@ -91,11 +91,13 @@ Most support questions need the same things: the settings of one form, a few opt
 
 The customer sees a tick box for each:
 
-> ☐ **Read Block Templates**<br>A list with titles, status and dates. Of each one also: Layout, Rules.
+> ☐ Read Block Templates (Details: "A list with titles, status and dates. Of each one also: Layout, Rules.")
 >
-> ☐ **Read the settings of Pro Block Builder**<br>These settings: Version, Columns, Caching. Of others that are stored with them, only the name.
+> ☐ Read the settings of Pro Block Builder (Details: "These settings: Version, Columns, Caching. Of others that are stored with them, only the name.")
 >
-> ☐ **List custom code that changes Pro Block Builder**
+> ☐ List custom code that changes Pro Block Builder
+>
+> ☐ Read the custom code itself
 
 - **The names on the left are yours to choose,** such as `templates`. The agent calls the action by it. The rules are the same as for [your own actions](#write-an-action).
 - **What an entry has says what it is:** `post_type` for objects, `options` for settings, and `prefix` for custom code.
@@ -112,9 +114,16 @@ This command looks at your plugin on a test site and writes a draft for you to s
 wp eval-file vendor/trustedlogin/client/bin/agent-draft.php pro-block-builder
 ```
 
-`pro-block-builder` is the folder of your plugin. Use a site with a few templates and settings, because the draft names what it finds there. It holds names and no values. Names that look like a password or a key are left out and listed in a comment. Data in tables of your own needs [two functions](#objects), and the draft names those tables.
+`pro-block-builder` is the folder of your plugin. Use a site with a few templates and settings, because the draft names what it finds there. It holds names and no values.
 
-Read the draft before you use it. Remove what support does not need, and write the texts as your customers know them.
+A comment at the top lists what the draft leaves out:
+
+- Names that look like a password or a key, such as `_pbb_api_key`.
+- Names that look like personal data, such as `_billing_phone`. Email addresses and IP addresses are replaced when an agent reads a value, but names of people, phone numbers and street addresses are not.
+- Fields that other plugins added to your post types.
+- Tables of your own. Reading them needs [two functions](#objects).
+
+Read the draft before you use it. Remove what support does not need, and write the texts as your customers know them. Check the keys of arrays too: a key can be the name of a customer.
 
 ### Objects
 
@@ -138,10 +147,10 @@ The agent can list the objects by title, with their status and dates, and read o
 
 **Only what is on the list leaves the site.** List what support asks customers for, and nothing that support does not need.
 
-- **Give each a name that customers know:** `'_pbb_layout' => 'Layout'`. Without one, they read `_pbb_layout`. The agent gets both.
+- **Give each a name that customers know:** `'_pbb_layout' => 'Layout'`. Without one, they read `_pbb_layout`. The agent gets both. The description that the agent gets has the first 30 names. The customer can read all of them under **Details**.
 - **To read a part of an array, or of JSON, name its keys:** `'pbb_settings' => array( 'columns' => 'Columns' )`. The agent gets the names of the other keys, without their values, so it knows what it can ask the customer about.
 - **An option that holds many settings gives only their names** until you list the ones to read. A field of an object gives its whole value. A text of more than 4,000 characters is cut, and ends with `[...]`.
-- **The SDK cleans the values, and it can miss something.** It replaces values with a name such as `api_key` or `password`, and texts that look like a key, an email address or an IP address. A secret under a name like `field_7` that does not look like a key gets out.
+- **The SDK cleans the values, and it can miss something.** It replaces values with a name such as `api_key` or `password`, also in some other languages, and texts that look like a key, an email address or an IP address. A secret under a name like `field_7` that does not look like a key gets out. So do names of people, phone numbers and street addresses.
 - **A longer list needs a new permission.** The list is part of the action, so the agent's calls are refused until the customer allows the agent again. You can change the texts at any time. See [When you change an action](#when-you-change-an-action).
 - **A name that is a number can't have a text.** Write `array( '7' )`, and say in `description` what it is.
 
@@ -171,10 +180,11 @@ Where the agent can read code:
 | Other plugins | Yes | No |
 
 - **The agent can't name a file.** It reads what is in the list, by an ID.
-- **Keys in the code are replaced,** as in `$token = [redacted];`. One in a variable with an unusual name can be missed. That is why reading code has a tick box and a warning of its own. Now and then something harmless is replaced too.
+- **Keys in the code are replaced,** as in `$token = [redacted];`. One in a variable with an unusual name can be missed. That is why reading code has a tick box of its own. Now and then something harmless is replaced too.
 - **The default description of the list names your hooks, words and folders,** so the customer sees what is looked for. If you write your own, say it there.
 - **Some functions are missing.** The agent's call is a REST request, so a function that is added only in wp-admin or on a page is not on a hook then. Snippets are found wherever they run, because the SDK looks at their text.
-- **On a network, the code is not read,** and snippets of the whole network are not listed.
+- **On a network, the code is not read,** and snippets of the whole network are not listed. FluentSnippets keeps the snippets of all sites in one folder, so none of them are listed there.
+- **A template folder that is a link is read only when it leads to a place in the theme.**
 
 ## Write an action
 
@@ -238,7 +248,7 @@ add_action( 'trustedlogin/pro-block-builder/agent/register_operations', function
 | `deadline_seconds` | A result that comes later than this is not sent. 1 to 15, default 10. It does not stop your code. |
 | `max_output_bytes` | A larger result is not sent. Counts the result as JSON, where a letter such as `é` takes 6 bytes. Default 65536, at most 1000000. |
 | `sensitive` | `true` for an action that can return personal data or business data. It starts unticked. Default `false`. |
-| `warning` | The text the customer reads at a sensitive action. |
+| `warning` | A text for a sensitive action. It stays visible below the label. Leave it out when the page's own warning says enough: "Passwords, keys and email addresses are removed first, but some can be missed." |
 
 Some things to know when you write one:
 
@@ -376,7 +386,7 @@ A customer allows an action as it is. The SDK stores a hash of its name, its inp
 |---|---|
 | `tl-environment` | WordPress, PHP and database versions, debug settings, PHP limits, HTTPS, permalinks, cache drop-ins and some PHP extensions. |
 | `tl-plugins` | Plugins and themes with their versions, and known updates. On a network: only the plugins that run on this site. |
-| `tl-site-health` | The report under **Tools > Site Health > Info**, as WordPress copies it: without private fields. It is cleaned like the PHP errors, because other plugins add to it. Sensitive. Not on networks. |
+| `tl-site-health` | The report under **Tools > Site Health > Info**, as WordPress copies it: without private fields, also when another plugin marks one as public. It is cleaned like the PHP errors, because other plugins add to it. Sensitive. Not on networks. |
 | `tl-php-errors` | Recent PHP errors, with secrets and personal data removed as well as it can. Sensitive. Not on networks. |
 
 `tl-site-health` has all of WordPress's own sections, except the sizes of folders and whether the site can reach wordpress.org. Two things decide whether the part of another plugin is in it:

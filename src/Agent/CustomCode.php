@@ -217,7 +217,7 @@ final class CustomCode {
 		return Description::with_texts(
 			$texts,
 			array(
-				'label'            => __( 'Read that custom code', 'trustedlogin' ),
+				'label'            => __( 'Read the custom code itself', 'trustedlogin' ),
 				'description'      => __( 'The code of the functions, templates and snippets in the list. From your theme, must-use plugins and snippet plugins, not from other plugins.', 'trustedlogin' ),
 				'warning'          => __( 'Code can hold keys and passwords. They are removed before the code leaves your site, but one with an unusual name can be missed. The agent\'s AI provider will read the code.', 'trustedlogin' ),
 				'input_schema'     => array(
@@ -730,7 +730,7 @@ final class CustomCode {
 
 		foreach ( $this->themes() as $root => $theme ) {
 			foreach ( $this->look_for['templates'] as $folder ) {
-				foreach ( self::files( $root . '/' . $folder ) as $file ) {
+				foreach ( self::files( $root, $folder ) as $file ) {
 					$found[ self::id( $file ) ] = array(
 						'shown'    => array(
 							'theme' => $theme['name'],
@@ -750,14 +750,19 @@ final class CustomCode {
 	}
 
 	/**
-	 * Code files in a folder. Links are not followed.
+	 * Code files in a folder of a theme. A folder that is a link counts when it
+	 * leads to a place in the theme, and links in it are not followed.
 	 *
-	 * @param string $folder Folder.
+	 * @param string $theme Folder of the theme.
+	 * @param string $name  Folder in it.
 	 *
 	 * @return string[]
 	 */
-	private static function files( string $folder ): array {
-		if ( ! is_dir( $folder ) ) {
+	private static function files( string $theme, string $name ): array {
+		$folder = $theme . '/' . $name;
+		$place  = wp_normalize_path( (string) realpath( $folder ) ) . '/';
+
+		if ( ! is_dir( $folder ) || 0 !== strpos( $place, wp_normalize_path( (string) realpath( $theme ) ) . '/' ) ) {
 			return array();
 		}
 
