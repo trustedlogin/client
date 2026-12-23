@@ -94,6 +94,12 @@ class TrustedLoginAgentCodeCleaningTest extends AgentTestCase {
 	public function test_other_private_text_is_taken_out() {
 		$code = array(
 			"\$x = 'x7Kp9LmQ2vRt5WzNa';"                => "\$x = '[redacted]';",
+			"\$x = '3f2504e0-4f89-11d3-9a0c-0305e82c3301';" => "\$x = '[redacted]';",
+			"\$x = 'AIzaSyD-9tSrke72PouQMnMX-a7eZSW0jkFMBWY';" => "\$x = '[redacted]';",
+			"\$x = '6LeIxAcTAAAAAGG-vFI1TnRWxMZNFuoj';"  => "\$x = '[redacted]';",
+			"\$x = 'A1B2-C3D4-E5F6-G7H8';"               => "\$x = '[redacted]';",
+			"\$x = '9F3A-77BC-D41E-88AF';"               => "\$x = '[redacted]';",
+			"\$x = 'aB3d Ef6h iJ9k Lm2n oP5q Rs8t';"     => "\$x = '[redacted]';",
 			"mail( 'jane@customer.example' );"          => "mail( '[email]' );",
 			"include '/srv/janedoe/private/x.php';"    => "include '[path]/private/x.php';",
 			"include '/srv/site/wp-content/x.php';"     => "include './wp-content/x.php';",
@@ -110,9 +116,9 @@ class TrustedLoginAgentCodeCleaningTest extends AgentTestCase {
 
 	public function names() {
 		$names = array(
-			SecretName::YES   => 'api_key apiKey apiKeyLive ACME_API_KEY X-Api-Key x-functions-key subscription_key consumerKeyId password userPassword user_pass smtp_pass smtppass pw pwd CURLOPT_USERPWD client_secret accessToken Authorization auth auth_token license_key license dsn connection_string Cookie AUTH_SALT private_key site_key credentials recaptcha-secret-key passphrase aws_access_key_id',
-			SecretName::MAYBE => 'lock_key unit_key webhook webhook_url slack_webhook license_saved',
-			SecretName::NO    => 'key keys meta_key sort_key metaKey cache_key field_key author authors keywords passing_score passed bypass compass license_status password_strength token_type cookie_notice monkey passport passenger invalid_token has_password token_url authority description title status TokenException',
+			SecretName::YES   => 'api_key apiKey apiKeyLive ACME_API_KEY X-Api-Key x-functions-key subscription_key consumerKeyId password userPassword user_pass smtp_pass smtppass pw pwd CURLOPT_USERPWD client_secret accessToken Authorization auth auth_token license_key license dsn connection_string Cookie AUTH_SALT private_key site_key credentials recaptcha-secret-key passphrase aws_access_key_id accesstoken authtoken refreshtoken apitoken licensekey privatekey accesskey authkey pswd psw passw pw2 password2 jwt oauth passwort db_kennwort contrasena contraseña mot_de_passe mdp senha wachtwoord hasło geheim tok privkey priv_key sitekey',
+			SecretName::MAYBE => 'lock_key unit_key webhook webhook_url slack_webhook license_saved signature sig sessionid session_id setKey clave chave schluessel schlüssel sleutel',
+			SecretName::NO    => 'key keys meta_key sort_key metaKey cache_key field_key author authors keywords passing_score passed bypass compass license_status password_strength token_type cookie_notice monkey passport passenger invalid_token has_password token_url authority description title status TokenException tokenizer turkey hotkey keyboard accessory passe_partout oauth_version session_length',
 		);
 		$out   = array();
 
@@ -150,6 +156,18 @@ class TrustedLoginAgentCodeCleaningTest extends AgentTestCase {
 		$this->assertStringNotContainsString( 'HIDE', $cleaned['code'] );
 	}
 
+	public function test_a_very_long_value_is_cut_before_it_is_looked_at() {
+		$started = microtime( true );
+		$cleaned = $this->cleaner()->field( str_repeat( "SELECT a FROM b WHERE c = 'x' ", 140000 ) );
+
+		$this->assertNotNull( $cleaned );
+		$this->assertLessThan( 1, microtime( true ) - $started );
+	}
+
+	public function test_a_long_value_does_not_show_the_start_of_what_was_cut() {
+		$this->assertStringNotContainsString( 'HIDE', $this->cleaner()->field( "Duplicate entry 'a' or '" . str_repeat( ' HIDE', LogCleaner::TEXT_LIMIT ) . "'" ) );
+	}
+
 	public function test_text_with_a_broken_character_is_not_lost() {
 		$this->assertStringContainsString( "';\n\$b = 'c';", $this->cleaner()->code( "\$a = 'Caf\xe9';\n\$b = 'c';", 'php' )['code'] );
 		$this->assertStringEndsWith( ' and more', $this->cleaner()->field( "Caf\xe9 and more" ) );
@@ -164,8 +182,9 @@ class TrustedLoginAgentCodeCleaningTest extends AgentTestCase {
 	public function slow_code() {
 		$code = array();
 
-		foreach ( array( "\$token = '", '$token = "\\"', "\$token = <<<A\nx\n", 'token=', "'a' === ", "'", '$tokens=[', 'aB3', '/home/a', "'a' . ", 'https://hook/', 'https://a(b) ', 'token ', 'x', '\\', '(', 'https://', '`${', '`${`', '`', "`\${'", '/[', 'a=/', '<script>', '<?', '?>', '<input name=', 'Authorization: ', '"a":"b",', '-----BEGIN PRIVATE KEY-----' ) as $part ) {
-			$code[ $part ] = array( str_repeat( $part, (int) ( LogCleaner::CODE_LIMIT / strlen( $part ) ) ) );
+		foreach ( array( "\$token = '", '$token = "\\"', "\$token = <<<A\nx\n", 'token=', "'a' === ", "'", '$tokens=[', 'aB3', '/home/a', "'a' . ", 'https://hook/', 'https://a(b) ', 'token ', 'x', '\\', '(', 'https://', '`${', '`${`', '`', "`\${'", '/[', 'a=/', '<script>', '<?', '?>', '<input name=', 'Authorization: ', '"a":"b",', '-----BEGIN PRIVATE KEY-----', '//a', '#a', '/*a', "//' ", 'aB3-', 'aB3d ' ) as $part ) {
+			// Below the limit. Above it, one long word is left out whole.
+			$code[ $part ] = array( str_repeat( $part, (int) ( ( LogCleaner::CODE_LIMIT - 9 ) / strlen( $part ) ) ) );
 		}
 
 		return $code;

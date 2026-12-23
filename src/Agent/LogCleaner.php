@@ -87,9 +87,10 @@ final class LogCleaner {
 	const PRIVATE_FIELD = '/pass|pwd|secret|token|auth|key|cookie|session|credential|logged_in|wordpress_sec/i';
 
 	/**
-	 * Values that say only whether something is set. They stay, whatever the name.
+	 * Values that say only whether something is set, and ones too short for a
+	 * secret, as in `accesskey="A"`. They stay, whatever the name.
 	 */
-	const STATE = '/^(?:|true|false|yes|no|on|off|set|not set|enabled|disabled|active|inactive|valid|invalid|expired|undefined|none|null|\d{1,3})$/iD';
+	const STATE = '/^(?:|true|false|yes|no|on|off|set|not set|enabled|disabled|active|inactive|valid|invalid|expired|undefined|none|null|-?\d{1,3}|[a-z])$/iD';
 
 	/**
 	 * Keys and tokens that their first characters give away.
@@ -266,9 +267,7 @@ final class LogCleaner {
 			$text = str_replace( $this->secrets, self::HIDDEN, $text );
 
 			if ( strlen( $text ) > self::TEXT_LIMIT ) {
-				// The last word can be a part of a secret, and one long word can be all there is.
-				$text   = substr( $text, 0, self::TEXT_LIMIT );
-				$text   = substr( $text, 0, (int) strrpos( $text, ' ' ) );
+				$text   = self::start( $text, self::TEXT_LIMIT );
 				$is_cut = true;
 			}
 
@@ -356,12 +355,14 @@ final class LogCleaner {
 		$text = (string) preg_replace( '/[\x00-\x1f\x7f]++/', ' ', self::valid( $text ) );
 
 		try {
-			$text = $is_from_wordpress ? $text : $this->without_sql( $text, false, false );
-			$text = str_replace( $this->secrets, self::HIDDEN, $text );
+			$text    = str_replace( $this->secrets, self::HIDDEN, $text );
+			$is_long = strlen( $text ) > 4 * self::TEXT_LIMIT;
+			// Looking for SQL in megabytes takes seconds.
+			$text = $is_long ? self::start( $text, 4 * self::TEXT_LIMIT ) : $text;
+			$text = $is_from_wordpress ? $text : $this->without_sql( $text, false, $is_long );
 
 			if ( strlen( $text ) > self::TEXT_LIMIT ) {
-				$text = substr( $text, 0, self::TEXT_LIMIT );
-				$text = substr( $text, 0, (int) strrpos( $text, ' ' ) ) . self::CUT;
+				$text = self::start( $text, self::TEXT_LIMIT ) . self::CUT;
 			}
 
 			$text = $is_from_wordpress
@@ -372,6 +373,21 @@ final class LogCleaner {
 		}
 
 		return mb_strlen( $text ) > $limit ? mb_substr( $text, 0, $limit - strlen( self::CUT ) ) . self::CUT : trim( $text );
+	}
+
+	/**
+	 * The start of a text, up to a space. The last word can be a part of a
+	 * secret, and one long word can be all there is.
+	 *
+	 * @param string $text  Text.
+	 * @param int    $bytes Bytes it can have.
+	 *
+	 * @return string
+	 */
+	private static function start( string $text, int $bytes ): string {
+		$text = substr( $text, 0, $bytes );
+
+		return substr( $text, 0, (int) strrpos( $text, ' ' ) );
 	}
 
 	/**
@@ -419,9 +435,10 @@ final class LogCleaner {
 			$code = self::swap( '/-----BEGIN (?:[A-Z]++ )*PRIVATE KEY-----[\s\w+\/=:,."\'\\\\]{64,}+(?:-----END [A-Z ]*+-----)?+/', '[redacted]', $code );
 			$code = self::swap( '/\b(Bearer|Basic) (?=[\w.~+\/=-]*[A-Z\d])[\w.~+\/=-]{8,}+/', '$1 [redacted]', $code );
 			$code = $this->without_folders( $this->without_queries( $code, true ), true );
+			$code = self::without_values( CodeCleaner::clean( $code, $language ) );
 			// Names of classes in CSS can look like keys.
-			$code = 'css' === $language ? $code : self::without_random( CodeCleaner::clean( $code, $language ) );
-			$code = $this->put_back( $this->without_names( self::without_values( $code ) ) );
+			$code = 'css' === $language ? $code : self::without_random( $code );
+			$code = $this->put_back( $this->without_names( $code ) );
 		} catch ( \UnexpectedValueException $e ) {
 			return null;
 		}
@@ -498,7 +515,9 @@ final class LogCleaner {
 			$text = $decoded;
 		}
 
-		return $this->put_back( $this->without_names( self::without_values( $is_field ? self::without_random( $text ) : $text ) ) );
+		$text = self::without_values( $text );
+
+		return $this->put_back( $this->without_names( $is_field ? self::without_random( $text ) : $text ) );
 	}
 
 	/**
@@ -702,8 +721,8 @@ final class LogCleaner {
 		return self::swap(
 			'/<([a-z][\w:.-]*+)([^<>]*+)>(?:<!\[CDATA\[)?+[^<\x01]*+/iu',
 			static function ( $m ) {
-				$is_private = preg_match( self::PRIVATE_FIELD, $m[1] )
-					|| ( preg_match( '/\s(?:name|type|key|id)\s*+=\s*+["\']?+([\w.:-]++)/i', $m[2], $attribute ) && preg_match( self::PRIVATE_FIELD, $attribute[1] ) );
+				$is_private = self::is_private( $m[1] )
+					|| ( preg_match( '/\s(?:name|type|key|id)\s*+=\s*+["\']?+([\w.:-]++)/iu', $m[2], $attribute ) && self::is_private( $attribute[1] ) );
 
 				return $is_private ? "<{$m[1]}>[redacted]" : $m[0];
 			},
@@ -753,9 +772,9 @@ final class LogCleaner {
 				// Everything after the name of a webhook opens it, as in `hooks.example.com/catch/12/ab`.
 				$address = self::swap( '~^((?:(?![^/]*hook)[^/]*+/)*+(?=[^/]*hook)[^/]*+)/(?!services/\[redacted\]).++$~iD', '$1/[redacted]', $address );
 
-				$address = $is_code || $is_strict ? self::without_random( $address ) : $address;
+				$address = $this->without_names( $this->clean_segments( $address ) );
 
-				return $this->set_aside( $m[1] . '://' . $this->without_names( $this->clean_segments( $address ) ) . $query ) . $end;
+				return $this->set_aside( $m[1] . '://' . ( $is_code || $is_strict ? self::without_random( $address ) : $address ) . $query ) . $end;
 			},
 			$text
 		);
@@ -896,6 +915,18 @@ final class LogCleaner {
 	}
 
 	/**
+	 * Whether a field is named like a credential. An error message is not code,
+	 * so any name that holds one of the words is.
+	 *
+	 * @param string $name Name.
+	 *
+	 * @return bool
+	 */
+	private static function is_private( string $name ): bool {
+		return preg_match( self::PRIVATE_FIELD, $name ) || SecretName::has_word( $name );
+	}
+
+	/**
 	 * Removes the value of every field named like a credential.
 	 *
 	 * @param string $text Text.
@@ -917,7 +948,7 @@ final class LogCleaner {
 			$start = $field[0][1] + strlen( $field[0][0] );
 
 			// `TokenException: Expired` is a class and its message.
-			if ( $field[0][1] < $done || ! preg_match( self::PRIVATE_FIELD, $name ) || preg_match( '/(?:Exception|Error|\.php)$/D', $name ) ) {
+			if ( $field[0][1] < $done || ! self::is_private( $name ) || preg_match( '/(?:Exception|Error|\.php)$/D', $name ) ) {
 				continue;
 			}
 
@@ -946,15 +977,71 @@ final class LogCleaner {
 	 * @return string
 	 */
 	private static function without_random( string $text ): string {
-		return self::swap(
-			'/(?<![A-Za-z0-9])[A-Za-z0-9]{16,}+/',
-			static function ( $m ) {
-				$words = (int) preg_match_all( '/[A-Z]?[a-z]++|[A-Z]++|\d++/', $m[0] );
+		$text = self::swap( '/(?<![A-Za-z0-9-])(?!0{8}-)[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}(?![A-Za-z0-9-])/i', '[redacted]', $text );
 
-				return preg_match( '/\d/', $m[0] ) && 5 * strlen( $m[0] ) < 13 * $words ? '[redacted]' : $m[0];
+		// An application password of WordPress: six groups of four, most of them with more than one kind of character.
+		$text = self::swap(
+			'/(?<![A-Za-z0-9])[A-Za-z0-9]{4}(?: [A-Za-z0-9]{4}){5}(?![A-Za-z0-9])/',
+			static function ( $m ) {
+				return count( array_filter( explode( ' ', $m[0] ), array( __CLASS__, 'is_mixed' ) ) ) > 3 ? '[redacted]' : $m[0];
 			},
 			$text
 		);
+
+		return self::swap(
+			'/(?<![A-Za-z0-9_-])[A-Za-z0-9_-]{16,}+/',
+			static function ( $m ) {
+				$parts = (array) preg_split( '/([_-]++)/', $m[0], -1, PREG_SPLIT_DELIM_CAPTURE );
+				$all   = 0;
+				$mixed = 0;
+
+				foreach ( $parts as $i => $part ) {
+					if ( 1 === $i % 2 ) {
+						continue;
+					}
+
+					$length = strlen( $part );
+					$all   += $length;
+					$mixed += self::is_mixed( $part ) ? $length : 0;
+
+					if ( $length > 15 && preg_match( '/\d/', $part ) && 5 * $length < 13 * self::count_words( $part ) ) {
+						$parts[ $i ] = '[redacted]';
+					}
+				}
+
+				// `field_5f3a2b1c4d5e6` and `elementor-element-1a2b3c4` are names. `A1B2-C3D4-E5F6-G7H8` is none.
+				$is_long = strlen( $m[0] ) > ( count( $parts ) > 6 ? 18 : 23 );
+
+				return $is_long && count( $parts ) > 1 && 10 * $mixed >= 6 * $all && preg_match( '/\d/', $m[0] ) ? '[redacted]' : implode( '', $parts );
+			},
+			$text
+		);
+	}
+
+	/**
+	 * Whether letters, capitals and digits alternate in a part of a text, as
+	 * in `9tSrke72` and `77BC`, and not in `sha256`, `latin1` and `wpForms`.
+	 *
+	 * @param string $part Letters and digits.
+	 *
+	 * @return bool
+	 */
+	private static function is_mixed( string $part ): bool {
+		$length = strlen( $part );
+		$words  = self::count_words( $part );
+
+		return ( $words > 2 && 10 * $length < 31 * $words ) || ( 2 === $words && 4 === $length );
+	}
+
+	/**
+	 * How many words a run of letters and digits has, as `OrdersTable2` has three.
+	 *
+	 * @param string $run Letters and digits.
+	 *
+	 * @return int
+	 */
+	private static function count_words( string $run ): int {
+		return (int) preg_match_all( '/[A-Z]?[a-z]++|[A-Z]++|\d++/', $run );
 	}
 
 	/**
@@ -1091,7 +1178,7 @@ final class LogCleaner {
 	 * @return bool
 	 */
 	private static function is_name( string $run ): bool {
-		$words      = (int) preg_match_all( '/[A-Z]?[a-z]++|[A-Z]++|\d++/', $run );
+		$words      = self::count_words( $run );
 		$numbers    = (int) preg_match_all( '/\d++/', $run );
 		$characters = (int) preg_match_all( '/[A-Za-z0-9]/', $run );
 

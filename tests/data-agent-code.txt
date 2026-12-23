@@ -156,6 +156,34 @@ php
 + if ( $password === [redacted] || [redacted] == $user->user_pass ) {}
 
 php
+- $accesstoken = 'HIDE'; $licensekey = 'HIDE'; $pswd = 'HIDE'; $pw2 = 'HIDE'; $jwt = 'HIDE';
++ $accesstoken = [redacted]; $licensekey = [redacted]; $pswd = [redacted]; $pw2 = [redacted]; $jwt = [redacted];
+
+php
+- $passwort = 'HIDE'; $contraseña = 'HIDE'; $mot_de_passe = 'HIDE'; $senha = 'HIDE'; $wachtwoord = 'HIDE'; $clave = 'HIDE-9';
++ $passwort = [redacted]; $contraseña = [redacted]; $mot_de_passe = [redacted]; $senha = [redacted]; $wachtwoord = [redacted]; $clave = [redacted];
+
+php
+- // Contraseña: HIDE
++ // Contraseña: [redacted]
+
+php
+- // Mot de passe : HIDE
++ // Mot de passe : [redacted]
+
+php
+- $client->setApiKey( 'HIDE' ); $client->setKey( 'HIDE-9' ); $client->withToken( 'HIDE' );
++ $client->setApiKey( [redacted] ); $client->setKey( [redacted] ); $client->withToken( [redacted] );
+
+php
+- $ftp->login( 'HIDE', 'HIDE' );
++ $ftp->login( [redacted], [redacted] );
+
+php
+- // $a = 1; // $token = 'HIDE'; // it's old
++ // $a = 1; // $token = [redacted]; // it's old
+
+php
 - if ( 'HIDE' === $user['pass'] ) {}
 + if ( [redacted] === $user['pass'] ) {}
 
@@ -322,6 +350,44 @@ php
   acme_log( $password, 'shown' ); $f = array( 'password' => array( 'icon' => 'lock-2', 'label' => 'Your password' ) );
 
 php
+  $cache->setKey( 'my_items' ); $palabra_clave = 'shown'; $signature = 'Best regards'; $user->login( $a, $b ); $turkey = 'shown';
+
+php
+- $s = 'a:1:{s:8:"password";s:4:"HIDE";}';
++ $s = 'a:1:{s:8:"password";s:4:"[redacted]";}';
+
+php
+  $signature = 'sha256=' . $x; $acf = 'field_5f3a2b1c4d5e6'; $time = '2024-12-03-14-30-22'; $a = array( 'base64-sha256-latin1-v2' );
+
+php
+  const OAUTH2_ISSUER = 'accounts.google.com'; function check_jwt_header() { return new WP_Error( 'jwt_bad_v2' ); } $m = array( 'oauth_scopes' => array( 'v2' ) );
+
+php
+  $a = array( 'accesskey' => 'A' ); $session_id = '-1'; $nil = '00000000-0000-0000-0000-000000000000';
+
+php
+  // if ( $a['signature'] == $b['signature'] ) {}
+
+php
+  // $token = new Token( $a ); $token = get_it( $a ); 'user_password' === run( $b ); $sitekey = str_replace( array( 'http://', 'https://' ), '', $c );
+
+php
+  $sitekey = str_replace( array( 'http://', 'https://' ), '', $c );
+
+php
+  if ( '' !== $signature || ! preg_match( '/^[a-f0-9]{64}$/', $x ) ) {}
+
+js
+  const token = raw.toString( 'base64url' ); el.setAttribute( 'accesskey', 'z' );
+
+php
+- // $token == HIDE
++ // $token == [redacted]
+
+php
+  $slug = 'my-page-2024-12-03-v2'; $class = 'elementor-element-1a2b3c4'; $set = 'utf8mb4_unicode_520_ci'; $text = 'this will only work with some data';
+
+php
   $passing_score = 70; $passed = 'Good'; $sorted_keys = 'x'; $author = 'Jane';
 
 php
@@ -353,6 +419,13 @@ js
 
 js
   if ( e.key === 'Enter' ) { go( 'shown' ); }
+
+css
+- /* pw: HIDE */ .a::after { content: 'token=HIDE'; }
++ /* pw: [redacted] */ .a::after { content: 'token=[redacted]'; }
+
+css
+  /* .b { color: red; } don't */ .c::before { content: "\201C"; }
 
 css
   input[type="password"]:focus { color: red; } .elementor-element-1a2b3c4d5e6f7a8b9c { background: url(https://a.example/x.png?ver=2); }

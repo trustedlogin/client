@@ -31,12 +31,17 @@ final class CodeCleaner {
 	/**
 	 * Functions and classes that are given a credential without naming it.
 	 */
-	const CREDENTIAL_CALLS = '/^(?:wpdb|pdo|mysqli(?:_(?:real_)?connect)?|mysql_p?connect|ftp_login|ssh2_auth_password|wp_create_user|wp_set_password|wp_signon|wp_authenticate|imap_open|ldap_bind|hash_hmac|hash_equals|openssl_(?:en|de)crypt|password_(?:hash|verify)|base64_(?:en|de)code|crypt|btoa|atob|wp_hash)$/iD';
+	const CREDENTIAL_CALLS = '/^(?:wpdb|pdo|mysqli(?:_(?:real_)?connect)?|mysql_p?connect|ftp_login|ssh2_auth_password|wp_create_user|wp_set_password|wp_signon|(?:wp_)?authenticate|log_?in|sign_?in|imap_open|ldap_bind|hash_hmac|hash_equals|openssl_(?:en|de)crypt|password_(?:hash|verify)|base64_(?:en|de)code|crypt|btoa|atob|wp_hash)$/iD';
 
 	/**
 	 * Words in names of functions that look a value up by a name. That name is no secret.
 	 */
 	const LOOKUPS = '/^(?:get|has|is|option|options|setting|settings|env|getenv|constant|defined|filters|meta|post|input|request|remote|load|read|find|fetch|query|var|isset|empty|config|value|param|field|rgar|rgars|rgpost|rgget|exists|key)$/D';
+
+	/**
+	 * First words in names of functions that are given a value, such as `setApiKey`.
+	 */
+	const SETTERS = '/^(?:set|with|use)$/D';
 
 	/**
 	 * Functions whose texts after the name of a credential are something else, such as a function or a text domain.
@@ -50,13 +55,13 @@ final class CodeCleaner {
 
 	const KEYWORDS = '/^(?:if|elseif|while|for|foreach|switch|catch|match|use|return|echo|print|and|or|xor|not|list|isset|empty|unset|else|do|in|of|typeof|await|yield|throw|new|clone|instanceof|include|include_once|require|require_once|exit|die)$/iD';
 
-	const ALGORITHM = '/^(?:sha\d+|md5|aes-[\w-]+|ripemd\d+)$/iD';
+	const ALGORITHM = '/^(?:sha\d+|md5|aes-[\w-]+|ripemd\d+|base64(?:url)?)=?$/iD';
 
 	/**
 	 * Cleans code.
 	 *
 	 * @param string $code     Code.
-	 * @param string $language `php` or `js`. Anything else is HTML.
+	 * @param string $language `php`, `js` or `css`. Anything else is HTML.
 	 *
 	 * @throws \UnexpectedValueException When a pattern fails.
 	 *
@@ -68,6 +73,17 @@ final class CodeCleaner {
 			$close = strpos( $code, '?>' );
 
 			return false !== $open && ( false === $close || $open < $close ) ? self::page( $code ) : self::code( $code, true );
+		}
+
+		if ( 'css' === $language ) {
+			// Only comments and texts: `.token:hover` is no name and value.
+			return self::swap(
+				'~/\*.*?(?:\*/|$)|"(?:[^"\\\\\n]++|\\\\.)*+"?+|\'(?:[^\'\\\\\n]++|\\\\.)*+\'?+~s',
+				static function ( $m ) {
+					return self::text( $m[0] );
+				},
+				$code
+			);
 		}
 
 		// A JavaScript snippet can come with its `<script>`.
@@ -149,21 +165,22 @@ final class CodeCleaner {
 	/**
 	 * Splits code into its parts.
 	 *
-	 * @param string $code   Code.
-	 * @param bool   $is_php Whether it is PHP, and not JavaScript.
+	 * @param string $code       Code.
+	 * @param bool   $is_php     Whether it is PHP, and not JavaScript.
+	 * @param bool   $is_comment Whether it is in a comment. There `//` starts no other one.
 	 *
 	 * @throws \UnexpectedValueException When the pattern fails.
 	 *
 	 * @return array<int, array{0: string, 1: string}> Kind and text: `space`, `comment`, `text`, `name`, `number`, `page` or `sign`.
 	 */
-	private static function parts( string $code, bool $is_php ): array {
+	private static function parts( string $code, bool $is_php, bool $is_comment ): array {
+		$comment  = $is_php ? '//[^\n]*?(?=\?>|\n|$)|\#(?!\[)[^\n]*?(?=\?>|\n|$)' : '//[^\n]*+';
+		$comment  = $is_comment ? '' : '|(?<comment>' . $comment . '|/\*.*?(?:\*/|$))';
 		$language = $is_php
-			? '|(?<comment>//[^\n]*?(?=\?>|\n|$)|\#(?!\[)[^\n]*?(?=\?>|\n|$)|/\*.*?(?:\*/|$))'
-				. '|(?<page>\?>.*?(?:<\?(?:php\b|=)?|$))'
+			? '|(?<page>\?>.*?(?:<\?(?:php\b|=)?|$))'
 				. '|(?<text><<<[ \t]*+["\']?+(?<end>\w++)["\']?+\n.*?(?:\n[ \t]*+\k<end>\b|$)|\'(?:[^\'\\\\]++|\\\\.)*+\'?+|"(?:[^"\\\\]++|\\\\.)*+"?+|`(?:[^`\\\\]++|\\\\.)*+`?+)'
-			: '|(?<comment>//[^\n]*+|/\*.*?(?:\*/|$))'
-				. '|(?<text>\'(?:[^\'\\\\\n]++|\\\\.)*+\'?+|"(?:[^"\\\\\n]++|\\\\.)*+"?+)';
-		$pattern  = '~\G(?:(?<space>\s++)' . $language
+			: '|(?<text>\'(?:[^\'\\\\\n]++|\\\\.)*+\'?+|"(?:[^"\\\\\n]++|\\\\.)*+"?+)';
+		$pattern  = '~\G(?:(?<space>\s++)' . $comment . $language
 			. '|(?<number>\d[\w.]*+)'
 			. '|(?<name>\$?+[A-Za-z_\x80-\xff][\w\x80-\xff]*+)'
 			. '|(?<sign>\?->|===|!==|<=>|\?\?=|\?\?|=>|->|::|==|!=|<>|\.=|\+=|\|\||&&|\.\.\.|.))~s';
@@ -279,13 +296,14 @@ final class CodeCleaner {
 	/**
 	 * Cleans PHP or JavaScript.
 	 *
-	 * @param string $code   Code.
-	 * @param bool   $is_php Whether it is PHP.
+	 * @param string $code       Code.
+	 * @param bool   $is_php     Whether it is PHP.
+	 * @param bool   $is_comment Whether it is in a comment.
 	 *
 	 * @return string
 	 */
-	private static function code( string $code, bool $is_php ): string {
-		$parts     = self::parts( $code, $is_php );
+	private static function code( string $code, bool $is_php, bool $is_comment = false ): string {
+		$parts     = self::parts( $code, $is_php, $is_comment );
 		$out       = array_column( $parts, 1 );
 		$outer     = array();
 		$in        = self::brackets();
@@ -469,7 +487,8 @@ final class CodeCleaner {
 
 					case '??':
 					case '||':
-						$in['private'] = max( $in['private'], 'text' !== $kind ? $grade : 0 );
+						// In PHP, `$a || 'b'` is true or false.
+						$in['private'] = max( $in['private'], 'text' !== $kind && ! ( $is_php && '||' === $text ) ? $grade : 0 );
 						$operand       = '';
 						break;
 
@@ -573,13 +592,9 @@ final class CodeCleaner {
 	 * @return bool
 	 */
 	private static function is_lookup( string $name ): bool {
-		foreach ( SecretName::words( $name ) as $word ) {
-			if ( preg_match( self::LOOKUPS, $word ) ) {
-				return true;
-			}
-		}
+		$words = SecretName::words( $name );
 
-		return false;
+		return $words && ! preg_match( self::SETTERS, $words[0] ) && preg_grep( self::LOOKUPS, $words );
 	}
 
 	/**
@@ -591,7 +606,7 @@ final class CodeCleaner {
 	 * @return bool
 	 */
 	private static function is_harmless( int $grade, string $text ): bool {
-		return SecretName::shows( $grade, $text ) || preg_match( self::ALGORITHM, $text ) || preg_match( '/^(?:[\s:\/,.;=&?+|<>{}()\[\]"\'#*_-]|%(?:\d\$)?+[sdf]|\\\\[nrt0])*+$/D', $text );
+		return SecretName::shows( $grade, $text ) || preg_match( self::ALGORITHM, $text ) || preg_match( '/^(?:https?:|[\s:\/,.;=&?+|<>{}()\[\]"\'#*_-]|%(?:\d\$)?+[sdf]|\\\\[nrt0])*+$/D', $text );
 	}
 
 	/**
@@ -637,7 +652,7 @@ final class CodeCleaner {
 		// Line by line, because an apostrophe in a sentence is no start of a text.
 		foreach ( $lines as $i => $line ) {
 			$mark        = strspn( $line, " \t*/#" );
-			$lines[ $i ] = substr( $line, 0, $mark ) . self::text( self::code( substr( $line, $mark ), $is_php ) );
+			$lines[ $i ] = substr( $line, 0, $mark ) . self::text( self::code( substr( $line, $mark ), $is_php, true ) );
 		}
 
 		return substr( $text, 0, $start ) . implode( "\n", $lines );
@@ -677,9 +692,9 @@ final class CodeCleaner {
 			$text
 		);
 
-		// A name, a sign and a value, as addresses, JSON and sentences have them.
+		// A name, a sign and a value, as addresses, JSON, serialize() and sentences have them.
 		return self::swap(
-			'~([?&]?+)(?<![\w.-])([\w.-]++(?: (?:key|token|secret|password))?+)(\\\\*+["\']?+\]?+\s{0,3}+(?:=>|=|:(?!:))\s{0,3}+\\\\*+["\']?+)(?!(?:[A-Za-z]++ ){3})([^\s"\'&;,<>\\\\(){}$%\[\]|]++)~i',
+			'~([?&]?+)(?<![\w.\x80-\xff-])([\w.\x80-\xff-]++(?: (?:key|token|secret|password))?+)(\\\\*+["\']?+\]?+\s{0,3}+(?:=>|={1,3}+|;s:\d++:|:(?!:))\s{0,3}+\\\\*+["\']?+)(?!new |(?:[A-Za-z]++ ){3})([^\s"\'&;,<>\\\\(){}$%\[\]|]++)(?!\()~i',
 			static function ( $m ) {
 				$grade = '' !== $m[1] && self::is_secret_in_query( $m[2] ) ? SecretName::YES : SecretName::grade( $m[2] );
 

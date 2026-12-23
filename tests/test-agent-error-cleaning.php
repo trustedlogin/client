@@ -103,6 +103,7 @@ class TrustedLoginAgentErrorCleaningTest extends WP_UnitTestCase {
 		$sql = 'You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near ';
 
 		$lines = array(
+			'names in other languages'        => array( "PHP Warning:  SMTP failed: kennwort=Sommer-24x, Contraseña: Verano-24x; pw2=Winter-24x{$in}", array( 'SMTP failed: kennwort=[redacted]', $at ), array( 'Sommer', 'Verano', 'Winter' ) ),
 			// What MySQL repeats of a query.
 			'SQL syntax error'                => array( "WordPress database error {$sql}'Brien', '12 Elm St, Boston', '555-123-4567')' at line 1 for query INSERT INTO t VALUES ('O'Brien', '12 Elm St, Boston') made by acme_save_order", array( 'error in your SQL syntax', 'near [value] at line 1', 'made by acme_save_order' ), array( 'Brien', 'Elm', 'Boston', '555', 'INSERT' ) ),
 			'SQL error in a longer query'     => array( "WordPress database error {$sql}'Brien', '12 Elm St'\n  AND city = 'Boston'' at line 3 for query SELECT *\n FROM t WHERE name = 'O'Brien'\n AND x = 1 made by require('wp-blog-header.php'), do_action('init'), Acme\\Orders->save", array( 'near [value]', "made by require('wp-blog-header.php'), do_action('init'), Acme\\Orders->save" ), array( 'Brien', 'Elm', 'Boston', 'SELECT' ) ),

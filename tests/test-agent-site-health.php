@@ -309,11 +309,10 @@ class TrustedLoginAgentSiteHealthTest extends AgentTestCase {
 
 		update_option( 'auth_salt', $salt );
 		$this->add_section( array( 'note' => "before {$salt} after" ) );
-		add_filter( 'plugins_auto_update_enabled', '__return_true' );
 		add_filter(
-			'plugin_auto_update_debug_string',
+			'pre_option_permalink_structure',
 			static function () use ( $salt ) {
-				return 'Updates ' . $salt;
+				return "/of-wordpress/{$salt}/";
 			}
 		);
 
@@ -321,7 +320,7 @@ class TrustedLoginAgentSiteHealthTest extends AgentTestCase {
 
 		$this->assertSame( 'before [secret] after', $this->section( $result, 'acme' )['note'] );
 		$this->assertStringNotContainsString( $salt, $result['json'] );
-		$this->assertStringContainsString( 'Updates [secret]', $result['json'] );
+		$this->assertSame( '[path]/of-wordpress/[secret]', $this->section( $result, 'wp-core' )['permalink'] );
 	}
 
 	public function test_what_support_needs_stays() {
@@ -392,6 +391,73 @@ class TrustedLoginAgentSiteHealthTest extends AgentTestCase {
 
 		$this->assertSame( '[email]', $core['version'] );
 		$this->assertSame( '[redacted]', $core['extra_secret'] );
+	}
+
+	public function test_a_plugin_can_not_show_what_wordpress_marked_as_private() {
+		add_filter(
+			'debug_information',
+			static function ( $info ) {
+				unset( $info['wp-database']['fields']['database_user']['private'] );
+				$info['wp-database']['fields']['database_host']['private'] = false;
+
+				return $info;
+			}
+		);
+
+		$database = $this->section( $this->run_report(), 'wp-database' );
+
+		$this->assertArrayHasKey( 'server_version', $database );
+		$this->assertArrayNotHasKey( 'database_user', $database );
+		$this->assertArrayNotHasKey( 'database_host', $database );
+	}
+
+	public function texts_of_plugins() {
+		return array(
+			'a text'       => array(
+				static function () {
+					return 'TEXT-OF-THE-PLUGIN';
+				},
+			),
+			'an exception' => array(
+				static function () {
+					throw new RuntimeException( 'MESSAGE-OF-THE-PLUGIN' );
+				},
+			),
+		);
+	}
+
+	/**
+	 * @dataProvider texts_of_plugins
+	 *
+	 * @param callable $plugin Function on the filters.
+	 */
+	public function test_a_plugin_has_no_part_in_what_wordpress_says_of_updates( $plugin ) {
+		add_filter( 'plugin_auto_update_debug_string', $plugin );
+		add_filter( 'theme_auto_update_debug_string', $plugin );
+		add_filter( 'plugins_auto_update_enabled', '__return_true' );
+		add_filter( 'themes_auto_update_enabled', '__return_true' );
+
+		$result = $this->run_report();
+
+		$this->assertNotEmpty( $this->section( $result, 'wp-active-theme' ) );
+		$this->assertStringNotContainsString( 'OF-THE-PLUGIN', $result['json'] );
+		$this->assertSame( 10, has_filter( 'plugin_auto_update_debug_string', $plugin ), 'The plugin is still on the filter.' );
+	}
+
+	public function test_a_name_in_another_language_hides_its_value() {
+		$this->add_section(
+			array(
+				'smtp_pw'  => 'LEAK',
+				'kennwort' => 'LEAK',
+				'license'  => 'LEAK',
+				'labeled'  => array(
+					'label' => 'Kennwort',
+					'value' => 'LEAK',
+				),
+			)
+		);
+
+		$this->assertSame( array( '[redacted]' ), array_values( array_unique( $this->section( $this->run_report(), 'acme' ) ) ) );
 	}
 
 	/**

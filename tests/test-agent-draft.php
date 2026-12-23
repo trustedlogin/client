@@ -88,7 +88,7 @@ class TrustedLoginAgentDraftTest extends AgentTestCase {
 		global $wpdb;
 
 		$this->use_code(
-			"do_action( 'acme_save', 1 ); apply_filters( 'acme_total', 2 ); apply_filters_ref_array( 'acme/view', array() ); do_action( 'other_hook' ); register_post_type( 'order_form', array() ); update_option( 'forms_theme', 1 ); register_setting( 'acme', 'forms_mode' ); update_option( 'blogname', 1 ); \$wpdb->query( \"SELECT 1 FROM {\$wpdb->prefix}ac_entry\" );",
+			"do_action( 'acme_save', 1 ); apply_filters( 'acme_total', 2 ); apply_filters_ref_array( 'acme/view', array() ); do_action( 'other_hook' ); register_post_type( 'order_form', array() ); update_option( 'forms_theme', 1 ); register_setting( 'acme', 'forms_mode' ); update_option( 'blogname', 1 ); update_post_meta( 5, 'itemCount', 1 ); save_field( 'theme_name' ); get_post_meta( \$id, \"order_note\", true ); \$wpdb->get_var( \"SELECT 1 FROM {\$wpdb->prefix}posts\" ); \$wpdb->query( \"SELECT 1 FROM {\$wpdb->prefix}ac_entry\" );",
 			str_repeat( "do_action( 'library_hook' );", 20 ) . "register_post_type( 'not_ours', array() );"
 		);
 		$this->add_post(
@@ -96,8 +96,12 @@ class TrustedLoginAgentDraftTest extends AgentTestCase {
 			array(
 				'_acme_default_layout' => array( 'rows' => 'NOT-SHOWN' ),
 				'_acme_api_key'        => 'NOT-SHOWN',
+				'_acme_billing_city'   => 'NOT-SHOWN',
 				'_edit_lock'           => 'NOT-SHOWN',
 				'itemCount'            => 'NOT-SHOWN',
+				'_yoast_title'         => 'NOT-SHOWN',
+				'_theme_name'          => 'NOT-SHOWN',
+				'jane@customer.example' => 'NOT-SHOWN',
 			),
 			'{"rules":["NOT-SHOWN"],"smtpPassword":"NOT-SHOWN"}'
 		);
@@ -110,10 +114,12 @@ class TrustedLoginAgentDraftTest extends AgentTestCase {
 			array(
 				'cache_time'  => 'NOT-SHOWN',
 				'currency'    => 'NOT-SHOWN',
-				"it's"        => 'NOT-SHOWN',
 				'license_key' => 'NOT-SHOWN',
+				'fromEmail'   => 'NOT-SHOWN',
 				5             => 'NOT-SHOWN',
 				'1.2.3'       => 'NOT-SHOWN',
+				'jane@customer.example' => 'NOT-SHOWN',
+				'Jane Doe'    => 'NOT-SHOWN',
 			)
 		);
 		update_option( 'acme_access', array( 'token' => 'NOT-SHOWN' ) );
@@ -142,6 +148,7 @@ class TrustedLoginAgentDraftTest extends AgentTestCase {
 						),
 						'post_content'         => array( 'rules' => 'Rules' ),
 						'itemCount'            => 'Item count',
+						'_theme_name'          => 'Theme name',
 					),
 				),
 				'order-form'  => array(
@@ -150,10 +157,7 @@ class TrustedLoginAgentDraftTest extends AgentTestCase {
 				),
 				'settings'    => array(
 					'options' => array(
-						'acme_options' => array(
-							'currency' => 'Currency',
-							"it's"     => "It's",
-						),
+						'acme_options' => array( 'currency' => 'Currency' ),
 						'acme_order'   => 'Order',
 						'forms_mode'   => 'Forms mode',
 						'forms_theme'  => 'Forms theme',
@@ -164,9 +168,11 @@ class TrustedLoginAgentDraftTest extends AgentTestCase {
 			$this->settings( $draft )['can_read']
 		);
 
-		foreach ( array( "post type acme_empty here", "{$wpdb->prefix}ac_entry, {$wpdb->prefix}acme_log.", 'post_content.smtpPassword, _acme_api_key, acme_access.token, acme_options.license_key.' ) as $note ) {
+		foreach ( array( "post type acme_empty here", "{$wpdb->prefix}ac_entry, {$wpdb->prefix}acme_log.", 'post_content.smtpPassword, _acme_api_key, acme_access.token, acme_options.license_key.', 'the customers of the site: _acme_billing_city, acme_options.fromEmail.', 'of other plugins: _yoast_title.', '3 with a name that can be a value' ) as $note ) {
 			$this->assertStringContainsString( $note, $draft );
 		}
+
+		$this->assertDoesNotMatchRegularExpression( '/customer\.example|Jane Doe/', $draft, 'A name that is a value.' );
 
 		// The SDK takes it as it is.
 		$client = AgentSite::start( $this->settings( $draft ) );
@@ -203,13 +209,42 @@ class TrustedLoginAgentDraftTest extends AgentTestCase {
 		$this->assertSame( '', ( new Draft( $this->folder ) )->text() );
 	}
 
-	public function test_a_name_can_not_leave_the_comment_or_the_text() {
+	public function personal_names() {
+		$names = array(
+			true  => 'email user_email fromEmail billing_first_name _shipping_city first_name last_name lastName phone telephone mobile_number address address_1 ip user_ip ip_address customer_id payer_name date_of_birth birthday user_agent postcode zip iban vat_number recipient',
+			false => 'layout rules columns name form_name email_template email_enabled shipping_method_ids street_view_mode zip_files script description equip tooltip phonetic addressable',
+		);
+		$out   = array();
+
+		foreach ( $names as $is_personal => $list ) {
+			foreach ( explode( ' ', $list ) as $name ) {
+				$out[ $name ] = array( $name, (bool) $is_personal );
+			}
+		}
+
+		return $out;
+	}
+
+	/**
+	 * @dataProvider personal_names
+	 */
+	public function test_names_of_personal_data_are_left_out( $name, $is_personal ) {
 		$this->use_code( "do_action( 'acme_save' );" );
-		update_option( 'acme_options', array( "token\nphpinfo();//?><b>" => 1, "a'\\" => 1 ) );
+		update_option( 'acme_options', array( $name => 1, 'other' => 1 ) );
 
 		$draft = ( new Draft( $this->folder ) )->text();
 
-		$this->assertStringContainsString( 'acme_options.token phpinfo();// <b>', $draft );
-		$this->assertSame( array( "a'\\" => "A'\\" ), $this->settings( $draft )['can_read']['settings']['options']['acme_options'] );
+		$this->assertSame( $is_personal, ! isset( $this->settings( $draft )['can_read']['settings']['options']['acme_options'][ $name ] ) );
+		$this->assertSame( $is_personal, false !== strpos( $draft, "acme_options.{$name}." ), 'The comment names it.' );
+	}
+
+	public function test_a_name_can_not_leave_the_comment_or_the_text() {
+		$this->use_code( "do_action( 'acme_save' );" );
+		update_option( 'acme_options', array( "token\nphpinfo();//?><b>" => 1, "a'\\" => 1, 'plain' => 1 ) );
+
+		$draft = ( new Draft( $this->folder ) )->text();
+
+		$this->assertStringNotContainsString( 'phpinfo', $draft );
+		$this->assertSame( array( 'plain' => 'Plain' ), $this->settings( $draft )['can_read']['settings']['options']['acme_options'] );
 	}
 }

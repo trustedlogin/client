@@ -42,6 +42,16 @@ final class Draft {
 	const OPTIONS_OF_WORDPRESS = '/^(?:siteurl|home|blog.*|admin_email|users_can_register|default_.*|active_.*|rewrite_rules|permalink_structure|page_.*|show_on_front|template|stylesheet|sidebars_widgets|site_icon|widget_.*|theme_mods_.*|cron|recently_.*|uninstall_plugins|posts_per_page|timezone_string|gmt_offset|date_format|time_format|thumbnail_.*|medium_.*|large_.*|wp_.*|WPLANG)$/';
 
 	/**
+	 * Names of personal data, with `_` between their words. `email_template` and `billing_cycle` are none.
+	 */
+	const PERSONAL = '/(?:^|_)(?:(?:first|last|middle|full|nick|sur|display|user|customer|payer|billing|shipping)_?name|e_?mails?|(?:tele)?phones?|mobile(?:_(?:number|phone))?$|fax|address(?:es)?|ips?|birth\w*|dob|(?:billing|shipping)_(?:city|state|country|company)|zip(?:_code)?$|post(?:al_?)?code|iban|bic|(?:vat|tax|card|account)_(?:number|id)|user_agent|payers?|recipients?|customers?(?:_(?:ids?|notes?|data))?$)(?:_|$)/';
+
+	/**
+	 * A name that can't be a value itself, such as an email address or the name of a person.
+	 */
+	const PLAIN = '~^[A-Za-z_][\w.:/-]{0,63}$~D';
+
+	/**
 	 * The most names of one kind.
 	 */
 	const LIMIT = 40;
@@ -59,11 +69,22 @@ final class Draft {
 	private $folder;
 
 	/**
-	 * Names that look like one of a credential.
+	 * Names that are left out, by the reason.
 	 *
-	 * @var string[]
+	 * @var array<string, string[]>
 	 */
-	private $left_out = array();
+	private $left_out = array(
+		'the name looks like one of a password or a key' => array(),
+		'the name looks like personal data of the customers of the site' => array(),
+		'they look like fields of other plugins'         => array(),
+	);
+
+	/**
+	 * How many names are left out because they can be values themselves.
+	 *
+	 * @var int
+	 */
+	private $not_plain = 0;
 
 	/**
 	 * Names in the code of the plugin: `hooks`, `types` of posts, `options` it
@@ -77,6 +98,13 @@ final class Draft {
 		'options' => array(),
 		'tables'  => array(),
 	);
+
+	/**
+	 * Every text in the code that can be a name.
+	 *
+	 * @var array<string, int>
+	 */
+	private $texts = array();
 
 	/**
 	 * Constructor.
@@ -149,8 +177,12 @@ final class Draft {
 			$notes[] = 'These tables are not in the draft. To read something of them, write the functions list and read: ' . implode( ', ', $tables ) . '.';
 		}
 
-		if ( $this->left_out ) {
-			$notes[] = 'Left out, because the name looks like one of a password or a key: ' . implode( ', ', array_unique( $this->left_out ) ) . '.';
+		foreach ( array_filter( $this->left_out ) as $reason => $names ) {
+			$notes[] = "Left out, because {$reason}: " . implode( ', ', array_unique( $names ) ) . '.';
+		}
+
+		if ( $this->not_plain ) {
+			$notes[] = sprintf( 'Also left out: %d with a name that can be a value, such as an email address.', $this->not_plain );
 		}
 
 		$comment = '';
@@ -188,6 +220,9 @@ final class Draft {
 				preg_match_all( $pattern, $code, $found );
 				$this->in_code[ $kind ] = array_merge( $this->in_code[ $kind ], $found[1] );
 			}
+
+			preg_match_all( '~(?<=["\'])[A-Za-z_][\w.:/-]{0,63}+(?=["\'])~', $code, $found );
+			$this->texts += array_flip( $found[0] );
 		}
 	}
 
@@ -322,8 +357,15 @@ final class Draft {
 			$found   = is_array( $content ) ? array( 'post_content' => $content ) : array();
 
 			foreach ( array_keys( (array) get_post_meta( $post->ID ) ) as $key ) {
-				if ( ! preg_match( self::OF_WORDPRESS, (string) $key ) ) {
+				if ( preg_match( self::OF_WORDPRESS, (string) $key ) ) {
+					continue;
+				}
+
+				// Any plugin can add fields to a post.
+				if ( preg_match( self::pattern( $prefixes ), (string) $key ) || $this->is_in_code( (string) $key ) ) {
 					$found[ $key ] = get_post_meta( $post->ID, (string) $key, true );
+				} else {
+					$this->leave_out( 'they look like fields of other plugins', (string) $key );
 				}
 			}
 
@@ -333,6 +375,33 @@ final class Draft {
 		}
 
 		return $this->names( $values, $prefixes );
+	}
+
+	/**
+	 * Whether the code of the plugin has a name, also without the `_` that hides a field.
+	 *
+	 * @param string $name Name.
+	 *
+	 * @return bool
+	 */
+	private function is_in_code( string $name ): bool {
+		return isset( $this->texts[ $name ] ) || isset( $this->texts[ ltrim( $name, '_' ) ] );
+	}
+
+	/**
+	 * Leaves a name out of the draft, and says so in its comment when the name is no value.
+	 *
+	 * @param string $reason One of the reasons in `$left_out`.
+	 * @param string $name   Name.
+	 *
+	 * @return void
+	 */
+	private function leave_out( string $reason, string $name ): void {
+		if ( preg_match( self::PLAIN, $name ) ) {
+			$this->left_out[ $reason ][] = $name;
+		} else {
+			++$this->not_plain;
+		}
 	}
 
 	/**
@@ -381,6 +450,10 @@ final class Draft {
 		foreach ( (array) $wpdb->get_col( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $wpdb->prefix ) . '%' ) ) as $table ) { // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- WordPress has no function for it.
 			$name = substr( $table, strlen( $wpdb->prefix ) );
 
+			if ( in_array( $table, $wpdb->tables(), true ) ) {
+				continue;
+			}
+
 			// Action Scheduler comes with many plugins.
 			if ( ( in_array( $name, $this->in_code['tables'], true ) && 0 !== strpos( $name, 'actionscheduler_' ) ) || preg_match( self::pattern( $prefixes ), $name ) ) {
 				$tables[] = $table;
@@ -408,12 +481,22 @@ final class Draft {
 			}
 
 			// Numbers of versions and objects are no names of settings.
-			if ( ! preg_match( '/^[A-Za-z_]/', (string) $name ) || ( '' !== $before && preg_match( self::HOUSEKEEPING, $name ) ) ) {
+			if ( preg_match( '/^[\d.]*+$/D', (string) $name ) || ( '' !== $before && preg_match( self::HOUSEKEEPING, $name ) ) ) {
+				continue;
+			}
+
+			if ( ! preg_match( self::PLAIN, $name ) ) {
+				++$this->not_plain;
 				continue;
 			}
 
 			if ( SecretName::matches( $name ) ) {
-				$this->left_out[] = $before . $name;
+				$this->leave_out( 'the name looks like one of a password or a key', $before . $name );
+				continue;
+			}
+
+			if ( self::is_personal( $name ) ) {
+				$this->leave_out( 'the name looks like personal data of the customers of the site', $before . $name );
 				continue;
 			}
 
@@ -426,6 +509,21 @@ final class Draft {
 		}
 
 		return $names;
+	}
+
+	/**
+	 * Whether a name is one of personal data, such as `_billing_phone`.
+	 *
+	 * @param string $name Name.
+	 *
+	 * @return bool
+	 */
+	private static function is_personal( string $name ): bool {
+		$name  = implode( '_', SecretName::words( $name ) );
+		$is_of = (bool) preg_match( '/name(?:_\d+)?$/D', $name );
+
+		// `email_template` is about an email. `first_name` ends like that and is not.
+		return preg_match( self::PERSONAL, $name ) && ( $is_of || ! SecretName::is_about( $name ) );
 	}
 
 	/**

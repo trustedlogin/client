@@ -40,7 +40,8 @@ final class SiteHealth {
 	const WORDPRESS_ORG = 'https://wordpress.org';
 
 	/**
-	 * Names of fields whose value is removed. An author is not a credential.
+	 * Names of fields whose value is removed, besides those that {@see SecretName}
+	 * knows. An author is not a credential.
 	 */
 	const PRIVATE_NAME = '/pass|pwd|secret|token|auth(?!or(?!i))|key|cookie|session|credential|licen[cs]e|salt|signature|webhook/i';
 
@@ -147,7 +148,8 @@ final class SiteHealth {
 			foreach ( $fields as $name => $field ) {
 				$is_own = isset( $own[ $id ]['fields'][ $name ] ) && $own[ $id ]['fields'][ $name ] === $field;
 
-				if ( ! is_array( $field ) || ! empty( $field['private'] ) ) {
+				// A plugin can change WordPress's fields too, but one that WordPress keeps private stays so.
+				if ( ! is_array( $field ) || ! empty( $field['private'] ) || ! empty( $own[ $id ]['fields'][ $name ]['private'] ) ) {
 					++$left_out;
 					continue;
 				}
@@ -194,7 +196,7 @@ final class SiteHealth {
 	/**
 	 * WordPress's own part of the report.
 	 *
-	 * The filter is taken off meanwhile, so that what plugins add can be told
+	 * The filters are taken off meanwhile, so that what plugins add can be told
 	 * apart and a plugin that fails does not cost this part too.
 	 *
 	 * @return array
@@ -206,21 +208,24 @@ final class SiteHealth {
 		}
 
 		// Without an answer, WordPress also looks up the address of wordpress.org, which can take seconds.
-		$answer = static function ( $response, $args, $url ) {
+		$answer  = static function ( $response, $args, $url ) {
 			return self::WORDPRESS_ORG === $url ? array() : $response;
 		};
-		$filter = $GLOBALS['wp_filter']['debug_information'] ?? null;
+		$filters = array_intersect_key( $GLOBALS['wp_filter'], array_flip( array( 'debug_information', 'plugin_auto_update_debug_string', 'theme_auto_update_debug_string' ) ) );
 
 		add_filter( 'pre_http_request', $answer, PHP_INT_MAX, 3 );
-		unset( $GLOBALS['wp_filter']['debug_information'] );
+
+		foreach ( array_keys( $filters ) as $hook ) {
+			unset( $GLOBALS['wp_filter'][ $hook ] );
+		}
 
 		try {
 			$info = \WP_Debug_Data::debug_data();
 		} finally {
 			remove_filter( 'pre_http_request', $answer, PHP_INT_MAX );
 
-			if ( null !== $filter ) {
-				$GLOBALS['wp_filter']['debug_information'] = $filter; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Puts it back.
+			foreach ( $filters as $hook => $filter ) {
+				$GLOBALS['wp_filter'][ $hook ] = $filter; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Puts it back.
 			}
 		}
 
@@ -293,7 +298,7 @@ final class SiteHealth {
 		$value      = $field['value'];
 		$is_state   = (bool) preg_match( LogCleaner::STATE, $value );
 		$is_version = preg_match( '/version/i', $names ) && preg_match( self::VERSION, $value );
-		$is_private = ! $is_own && ! $is_state && preg_match( self::PRIVATE_NAME, $names );
+		$is_private = ! $is_own && ! $is_state && ( preg_match( self::PRIVATE_NAME, $names ) || SecretName::matches( $field['name'] ) || SecretName::matches( $field['label'] ) );
 		$name       = $cleaner->value( $field['name'], $is_own );
 
 		if ( $is_private ) {
