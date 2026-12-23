@@ -144,7 +144,7 @@ final class Registry {
 		 *
 		 * @since 1.13.0
 		 *
-		 * @param Registrar $registrar Call `add( $name, $args )`.
+		 * @param Registrar $registrar Call `add_objects()`, `add_settings()`, `add_custom_code()` or `add()`.
 		 */
 		try {
 			do_action( 'trustedlogin/' . $this->ns . '/agent/register_operations', new Registrar( $this ) );
@@ -171,11 +171,7 @@ final class Registry {
 		$result = $this->validate( $name, $args, $builtin );
 
 		if ( is_wp_error( $result ) ) {
-			$this->errors[ $name ] = $result;
-			if ( function_exists( '_doing_it_wrong' ) && ! $builtin ) {
-				_doing_it_wrong( __METHOD__, esc_html( $name . ': ' . $result->get_error_message() ), '1.13.0' );
-			}
-			return $result;
+			return $builtin ? $this->keep_error( $name, $result ) : $this->refuse( $name, $result );
 		}
 
 		$result['name']            = $name;
@@ -184,6 +180,36 @@ final class Registry {
 		$this->operations[ $name ] = $result;
 
 		return true;
+	}
+
+	/**
+	 * Refuses a vendor's operation and says so to its developer.
+	 *
+	 * @param string   $name  Name.
+	 * @param WP_Error $error Error.
+	 *
+	 * @return WP_Error
+	 */
+	public function refuse( string $name, WP_Error $error ): WP_Error {
+		if ( function_exists( '_doing_it_wrong' ) ) {
+			_doing_it_wrong( __CLASS__ . '::register', esc_html( $name . ': ' . $error->get_error_message() ), '1.13.0' );
+		}
+
+		return $this->keep_error( $name, $error );
+	}
+
+	/**
+	 * Keeps a registration error.
+	 *
+	 * @param string   $name  Name.
+	 * @param WP_Error $error Error.
+	 *
+	 * @return WP_Error
+	 */
+	private function keep_error( string $name, WP_Error $error ): WP_Error {
+		$this->errors[ $name ] = $error;
+
+		return $error;
 	}
 
 	/**

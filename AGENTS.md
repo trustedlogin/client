@@ -181,6 +181,12 @@ Rules for what leaves the site. `ErrorLog` picks the lines of the error log, `Lo
 - **A pattern reads each character a fixed number of times.** A visitor can put a very long value in the log. Use possessive quantifiers and a lookbehind, and add the text that is hard for a new pattern to `slow_logs()` in `tests/test-agent-error-cleaning.php`.
 - **Remove a value before it is decoded, and look again after.** Decoding `a%26b` makes a value look as if it ends at the `&`. `clean()` decodes one layer at a time.
 - **A new kind of secret is a line in `private_lines()`** of the same test. Check `useful_lines()` too: a rule that is too wide removes class and file names.
+- **Code goes through `LogCleaner::code()`, settings and objects through `field()`.** `CodeCleaner` reads code part by part, so it knows which variable, key or function a text belongs to. Don't replace that with patterns over the whole code: a pattern takes a quote that closes for one that opens, and then a key gets out or code disappears.
+- **`SecretName` decides which names are of a credential.** A name that is only maybe one, such as `lock_key`, hides values that are more than words.
+- **A new case of code is an entry in `tests/data-agent-code.txt`,** either with what is taken out or as it stays. After a change, also clean the code of some large plugins and read what changed. Text that is hard for a pattern goes in `slow_code()` in `tests/test-agent-code-cleaning.php`.
+- **What a vendor lists is an `enum` in the output schema** (`Fields`, `Objects`, `CustomCode`). So it is in the hash, and a longer list needs the customer's permission again. Keep it so for anything new a vendor can widen.
+- **An agent reads code by an ID from the list, never by a file name.** `CustomCode::find()` runs again at each call, and code that it does not find can't be read.
+- **`Snippets` reads where each snippet plugin stores its code, and calls none of their functions.** Check it against a new version of WPCode, Code Snippets, Woody Code Snippets, FluentSnippets or Gravity Forms Code Chest.
 - **The hash of an operation leaves out text for people** (`Registry::TEXT_KEYWORDS`). The customer allows it in their own language, and calls are checked in the language of the site.
 
 Rules for ending support access. `tests/test-agent-ending.php` has a test for each way it ends; add a new way there:

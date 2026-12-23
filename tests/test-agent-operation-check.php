@@ -324,7 +324,7 @@ class TrustedLoginAgentOperationCheckTest extends AgentTestCase {
 	public function test_the_action_in_the_guide_works() {
 		$guide = file_get_contents( dirname( __DIR__ ) . '/docs/agent-access.md' );
 
-		$this->assertSame( 1, preg_match( "/```php\n(add_action\([^\n]*register_operations.*?)```/s", $guide, $match ) );
+		$this->assertSame( 1, preg_match( "/## Write an action.*?```php\n(add_action\([^\n]*register_operations.*?)```/s", $guide, $match ) );
 		eval( str_replace( 'trustedlogin/pro-block-builder/', 'trustedlogin/' . AgentSite::NS . '/', $match[1] ) );
 
 		$this->client = AgentSite::start();
