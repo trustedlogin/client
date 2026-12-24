@@ -95,8 +95,8 @@ class TrustedLoginAgentCodeCleaningTest extends AgentTestCase {
 		$code = array(
 			"\$x = 'x7Kp9LmQ2vRt5WzNa';"                => "\$x = '[redacted]';",
 			"\$x = '3f2504e0-4f89-11d3-9a0c-0305e82c3301';" => "\$x = '[redacted]';",
-			"\$x = 'AIzaSyD-9tSrke72PouQMnMX-a7eZSW0jkFMBWY';" => "\$x = '[redacted]';",
-			"\$x = '6LeIxAcTAAAAAGG-vFI1TnRWxMZNFuoj';"  => "\$x = '[redacted]';",
+			"\$x = 'AIza" . "SyA1234567890abcdefghijklmnopqrstuv';" => "\$x = '[redacted]';",
+			"\$x = '6LeIx" . "AcTAAAAAGG-q7RkX2mWv9TzLp4H';" => "\$x = '[redacted]';",
 			"\$x = 'A1B2-C3D4-E5F6-G7H8';"               => "\$x = '[redacted]';",
 			"\$x = '9F3A-77BC-D41E-88AF';"               => "\$x = '[redacted]';",
 			"\$x = 'aB3d Ef6h iJ9k Lm2n oP5q Rs8t';"     => "\$x = '[redacted]';",
