@@ -420,6 +420,10 @@ js
 js
   if ( e.key === 'Enter' ) { go( 'shown' ); }
 
+php
+- // ftp pass: HIDE&HIDE and api_key=HIDE&page=2
++ // ftp pass: [redacted] and api_key=[redacted]&page=2
+
 css
 - /* pw: HIDE */ .a::after { content: 'token=HIDE'; }
 + /* pw: [redacted] */ .a::after { content: 'token=[redacted]'; }

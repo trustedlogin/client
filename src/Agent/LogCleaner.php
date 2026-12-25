@@ -1101,8 +1101,8 @@ final class LogCleaner {
 			return $start + strcspn( $text, "\x01" . $quote, $start );
 		}
 
-		// A comma or a bracket is part of the value unless it is followed by a space, another mark or another field.
-		if ( false === preg_match( '/\G(?:[^\s,;&)\]}\x01]|[,;)\]}](?=[^\s,;&)\]}"\'\x01])(?![\w.-]++["\']?\s*+[=:]))*+/u', $text, $m, 0, $start ) ) {
+		// A comma or a bracket is part of the value unless it is followed by a space, another mark or another field, and `&` unless another field follows.
+		if ( false === preg_match( '/\G(?:[^\s,;&)\]}\x01]|&(?!(?:amp;|#0*+38;)?+[\w.\[\]%-]++=)|[,;)\]}](?=[^\s,;&)\]}"\'\x01])(?![\w.-]++["\']?\s*+[=:]))*+/u', $text, $m, 0, $start ) ) {
 			throw new \UnexpectedValueException( 'A pattern failed.' );
 		}
 

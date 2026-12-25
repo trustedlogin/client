@@ -146,6 +146,7 @@ class TrustedLoginAgentErrorCleaningTest extends WP_UnitTestCase {
 			'URL-encoded JSON'                => array( "PHP Warning:  %7B%22password%22%3A%22hunter2%20horse%22%2C%22size%22%3A5%7D{$in}", array( '"size":5', $at ), array( 'hunter2', 'horse' ) ),
 			'form body'                       => array( "PHP Warning:  user=5&pwd=hun%26ter2,horse&size=5{$in}", array( 'size=5', $at ), array( 'hun', 'ter2', 'horse' ) ),
 			'form body with a group'          => array( "PHP Warning:  acme_settings[secret_key][live]=hunter2&mode=1{$in}", array( 'mode=1', $at ), array( 'hunter2' ) ),
+			'password with an ampersand'      => array( "PHP Warning:  password=Tr0ub4dor&3 for user, pass: hunter2&x& next{$in}", array( 'for user', 'next', $at ), array( 'Tr0ub4dor', '&3', 'hunter2', '&x' ) ),
 			'form body with a list'           => array( "PHP Warning:  password[]=hunter2&size=5{$in}", array( 'size=5', $at ), array( 'hunter2' ) ),
 			'end of a form body'              => array( "PHP Warning:  [acme][password][0]=hunter2&size=5{$in}", array( 'size=5', $at ), array( 'hunter2' ) ),
 			'encoded form body with a group'  => array( "PHP Warning:  user%5Bpassword%5D%5B0%5D=hun%26ter2&user%5bpwd%5d=horse%26x9&size=5{$in}", array( 'size=5', $at ), array( 'hun', 'ter2', 'horse', 'x9' ) ),
@@ -357,7 +358,7 @@ Stack trace:
 	public function slow_logs() {
 		$logs = array();
 
-		foreach ( array( 'a', 'key', '/a', ' in /', 'x=', '"', '\\"', '%253D', '&quot;', 'a@', '1 ', '1:', "' ", '[', 'key=[', '<b', 'https://', '?a=', 'é', 'a.php', ' a b/', '[a]', 'a[', 'a[a', 'a]', 'a%5B', 'a%5D%5Ba', 'SELECT ', 'select from ', 'INSERT ', 'update set ' ) as $part ) {
+		foreach ( array( 'a', 'key', '&', '&a', 'key=&', '&a[', '/a', ' in /', 'x=', '"', '\\"', '%253D', '&quot;', 'a@', '1 ', '1:', "' ", '[', 'key=[', '<b', 'https://', '?a=', 'é', 'a.php', ' a b/', '[a]', 'a[', 'a[a', 'a]', 'a%5B', 'a%5D%5Ba', 'SELECT ', 'select from ', 'INSERT ', 'update set ' ) as $part ) {
 			$logs[ 'one line of ' . $part ] = array( '{time} PHP Warning:  ' . str_repeat( $part, (int) ( 2097152 / strlen( $part ) ) ) . ' in /x/a.php on line 5' );
 			$logs[ 'long lines of ' . $part ] = array( rtrim( str_repeat( '{time} PHP Warning:  ' . str_repeat( $part, (int) ( 8000 / strlen( $part ) ) ) . "%d in /x/a.php on line 5\n", 70 ) ) );
 		}

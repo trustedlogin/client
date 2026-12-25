@@ -692,9 +692,9 @@ final class CodeCleaner {
 			$text
 		);
 
-		// A name, a sign and a value, as addresses, JSON, serialize() and sentences have them.
+		// A name, a sign and a value, as addresses, JSON, serialize() and sentences have them. `&` is part of the value unless another name follows.
 		return self::swap(
-			'~([?&]?+)(?<![\w.\x80-\xff-])([\w.\x80-\xff-]++(?: (?:key|token|secret|password))?+)(\\\\*+["\']?+\]?+\s{0,3}+(?:=>|={1,3}+|;s:\d++:|:(?!:))\s{0,3}+\\\\*+["\']?+)(?!new |(?:[A-Za-z]++ ){3})([^\s"\'&;,<>\\\\(){}$%\[\]|]++)(?!\()~i',
+			'~([?&]?+)(?<![\w.\x80-\xff-])([\w.\x80-\xff-]++(?: (?:key|token|secret|password))?+)(\\\\*+["\']?+\]?+\s{0,3}+(?:=>|={1,3}+|;s:\d++:|:(?!:))\s{0,3}+\\\\*+["\']?+)(?!new |(?:[A-Za-z]++ ){3})([^\s"\'&;,<>\\\\(){}$%\[\]|](?:[^\s"\'&;,<>\\\\(){}$%\[\]|]|&(?!(?:amp;|#0*+38;)?+[\w.\[\]%-]++=))*+)(?!\()~i',
 			static function ( $m ) {
 				$grade = '' !== $m[1] && self::is_secret_in_query( $m[2] ) ? SecretName::YES : SecretName::grade( $m[2] );
 
