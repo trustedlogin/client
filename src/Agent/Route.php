@@ -26,6 +26,12 @@ final class Route {
 
 	const MAX_BODY = 65536;
 
+	/** Bytes of a request that the customer's log keeps. The signed text beside it has the SHA-256 of all of it. */
+	const LOGGED_BODY = 2048;
+
+	/** The longest claim about who calls. It is part of the signed text, which the log keeps whole. */
+	const MAX_ACTOR = 4096;
+
 	const TIMESTAMP_WINDOW = 60;
 
 	const SLOTS = array( 1, 2 );
@@ -241,6 +247,7 @@ final class Route {
 			|| ! preg_match( '/^\d{1,12}$/', $headers['timestamp'] )
 			|| ! preg_match( '/^(end|[a-z0-9-]{1,64})$/', $headers['op'] )
 			|| $headers['op'] !== $operation
+			|| strlen( $headers['actor'] ) > self::MAX_ACTOR
 			|| ! is_string( $signature ) || SODIUM_CRYPTO_SIGN_BYTES !== strlen( $signature )
 			|| ! is_array( $actor ) || ! isset( $actor['type'], $actor['id'], $actor['run'] ) || ! in_array( $actor['type'], array( 'staff', 'bot' ), true )
 		) {
@@ -327,6 +334,11 @@ final class Route {
 			return $this->deny( self::code_for( $this->agent->grants()->get( $grant['id'] ), 'busy' ) );
 		}
 
+		if ( ! in_array( $key_status, array( 'active', 'retired' ), true ) ) {
+			// A status that only a newer SDK knows. The grant stays, because it can also be one that passes.
+			return $this->deny( 'keys_unavailable' );
+		}
+
 		$this->agent->maintain_on_request();
 
 		// 6. Vendor end skips admission.
@@ -347,11 +359,14 @@ final class Route {
 
 		register_shutdown_function( array( $this, 'shutdown' ), $this->ctx );
 
+		if ( 'check' === $operation ) {
+			return $this->check( $grant );
+		}
+
 		// 7. Operation check.
-		$op     = $this->agent->registry()->get( $operation );
-		$map    = json_decode( (string) $grant['operations'], true );
-		$map    = is_array( $map ) ? $map : array();
-		$policy = (string) $grant['actor_policy'];
+		$op  = $this->agent->registry()->get( $operation );
+		$map = json_decode( (string) $grant['operations'], true );
+		$map = is_array( $map ) ? $map : array();
 
 		$code = '';
 		if ( ! array_key_exists( $operation, $map ) ) {
@@ -360,7 +375,7 @@ final class Route {
 			$code = 'unknown_operation';
 		} elseif ( ! hash_equals( (string) $map[ $operation ], $op['hash'] ) ) {
 			$code = 'operation_changed';
-		} elseif ( 'any' !== $policy && $policy !== $actor['type'] ) {
+		} elseif ( ! self::is_actor_allowed( $grant, $actor ) ) {
 			$code = 'actor_not_allowed';
 		}
 
@@ -745,6 +760,40 @@ final class Route {
 	}
 
 	/**
+	 * Vendor `check`: says that this site knows the grant and that the caller
+	 * may use it. The vendor asks before it counts a run. Nothing of the
+	 * vendor's runs on this site, and it is no call of the agent: it uses none
+	 * of the allowed calls, and the time without use goes on.
+	 *
+	 * @param array $grant Grant row.
+	 *
+	 * @return WP_REST_Response
+	 */
+	private function check( array $grant ): WP_REST_Response {
+		$this->abort_admission();
+
+		if ( ! self::is_actor_allowed( $grant, $this->ctx['actor'] ) ) {
+			return $this->deny( 'actor_not_allowed' );
+		}
+
+		$is_logged = $this->agent->ledger()->write( $grant['id'], 'check', 'check:' . $this->ctx['admission_id'], $this->event_fields() );
+
+		return $is_logged ? $this->success( new \stdClass() ) : $this->refuse( 'not_configured' );
+	}
+
+	/**
+	 * Whether the customer allowed access for this kind of caller.
+	 *
+	 * @param array $grant Grant row.
+	 * @param array $actor Actor claim.
+	 *
+	 * @return bool
+	 */
+	private static function is_actor_allowed( array $grant, array $actor ): bool {
+		return in_array( (string) $grant['actor_policy'], array( 'any', $actor['type'] ), true );
+	}
+
+	/**
 	 * Records how the current admission ended.
 	 *
 	 * @param string      $result_status Result.
@@ -789,7 +838,8 @@ final class Route {
 			'canonical'         => $this->ctx['canonical'],
 			'signature'         => $this->ctx['signature'],
 			'key_id'            => $this->ctx['key_id'],
-			'body'              => $this->ctx['body'],
+			// Ends with a whole character.
+			'body'              => strlen( $this->ctx['body'] ) > self::LOGGED_BODY ? wp_check_invalid_utf8( substr( $this->ctx['body'], 0, self::LOGGED_BODY ), true ) : $this->ctx['body'],
 		);
 	}
 

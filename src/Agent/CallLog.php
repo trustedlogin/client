@@ -270,6 +270,8 @@ final class CallLog {
 	private function what_html( array $line ): string {
 		$texts = array(
 			'grant'   => __( 'AI agent access allowed', 'trustedlogin' ),
+			/* translators: %s: vendor name. */
+			'check'   => sprintf( __( '%s checked that this access works', 'trustedlogin' ), (string) $this->agent->config()->get_setting( 'vendor/title', '' ) ),
 			'checkin' => __( 'The agent started a run', 'trustedlogin' ),
 			'pause'   => __( 'AI agent access paused', 'trustedlogin' ),
 			'resume'  => __( 'AI agent access resumed', 'trustedlogin' ),
@@ -281,7 +283,11 @@ final class CallLog {
 		$detail = '';
 
 		if ( 'grant' === $line['kind'] ) {
-			$detail = implode( ', ', wp_list_pluck( (array) ( $body['operations'] ?? array() ), 'label' ) );
+			$detail = implode( ', ', array_map( array( __CLASS__, 'allowed_text' ), (array) ( $body['operations'] ?? array() ) ) );
+		} elseif ( ! isset( $texts[ $line['kind'] ] ) && self::is_shortened( $line ) ) {
+			$asked = (string) preg_replace( '/^.*?"input"\s*+:\s*+/s', '', (string) $line['body'] );
+			/* translators: 1: start of a long request. 2: size, such as 2 KB. */
+			$detail = sprintf( __( 'Asked for: %1$s... This request was long. The log keeps its first %2$s and a checksum of all of it.', 'trustedlogin' ), mb_substr( $asked, 0, self::MAX_INPUT ), size_format( Route::LOGGED_BODY ) );
 		} elseif ( ! isset( $texts[ $line['kind'] ] ) && ! empty( $body['input'] ) ) {
 			/* translators: %s: names and values that a request held. */
 			$detail = sprintf( __( 'Asked for: %s', 'trustedlogin' ), self::input_text( (array) $body['input'] ) );
@@ -290,6 +296,33 @@ final class CallLog {
 		$html = esc_html( $texts[ $line['kind'] ] ?? $this->operation_label( (string) $line['operation'] ) );
 
 		return '' === $detail ? $html : $html . ' <div class="tl-agent-log__detail">' . esc_html( $detail ) . '</div>';
+	}
+
+	/**
+	 * An action the customer allowed, with the names in the database that it reads.
+	 *
+	 * @param array $operation Action, from the `grant` event.
+	 *
+	 * @return string
+	 */
+	private static function allowed_text( array $operation ): string {
+		$reads = Screen::reads_short( (array) ( $operation['reads'] ?? array() ) );
+
+		return (string) ( $operation['label'] ?? '' ) . ( '' === $reads ? '' : ' (' . $reads . ')' );
+	}
+
+	/**
+	 * Whether the log has only the start of a request. The signed text ends
+	 * with the SHA-256 of all of it.
+	 *
+	 * @param array $line Event.
+	 *
+	 * @return bool
+	 */
+	private static function is_shortened( array $line ): bool {
+		$signed = explode( "\n", (string) $line['canonical'] );
+
+		return isset( $signed[11] ) && hash( 'sha256', (string) $line['body'] ) !== $signed[11];
 	}
 
 	/**
@@ -351,6 +384,8 @@ final class CallLog {
 			case 'denied':
 				/* translators: %s: why a request was refused. */
 				return sprintf( __( 'Refused: %s', 'trustedlogin' ), self::reason_text( $status ) );
+			case 'check':
+				return __( 'Nothing was read', 'trustedlogin' );
 			case 'checkin':
 				return __( 'Counted as one support login', 'trustedlogin' );
 			case 'pause':
@@ -431,6 +466,7 @@ final class CallLog {
 			'output_too_large'    => __( 'the result was too large', 'trustedlogin' ),
 			'guard:sql'           => __( 'the action tried to change the database', 'trustedlogin' ),
 			'guard:switch_blog'   => __( 'the action tried to use another site of the network', 'trustedlogin' ),
+			'guard:removed'       => __( 'the action turned off a safety check', 'trustedlogin' ),
 			'guard:output'        => __( 'the action tried to send text outside its result', 'trustedlogin' ),
 			'permission:denied'   => $no_right,
 		);

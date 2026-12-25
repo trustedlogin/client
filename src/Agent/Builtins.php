@@ -64,8 +64,8 @@ final class Builtins {
 		if ( ! is_multisite() ) {
 			$defs['tl-site-health'] = array(
 				'label'            => __( 'Read the Site Health report', 'trustedlogin' ),
-				'description'      => __( 'The information under Tools > Site Health > Info: WordPress, server, database, themes, plugins, settings in wp-config.php, and what some other plugins add to it. Fields marked as private are left out, and the rest is cleaned of secrets, server folders and personal data.', 'trustedlogin' ),
-				'warning'          => __( 'Other plugins can add their own data to this report. It is cleaned before leaving your site, but cleaning cannot be perfect. The agent\'s AI provider will read it.', 'trustedlogin' ),
+				'description'      => __( 'The information under Tools > Site Health > Info: WordPress, server, database, themes, plugins, settings in wp-config.php, and what some other plugins add to it. Fields marked as private and server folders are left out.', 'trustedlogin' ),
+				'warning'          => __( 'Other plugins can add their own data to this report. The agent\'s AI provider will read it.', 'trustedlogin' ),
 				'input_schema'     => array(),
 				'output_schema'    => SiteHealth::output_schema(),
 				'permission'       => $always_allowed,
@@ -76,8 +76,8 @@ final class Builtins {
 			);
 			$defs['tl-php-errors']  = array(
 				'label'            => __( 'Read recent PHP errors', 'trustedlogin' ),
-				'description'      => __( 'Recent errors, warnings and notices from this site\'s PHP error log, cleaned of secrets, server folders and personal data. If several sites share the log, errors that do not name a file of this site are left out and counted.', 'trustedlogin' ),
-				'warning'          => __( 'Error messages can include visitor data. They are cleaned before leaving your site, but cleaning cannot be perfect. The agent\'s AI provider will read them.', 'trustedlogin' ),
+				'description'      => __( 'Recent errors, warnings and notices from this site\'s PHP error log, without server folders. If several sites share the log, errors that do not name a file of this site are left out and counted.', 'trustedlogin' ),
+				'warning'          => __( 'Error messages can include visitor data. The agent\'s AI provider will read them.', 'trustedlogin' ),
 				'input_schema'     => ErrorLog::input_schema(),
 				'output_schema'    => ErrorLog::output_schema(),
 				'permission'       => $always_allowed,

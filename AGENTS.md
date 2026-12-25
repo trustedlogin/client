@@ -169,8 +169,10 @@ Rules for `Route` and the statements it runs:
 - **Every refusal after the signature check goes through `Route::deny()`,** which writes it to the customer's call log. A refusal before the check writes nothing.
 - **`last_activity_at` is 0 until the first charged call.** The inactivity limit does not count before that. The charge statement sets the time, and resuming a grant that was never used keeps the 0.
 - **Lock only the row you change.** Two calls of one grant run at the same time. An `UPDATE` or `DELETE` that searches the admissions table, also in a subquery, locks rows of other calls, and MySQL then cancels one of the two. Find rows with a plain `SELECT` and change them by ID. MariaDB does not show the problem, so test on MySQL.
+- **`check` runs nothing of the vendor and is no use of the grant.** It answers after the admission, so the Connector knows that the site takes the grant before it counts a run.
+- **The key list can be newer than the SDK.** `Keys::parse()` skips what it does not know. A pinned key with an unknown status is refused with `keys_unavailable`, and its grant stays: `missing` would end it for good.
 - **A new condition in one of the statements needs a line in `tests/test-agent-database.php`.** The test takes the statements from a real call and runs each again on a grant that must not pass.
-- **PHP skips `finally` after `exit()` and fatal errors.** Cleanup of an operation belongs in `Guard::stop()`, which also runs at the end of the request.
+- **PHP skips `finally` after `exit()` and fatal errors.** Cleanup of an operation belongs in `Guard::stop()`, which also runs at the end of the request. It puts the guard around functions that the operation added to `shutdown`.
 
 Rules for what leaves the site. `ErrorLog` picks the lines of the error log, `LogCleaner` cleans them, and `Secrets` knows the values of the site:
 
@@ -186,6 +188,10 @@ Rules for what leaves the site. `ErrorLog` picks the lines of the error log, `Lo
 - **A new case of code is an entry in `tests/data-agent-code.txt`,** either with what is taken out or as it stays. After a change, also clean the code of some large plugins and read what changed. Text that is hard for a pattern goes in `slow_code()` in `tests/test-agent-code-cleaning.php`.
 - **A vendor describes its plugin in `agent/can_read`.** `Description` says what each entry can have and refuses a name it does not know, so add a new argument there and in `docs/agent-access.md`. Each copy of the SDK adds its own entries through the filter `trustedlogin/{ns}/agent/can_read`, because only one copy acts for the namespace.
 - **What a vendor lists is an `enum` in the output schema** (`Fields`, `Objects`, `CustomCode`). So it is in the hash, and a longer list needs the customer's permission again. Keep it so for anything new a vendor can widen. The texts for the customer are not in it.
+- **The SDK decides what starts ticked and what the page warns of,** never the vendor (`Registry::validate()`, `Screen::operations_list()`). Whatever a vendor names stands next to its name in the database, on the page and in the `grant` event. Pass a new kind of name through `reads`.
+- **What `CustomCode` looks for has the vendor's prefix in it.** `CustomCode::COMMON_WORDS` holds the words that are no prefix.
+- **Code of the vendor is in the hash by its version** (`Implementation`). An operation of the SDK that calls a function of the vendor lists it in `vendor_code`. On a network, that also leaves it to the network's administrators.
+- **A vendor's operation can have only the names in `Registry::ARGUMENTS`.** An older SDK has to refuse an operation that a newer one would treat differently, such as one that writes.
 - **`Draft` prints names, never values,** and leaves out names that `SecretName` knows, names of personal data, and fields of other plugins. A vendor can paste the draft as it is. Try a change on a few large plugins: `wp eval-file bin/agent-draft.php {folder}`.
 - **An agent reads code by an ID from the list, never by a file name.** `CustomCode::find()` runs again at each call, and code that it does not find can't be read.
 - **`Snippets` reads where each snippet plugin stores its code, and calls none of their functions.** Check it against a new version of WPCode, Code Snippets, Woody Code Snippets, FluentSnippets or Gravity Forms Code Chest.

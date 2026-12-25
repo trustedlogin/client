@@ -39,7 +39,7 @@ final class Ledger {
 	 * Writes an event.
 	 *
 	 * @param string $grant_id   Grant.
-	 * @param string $kind       grant, intent, outcome, denied, checkin, pause, resume, end.
+	 * @param string $kind       grant, check, checkin, intent, outcome, denied, pause, resume, end.
 	 * @param string $dedupe_key Dedupe key.
 	 * @param array  $fields     Other columns.
 	 *

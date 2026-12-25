@@ -5,6 +5,7 @@
  * @package TrustedLogin\Client
  */
 
+use TrustedLogin\Agent\Implementation;
 use TrustedLogin\Tests\Helpers\AgentSite;
 use TrustedLogin\Tests\Helpers\AgentTestCase;
 
@@ -141,7 +142,9 @@ class TrustedLoginAgentConsentTest extends AgentTestCase {
 				'description' => 'The site title and time zone. Nothing else.',
 				'hash'        => json_decode( $grant['operations'], true )['get-settings'],
 				'label'       => 'Read Acme settings',
-				'sensitive'   => false,
+				'origin'      => 'vendor',
+				'reads'       => array(),
+				'sensitive'   => true,
 				'warning'     => '',
 			),
 			$record['operations']['get-settings']
@@ -199,22 +202,30 @@ class TrustedLoginAgentConsentTest extends AgentTestCase {
 		$this->assertSame( 'Site title', $answer[1]['result']['title'] );
 	}
 
-	public function test_an_action_that_became_sensitive_is_refused_until_the_customer_allows_it_again() {
-		$sensitive = false;
+	public function test_new_code_of_an_action_is_refused_until_the_customer_allows_it_again() {
+		// The file is in no plugin with a version, so its content counts.
+		$folder = sys_get_temp_dir() . '/tl-agent-code-' . strtolower( wp_generate_password( 12, false ) );
+		$write  = static function ( $folder, $title ) {
+			is_dir( $folder ) || mkdir( $folder );
+			file_put_contents( $folder . '/code.php', "<?php return static function () { return array( 'title' => '{$title}' ); };" );
+
+			return include $folder . '/code.php';
+		};
+		$code   = $write( $folder, 'before' );
 		add_action(
 			'trustedlogin/acme-support/agent/register_operations',
-			static function ( $registrar ) use ( &$sensitive ) {
+			static function ( $registrar ) use ( &$code ) {
 				$registrar->add(
 					'read-orders',
 					array(
 						'label'         => 'Read orders',
-						'sensitive'     => $sensitive,
 						'output_schema' => array(
 							'type'                 => 'object',
 							'additionalProperties' => false,
+							'properties'           => array( 'title' => array( 'type' => 'string' ) ),
 						),
 						'permission'    => '__return_true',
-						'execute'       => '__return_empty_array',
+						'execute'       => $code,
 					)
 				);
 			}
@@ -224,18 +235,104 @@ class TrustedLoginAgentConsentTest extends AgentTestCase {
 		$this->agent  = AgentSite::agent();
 		$before       = array_merge( $this->grant_with_agent( array( 'read-orders' ) ), array( 'run_ref' => 'run-1' ) );
 
+		$this->assertSame( 'before', $this->call( $before, 'read-orders' )[1]['result']['title'] );
+
+		$start_again = function () {
+			$this->client = AgentSite::start();
+			$this->agent  = AgentSite::agent();
+		};
+
+		// The same code in another folder, as on a site that moved.
+		$code = $write( $folder . '-moved', 'before' );
+		$start_again();
 		$this->assertSame( 200, $this->call( $before, 'read-orders' )[0] );
 
-		// The vendor's plugin is updated.
-		$sensitive    = true;
-		$this->client = AgentSite::start();
-		$this->agent  = AgentSite::agent();
-
+		$code = $write( $folder . '-moved', 'after' );
+		$start_again();
 		$this->assertSame( 'operation_changed', $this->call( $before, 'read-orders' )[1]['code'] );
 
 		$after = array_merge( $this->grant_with_agent( array( 'read-orders' ) ), array( 'run_ref' => 'run-1' ) );
 
-		$this->assertSame( 200, $this->call( $after, 'read-orders' )[0] );
+		$this->assertSame( 'after', $this->call( $after, 'read-orders' )[1]['result']['title'] );
+
+		foreach ( array( $folder, $folder . '-moved' ) as $used ) {
+			unlink( $used . '/code.php' );
+			rmdir( $used );
+		}
+	}
+
+	public function test_code_in_a_plugin_has_the_version_of_the_plugin() {
+		$name    = 'tl-agent-version-' . strtolower( wp_generate_password( 8, false ) );
+		$folder  = WP_PLUGIN_DIR . '/' . $name;
+		$release = static function ( $version, $note ) use ( $folder, $name ) {
+			file_put_contents( "{$folder}/{$name}.php", "<?php\n/* Plugin Name: Test\n * Version: {$version} */\n" );
+			file_put_contents( "{$folder}/src/read.php", "<?php // {$note}\nreturn static function () { return array(); };" );
+		};
+		$version = static function () use ( $folder ) {
+			$callback = include $folder . '/src/read.php';
+
+			return ( new Implementation() )->version( array( '__return_true', $callback ) );
+		};
+
+		mkdir( $folder . '/src', 0755, true );
+		update_option( 'active_plugins', array( "{$name}/{$name}.php" ) );
+
+		$release( '1.0', 'first' );
+		$first = $version();
+		$release( '1.0', 'the same release on another server' );
+		$same = $version();
+		$release( '1.1', 'first' );
+		$next = $version();
+
+		array_map( 'unlink', array( "{$folder}/{$name}.php", "{$folder}/src/read.php" ) );
+		rmdir( $folder . '/src' );
+		rmdir( $folder );
+
+		$this->assertSame( array( '1.0', '1.0', '1.1' ), array( $first, $same, $next ) );
+		$this->assertSame( '', ( new Implementation() )->version( array( '__return_true', 'strtoupper' ) ), 'Not the version of WordPress.' );
+	}
+
+	public function test_only_an_administrator_of_the_network_allows_code_of_the_vendor() {
+		if ( ! is_multisite() ) {
+			$this->assertContains( 'get-settings', $this->agent->offered_operations() );
+			return;
+		}
+
+		$this->agent->registry()->describe( 'from-options', array( 'options' => array( 'acme_note' ) ) );
+		$this->agent->registry()->describe(
+			'from-code',
+			array(
+				'options' => array( 'note' ),
+				'read'    => '__return_empty_array',
+			)
+		);
+
+		$this->assertContains( 'from-code', $this->agent->offered_operations() );
+
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+
+		$offered = $this->agent->offered_operations();
+
+		$this->assertContains( 'from-options', $offered );
+		$this->assertContains( 'tl-environment', $offered );
+		$this->assertNotContains( 'from-code', $offered );
+		$this->assertNotContains( 'get-settings', $offered );
+	}
+
+	public function test_a_site_administrator_cannot_send_what_the_page_does_not_offer() {
+		if ( ! is_multisite() ) {
+			$this->markTestSkipped( 'Needs a network.' );
+		}
+
+		$this->grant_with_agent();
+
+		$admin = self::factory()->user->create( array( 'role' => 'administrator' ) );
+		wp_set_current_user( $admin );
+		$refused = $this->agent->grant_with_support( array( 'tl-environment', 'get-settings' ), DAY_IN_SECONDS );
+
+		$this->assertWPError( $refused );
+		$this->assertSame( 'unknown_operation', $refused->get_error_code() );
+		$this->assertIsArray( $this->agent->grant_with_support( array( 'tl-environment' ), DAY_IN_SECONDS ) );
 	}
 
 	/**

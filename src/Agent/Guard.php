@@ -20,7 +20,8 @@ if ( ! defined( 'ABSPATH' ) ) {
  *
  * It ends with the operation, also when the operation ends the request: PHP
  * skips `finally` after exit() and fatal errors, so the guard stops itself
- * before any other plugin's work on the `shutdown` action.
+ * before any other plugin's work on the `shutdown` action. It comes back for
+ * each function that the operation itself added to that action.
  */
 final class Guard {
 
@@ -53,13 +54,31 @@ final class Guard {
 	private $buffers = 0;
 
 	/**
+	 * Functions that were on the `shutdown` action when the guard started, by
+	 * priority.
+	 *
+	 * @var array<int, array>
+	 */
+	private $shutdown = array();
+
+	/**
 	 * Turns the guard on.
 	 *
 	 * @return void
 	 */
 	public function start(): void {
+		$this->refused = array();
+		$this->turn_on();
+	}
+
+	/**
+	 * Adds the filters and opens the buffer.
+	 *
+	 * @return void
+	 */
+	private function turn_on(): void {
 		$this->active   = true;
-		$this->refused  = array();
+		$this->shutdown = self::shutdown_functions();
 		$this->switches = self::open_switches();
 		$this->buffers  = ob_get_level();
 
@@ -86,6 +105,18 @@ final class Guard {
 
 		$this->active = false;
 
+		$is_whole = PHP_INT_MAX === has_filter( 'query', array( $this, 'filter_query' ) )
+			&& PHP_INT_MAX === has_filter( 'pre_http_request', array( $this, 'refuse_http' ) )
+			&& PHP_INT_MAX === has_filter( 'pre_wp_mail', array( $this, 'refuse_mail' ) )
+			&& PHP_INT_MAX === has_action( 'switch_blog', array( $this, 'refuse_switch' ) );
+
+		if ( ! $is_whole ) {
+			// Nobody can say what the operation did without them.
+			$this->refused[] = 'removed';
+		}
+
+		$this->guard_shutdown();
+
 		remove_filter( 'query', array( $this, 'filter_query' ), PHP_INT_MAX );
 		remove_filter( 'pre_http_request', array( $this, 'refuse_http' ), PHP_INT_MAX );
 		remove_filter( 'pre_wp_mail', array( $this, 'refuse_mail' ), PHP_INT_MAX );
@@ -98,6 +129,47 @@ final class Guard {
 
 		while ( ob_get_level() > $this->buffers && ob_end_clean() ) {
 			continue;
+		}
+	}
+
+	/**
+	 * The functions on the `shutdown` action, by priority.
+	 *
+	 * @return array<int, array>
+	 */
+	private static function shutdown_functions(): array {
+		$hook = $GLOBALS['wp_filter']['shutdown'] ?? null;
+
+		return $hook instanceof \WP_Hook ? $hook->callbacks : array();
+	}
+
+	/**
+	 * Puts the guard around what the operation left for the end of the
+	 * request. What was on the `shutdown` action before it stays as it is.
+	 *
+	 * @return void
+	 */
+	private function guard_shutdown(): void {
+		foreach ( self::shutdown_functions() as $priority => $callbacks ) {
+			foreach ( array_diff_key( $callbacks, $this->shutdown[ $priority ] ?? array() ) as $id => $callback ) {
+				$function = $callback['function'];
+
+				if ( array( $this, 'stop' ) === $function ) {
+					continue;
+				}
+
+				$GLOBALS['wp_filter']['shutdown']->callbacks[ $priority ][ $id ]['function'] = function ( ...$args ) use ( $function ) {
+					$this->turn_on();
+
+					try {
+						return call_user_func_array( $function, $args );
+					} catch ( GuardException $e ) {
+						return null;
+					} finally {
+						$this->stop();
+					}
+				};
+			}
 		}
 	}
 
@@ -132,7 +204,7 @@ final class Guard {
 	 * fails also when the operation went on after the refusal. HTTP and mail
 	 * refusals do not fail a call.
 	 *
-	 * @return string `sql`, `switch_blog`, `output` or empty.
+	 * @return string `sql`, `switch_blog`, `output`, `removed` or empty.
 	 */
 	public function failure(): string {
 		$failures = array_diff( $this->refused, array( 'http', 'mail' ) );
@@ -143,7 +215,7 @@ final class Guard {
 	/**
 	 * Everything the guard refused.
 	 *
-	 * @return string[] `sql`, `switch_blog`, `output`, `http` or `mail`, each once.
+	 * @return string[] `sql`, `switch_blog`, `output`, `removed`, `http` or `mail`, each once.
 	 */
 	public function refused(): array {
 		return array_values( array_unique( $this->refused ) );

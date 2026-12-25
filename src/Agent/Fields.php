@@ -164,11 +164,26 @@ final class Fields {
 	}
 
 	/**
+	 * The names as they are in the database, each with the vendor's text for it.
+	 *
+	 * @return array<string, string> The text is empty when the vendor gave none.
+	 */
+	public function texts(): array {
+		$texts = array();
+
+		foreach ( $this->flat() as $name ) {
+			$texts[ $name ] = $this->labels[ $name ] ?? '';
+		}
+
+		return $texts;
+	}
+
+	/**
 	 * The names in words.
 	 *
 	 * @return string[]
 	 */
-	public function in_words(): array {
+	private function in_words(): array {
 		$names = array();
 
 		foreach ( $this->flat() as $name ) {

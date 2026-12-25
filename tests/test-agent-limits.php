@@ -351,6 +351,91 @@ class TrustedLoginAgentLimitsTest extends AgentTestCase {
 		$this->assertContains( 'outcome(withheld:withheld_secret)', $this->event_names( $grant['id'] ) );
 	}
 
+	/**
+	 * What the result of an action says about a text in it.
+	 *
+	 * @param string $text Text.
+	 *
+	 * @return string `sent` or the code of the error.
+	 */
+	private function outcome_of( $text ) {
+		$result = Registry::prepare_output(
+			array(
+				'output_schema'    => array(
+					'type'                 => 'object',
+					'additionalProperties' => false,
+					'properties'           => array( 'note' => array( 'type' => 'string' ) ),
+				),
+				'max_output_bytes' => 65536,
+			),
+			array( 'note' => $text )
+		);
+
+		return is_wp_error( $result ) ? $result->get_error_code() : 'sent';
+	}
+
+	public function test_a_result_with_a_secret_of_the_settings_file_is_withheld() {
+		foreach ( array(
+			'ACME_SMTP_PASSWORD'        => 'summer123',
+			'ACME_LIVE_KEY'             => 'a81Kd0Zq9TfW',
+			'ACME_CACHE_KEY'            => 'acme_v2_cache',
+			'ACME_MODE_KEY'             => 'production',
+			'ACME_STRIPE_PUBLIC_KEY'    => 'pk7Hd02Kq81Zt',
+			'ACME_SHORT_SECRET'         => 'abc12',
+		) as $name => $value ) {
+			defined( $name ) || define( $name, $value );
+		}
+
+		$this->assertSame( 'withheld_secret', $this->outcome_of( 'It is summer123.' ) );
+		$this->assertSame( 'withheld_secret', $this->outcome_of( 'key=a81Kd0Zq9TfW' ) );
+
+		foreach ( array( 'option acme_v2_cache', 'production', 'pk7Hd02Kq81Zt', 'abc12' ) as $text ) {
+			$this->assertSame( 'sent', $this->outcome_of( $text ), 'Many constants hold a name or a public key, and a short value is in ordinary text.' );
+		}
+	}
+
+	public function test_a_secret_in_base64_is_found_wherever_it_is_in_the_text() {
+		defined( 'ACME_API_SECRET' ) || define( 'ACME_API_SECRET', "q?>8~z\xc3\xbfK2w~?" );
+
+		for ( $before = 0; $before < 7; $before++ ) {
+			$encoded = base64_encode( str_repeat( 'x', $before ) . ACME_API_SECRET . ' and more' );
+
+			$this->assertSame( 'withheld_secret', $this->outcome_of( $encoded ), "After {$before} characters." );
+			$this->assertSame( 'withheld_secret', $this->outcome_of( strtr( $encoded, '+/', '-_' ) ), "For an address, after {$before} characters." );
+		}
+
+		$this->assertSame( 'sent', $this->outcome_of( base64_encode( 'nothing to see here, only text' ) ) );
+	}
+
+	public function test_the_vendor_can_only_keep_the_log_for_longer() {
+		$ended = function ( $days ) {
+			$grant = $this->mint();
+			$this->agent->grants()->end( $grant['id'], 'customer' );
+			$this->change_grant( $grant['id'], array( 'ended_at' => time() - $days * DAY_IN_SECONDS ) );
+
+			return $grant['id'];
+		};
+		$days  = 1;
+		add_filter(
+			'trustedlogin/acme-support/agent/retention_days',
+			static function () use ( &$days ) {
+				return $days;
+			}
+		);
+
+		$recent = $ended( 89 );
+		$old    = $ended( 91 );
+
+		$days = 100;
+		$this->agent->storage()->purge();
+		$this->assertNotEmpty( $this->grant_row( $old ) );
+
+		$days = 1;
+		$this->agent->storage()->purge();
+		$this->assertNotEmpty( $this->grant_row( $recent ) );
+		$this->assertEmpty( $this->grant_row( $old ) );
+	}
+
 	public function test_an_ordinary_result_is_returned() {
 		$operation = array(
 			'output_schema'    => array(

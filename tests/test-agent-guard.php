@@ -337,6 +337,110 @@ class TrustedLoginAgentGuardTest extends AgentTestCase {
 		$this->assert_answered( $answer );
 	}
 
+	public function test_what_an_operation_leaves_for_the_end_of_the_request_cannot_write() {
+		$writes = static function ( $value ) {
+			return static function () use ( $value ) {
+				$GLOBALS['wpdb']->query( $GLOBALS['wpdb']->prepare( "UPDATE {$GLOBALS['wpdb']->options} SET option_value = %s WHERE option_name = %s", $value, AgentSite::CANARY ) );
+			};
+		};
+		$before = $GLOBALS['wp_filter']['shutdown'] ?? null;
+		$ran    = array();
+
+		AgentSite::write( AgentSite::CANARY, 'untouched' );
+
+		$GLOBALS['wp_filter']['shutdown'] = new WP_Hook();
+		add_action( 'shutdown', $writes( 'by another plugin' ), 5 );
+
+		$grant = $this->grant_operation(
+			static function () use ( $writes, &$ran ) {
+				add_action( 'shutdown', $writes( 'by the operation' ), 20 );
+				add_action(
+					'shutdown',
+					static function () use ( $writes, &$ran ) {
+						$ran[] = 'first';
+						add_action( 'shutdown', $writes( 'by its own function' ), 30 );
+					},
+					20
+				);
+				add_action(
+					'shutdown',
+					static function () use ( &$ran ) {
+						$ran[] = 'last';
+					},
+					40
+				);
+
+				return 'the answer';
+			}
+		);
+
+		$this->assertSame( 200, $this->call( $grant, 'mistake' )[0] );
+		do_action( 'shutdown' );
+
+		$GLOBALS['wp_filter']['shutdown'] = $before;
+
+		$this->assertSame( array( 'first', 'last' ), $ran );
+		$this->assertSame( 'by another plugin', AgentSite::read( AgentSite::CANARY ) );
+		$this->assertSame( 1, (int) $GLOBALS['wpdb']->query( "UPDATE {$GLOBALS['wpdb']->options} SET option_value = 'after' WHERE option_name = '" . AgentSite::CANARY . "'" ), 'The guard is off again.' );
+	}
+
+	/**
+	 * @dataProvider hooks_of_the_guard
+	 */
+	public function test_an_operation_that_removes_the_guard_returns_nothing( $hook ) {
+		$grant = $this->grant_operation(
+			static function () use ( $hook ) {
+				remove_all_filters( $hook );
+
+				return 'the answer';
+			}
+		);
+
+		// The site of the test answers the requests itself.
+		$filters = $GLOBALS['wp_filter'][ $hook ] ?? null;
+		$filters = $filters ? clone $filters : null;
+		$answer  = $this->call( $grant, 'mistake' );
+
+		if ( $filters ) {
+			$GLOBALS['wp_filter'][ $hook ] = $filters;
+		}
+
+		$this->assertSame( array( 503, 'withheld' ), array( $answer[0], $answer[1]['code'] ) );
+		$this->assertContains( 'outcome(withheld:guard:removed)', $this->event_names( $grant['id'] ) );
+	}
+
+	public function hooks_of_the_guard() {
+		return array(
+			'SQL'    => array( 'query' ),
+			'HTTP'   => array( 'pre_http_request' ),
+			'mail'   => array( 'pre_wp_mail' ),
+			'switch' => array( 'switch_blog' ),
+		);
+	}
+
+	public function test_an_argument_that_nobody_knows_is_refused() {
+		$this->setExpectedIncorrectUsage( 'TrustedLogin\Agent\Registry::register' );
+
+		$args  = array(
+			'label'         => 'Change a setting',
+			'output_schema' => array(
+				'type'                 => 'object',
+				'additionalProperties' => false,
+			),
+			'permission'    => '__return_true',
+			'execute'       => '__return_empty_array',
+		);
+		$added = $this->agent->registry()->register( 'change-it', $args + array( 'writes' => true ) );
+
+		$this->assertWPError( $added );
+		$this->assertStringContainsString( '`writes`', $added->get_error_message() );
+		$this->assertNull( $this->agent->registry()->get( 'change-it' ) );
+
+		foreach ( array( 'check', 'end' ) as $name ) {
+			$this->assertSame( 'reserved_name', $this->agent->registry()->register( $name, $args )->get_error_code() );
+		}
+	}
+
 	/**
 	 * @dataProvider ways_to_end_the_buffer
 	 */

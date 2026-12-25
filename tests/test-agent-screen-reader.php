@@ -106,7 +106,7 @@ class TrustedLoginAgentScreenReaderTest extends AgentTestCase {
 
 			$this->assertSame( 2, $groups->length );
 			$this->assertSame( 'The agent can only do what you tick here', $page->evaluate( 'string(legend)', $groups->item( 0 ) ) );
-			$this->assertSame( 'Can include personal data', $page->evaluate( 'string(legend)', $groups->item( 1 ) ) );
+			$this->assertSame( 'Written by Acme', $page->evaluate( 'string(legend)', $groups->item( 1 ) ) );
 			$this->assertStringContainsString( 'only if Acme asks', $this->text_of( $page, $groups->item( 1 ), 'aria-describedby' ) );
 		}
 	}

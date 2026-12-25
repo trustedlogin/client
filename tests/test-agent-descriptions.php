@@ -558,17 +558,23 @@ class TrustedLoginAgentDescriptionsTest extends AgentTestCase {
 		$this->assertNotSame( $hash( $objects( 'acme_form' ) ), $hash( $objects( 'page' ) ) );
 
 		$searches = array(
-			array( 'hooks' => array( 'acme' ) ),
-			array( 'hooks' => array( 'acme', 'gform_' ) ),
+			array( 'prefix' => 'acme' ),
+			array( 'prefix' => array( 'acme', 'gform' ) ),
 			// The same word finds something else as a hook, as a word and as a folder.
-			array( 'words' => array( 'acme' ) ),
-			array( 'templates' => array( 'acme' ) ),
 			array(
-				'hooks'     => array( 'acme' ),
-				'templates' => array( 'acme' ),
+				'prefix' => 'acme',
+				'hooks'  => array( 'gk/acme' ),
 			),
 			array(
-				'hooks'        => array( 'acme' ),
+				'prefix' => 'acme',
+				'words'  => array( 'gk/acme' ),
+			),
+			array(
+				'prefix'    => 'acme',
+				'templates' => array( 'gk/acme' ),
+			),
+			array(
+				'prefix'       => 'acme',
 				'skip_plugins' => array( 'acme-*' ),
 			),
 		);
@@ -576,13 +582,13 @@ class TrustedLoginAgentDescriptionsTest extends AgentTestCase {
 		$this->assertCount( count( $searches ), array_unique( array_map( $hash, array_map( $entry, $searches ) ) ) );
 	}
 
-	public function test_every_action_starts_unticked_unless_the_vendor_says_otherwise() {
+	public function test_every_action_starts_unticked_whatever_the_vendor_says() {
 		$this->add_forms();
 		$this->add_forms_as( 'open-forms', array( 'sensitive' => false ) );
 		$this->describe(
 			'custom-code',
 			array(
-				'hooks'     => array( 'acme_' ),
+				'prefix'    => 'acme',
 				'sensitive' => false,
 				'code'      => array( 'label' => 'Read it' ),
 			)
@@ -593,8 +599,10 @@ class TrustedLoginAgentDescriptionsTest extends AgentTestCase {
 		$this->assertTrue( $all['forms']['sensitive'] );
 		$this->assertStringContainsString( 'post_name, _acme_layout, _acme_form.rules, _acme_form.mail.subject', $all['forms']['description'] );
 		$this->assertNotSame( '', $all['forms']['warning'] );
-		$this->assertFalse( $all['open-forms']['sensitive'] );
-		$this->assertFalse( $all['custom-code']['sensitive'] );
+		$this->assertTrue( $all['open-forms']['sensitive'] );
+		$this->assertTrue( $all['custom-code']['sensitive'] );
+		$this->assertTrue( $all['get-settings']['sensitive'], 'One that the vendor wrote.' );
+		$this->assertFalse( $all['tl-environment']['sensitive'] );
 		$this->assertSame( ! is_multisite(), isset( $all['custom-code-source'] ), 'Code is not read on a network.' );
 
 		if ( ! is_multisite() ) {
@@ -901,22 +909,32 @@ class TrustedLoginAgentDescriptionsTest extends AgentTestCase {
 				'custom-code' => array( 'prefix' => 'acme' ),
 			)
 		);
-		$group = '//fieldset[@class="tl-agent-ops"]/fieldset';
+		$group = '//fieldset[@class="tl-agent-ops"]/fieldset[1]';
 
-		$this->assertSame( array( 'tl-environment', 'tl-plugins', 'plain' ), $this->without_actions_of_tests( $this->texts( $page, '//fieldset[@class="tl-agent-ops"]/ul//input/@value' ) ) );
+		$this->assertSame( array( 'tl-environment', 'tl-plugins' ), $this->without_actions_of_tests( $this->texts( $page, '//fieldset[@class="tl-agent-ops"]/ul//input/@value' ) ) );
 		$this->assertSame(
-			is_multisite() ? array( 'forms', 'own', 'custom-code' ) : array( 'tl-site-health', 'tl-php-errors', 'forms', 'own', 'custom-code', 'custom-code-source' ),
+			is_multisite() ? array( 'forms', 'plain', 'own', 'custom-code' ) : array( 'tl-site-health', 'tl-php-errors', 'forms', 'plain', 'own', 'custom-code', 'custom-code-source' ),
 			$this->texts( $page, $group . '//input/@value' )
 		);
-		$this->assertSame( 0, $page->query( $group . '//input[@checked]' )->length );
+		$this->assertSame( 0, $page->query( '//fieldset[@class="tl-agent-ops"]/fieldset//input[@checked]' )->length );
 		$this->assertSame( 0, $page->query( '//fieldset[@class="tl-agent-ops"]/ul//input[not(@checked)]' )->length );
 
-		// What is not in the details: the warning for all, and the one that the vendor wrote.
+		// What is not in the details: the warning for all, what each one reads, how much code there is, and the warning that the vendor wrote.
 		$this->assertSame(
-			array( 'Tick these only if Acme asks. Passwords, keys and email addresses are removed first, but some can be missed.', 'My warning' ),
+			array(
+				'Tick these only if Acme asks. Email and IP addresses, card numbers, and keys that are named as one or look random are removed. Names, phone numbers, addresses and passwords you chose yourself can stay.',
+				'acme_form',
+				'acme_note',
+				'acme_note',
+				'My warning',
+				'Right now this matches 0 functions, 0 templates, 0 snippets.',
+			),
 			$this->texts( $page, $group . '//p[not(ancestor::details)]' )
 		);
-		$this->assertSame( array( 'A list with titles, status and dates. Of each one also: _acme_layout.' ), $this->texts( $page, '//li[.//input[@value="forms"]]/details/p' ), 'The shared warning is not said again.' );
+		$this->assertSame( 'Written by Acme', $this->texts( $page, '//fieldset[@class="tl-agent-ops"]/fieldset[2]/legend' )[0] );
+		$this->assertSame( 'TrustedLogin cannot check what these read. Tick these only if Acme asks.', $this->texts( $page, '//fieldset[@class="tl-agent-ops"]/fieldset[2]/p' )[0] );
+		$this->assertContains( 'get-settings', $this->texts( $page, '//fieldset[@class="tl-agent-ops"]/fieldset[2]//input/@value' ) );
+		$this->assertSame( array( 'A list with titles, status and dates. Of each one also: _acme_layout.', 'The names in the database of everything it reads: _acme_layout' ), $this->texts( $page, '//li[.//input[@value="forms"]]/details/p' ), 'The shared warning is not said again.' );
 
 		if ( ! is_multisite() ) {
 			$this->assertStringContainsString( 'Code can hold keys and passwords.', implode( ' ', $this->texts( $page, '//li[.//input[@value="custom-code-source"]]/details/p' ) ) );
@@ -951,9 +969,45 @@ class TrustedLoginAgentDescriptionsTest extends AgentTestCase {
 			return $this->texts( $page, "//li[.//input[@value='{$name}']]/details/p" );
 		};
 
-		$this->assertCount( 1, $read( 'few' ), 'The description has all of them.' );
-		$this->assertSame( 'Everything it reads: ' . implode( ', ', $names ) . '.', $read( 'many' )[1] );
-		$this->assertSame( array( 'Some settings.', 'Everything it reads: Color.' ), $read( 'own' ), 'A vendor can leave them out of its text.' );
+		$all = array();
+
+		foreach ( $names as $name => $text ) {
+			$all[] = $name . ' (' . $text . ')';
+		}
+
+		$this->assertSame( 'The names in the database of everything it reads: ' . implode( ', ', $all ), $read( 'many' )[1] );
+		$this->assertCount( 2, $read( 'few' ) );
+		$this->assertSame( array( 'Some settings.', 'The names in the database of everything it reads: acme_1 (Color)' ), $read( 'own' ), 'A vendor can leave them out of its text.' );
+		$this->assertSame( array( 'acme_1, acme_2, acme_3 and 28 more' ), $this->texts( $page, "//li[.//input[@value='many']]/p" ) );
+	}
+
+	public function test_the_page_says_when_a_function_of_the_vendor_gives_the_values() {
+		$page = $this->grant_page(
+			array(
+				'orders' => array(
+					'label'  => 'Orders',
+					'fields' => array( 'state' ),
+					'list'   => '__return_empty_array',
+					'read'   => '__return_empty_array',
+				),
+			)
+		);
+
+		$this->assertContains( 'A function written by Acme gives the values. TrustedLogin cannot check where it takes them from.', $this->texts( $page, "//li[.//input[@value='orders']]/details/p" ) );
+	}
+
+	public function test_the_page_says_how_much_code_it_finds() {
+		$this->use_theme(
+			array(
+				'functions.php' => "<?php\nadd_filter( 'acme_total', function ( \$total ) { return \$total; } );",
+				'acme/a.php'    => 'a',
+				'acme/b.php'    => 'b',
+			)
+		);
+
+		$page = $this->grant_page( array( 'custom-code' => array( 'prefix' => 'acme' ) ) );
+
+		$this->assertSame( array( 'Right now this matches 1 function, 2 templates, 0 snippets.' ), $this->texts( $page, "//li[.//input[@value='custom-code']]/p" ) );
 	}
 
 	public function test_the_page_has_no_warning_when_nothing_needs_it() {
@@ -964,17 +1018,10 @@ class TrustedLoginAgentDescriptionsTest extends AgentTestCase {
 			}
 		);
 
-		$page = $this->grant_page(
-			array(
-				'settings' => array(
-					'options'   => array( 'acme_note' ),
-					'sensitive' => false,
-				),
-			)
-		);
+		$page = $this->grant_page( array() );
 
-		$this->assertSame( array( 'tl-plugins', 'settings' ), $this->without_actions_of_tests( $this->texts( $page, '//fieldset//li//input/@value' ) ) );
-		$this->assertSame( array( 'The agent can only do what you tick here' ), $this->texts( $page, '//legend' ) );
+		$this->assertSame( array( 'tl-plugins' ), $this->without_actions_of_tests( $this->texts( $page, '//fieldset//li//input/@value' ) ) );
+		$this->assertSame( array( 'The agent can only do what you tick here', 'Written by Acme' ), $this->texts( $page, '//legend' ) );
 	}
 
 	public function wrong_descriptions() {
@@ -1020,17 +1067,24 @@ class TrustedLoginAgentDescriptionsTest extends AgentTestCase {
 			'too many names'           => array( $settings( range( 1, Fields::MAX_NAMES + 1 ) ), 'At most 300' ),
 			'a read that is no code'   => array( $settings( array( 'a' ) ) + array( 'read' => 'no_such_function' ), 'must be a function' ),
 			'only plugins to skip'     => array( array( 'skip_plugins' => array( 'acme' ) ), 'needs post_type' ),
-			'nothing to look for'      => array( array( 'hooks' => array() ), 'needs hooks' ),
-			'every hook'               => array( array( 'hooks' => array( '' ) ), 'at least 3' ),
-			'a hook that is too short' => array( array( 'hooks' => array( 'wp' ) ), 'at least 3' ),
+			'hooks without a prefix'   => array( array( 'hooks' => array( 'acme_' ) ), 'needs a prefix' ),
+			'every hook'               => array( array( 'prefix' => 'acme', 'hooks' => array( '' ) ), 'at least 4' ),
+			'a hook that is too short' => array( array( 'prefix' => 'edd', 'hooks' => array( 'edd' ) ), 'at least 4' ),
+			'a hook of others'         => array( array( 'prefix' => 'acme', 'hooks' => array( 'init' ) ), 'prefix in it' ),
+			'a word of others'         => array( array( 'prefix' => 'acme', 'words' => array( 'function' ) ), 'prefix in it' ),
+			'a word inside another'    => array( array( 'prefix' => 'acme', 'words' => array( 'acmeology' ) ), 'prefix in it' ),
+			'a folder of others'       => array( array( 'prefix' => 'acme', 'templates' => array( 'templates' ) ), 'prefix in it' ),
+			'a word of WordPress'      => array( array( 'prefix' => 'admin' ), 'too common' ),
+			'two words of WordPress'   => array( array( 'prefix' => 'wp_enqueue' ), 'too common' ),
+			'a word of PHP'            => array( array( 'prefix' => 'function' ), 'too common' ),
 			'a prefix too short'       => array( array( 'prefix' => 'wp' ), 'at least 3' ),
 			'a prefix with its sign'   => array( array( 'prefix' => 'acme_' ), 'at least 3' ),
-			'a word with a space'      => array( array( 'words' => array( 'a b c' ) ), 'no spaces' ),
-			'a folder above the theme' => array( array( 'templates' => array( '../../uploads' ) ), 'path in the theme' ),
-			'the theme itself'         => array( array( 'templates' => array( '.' ) ), 'path in the theme' ),
+			'a word with a space'      => array( array( 'prefix' => 'acme', 'words' => array( 'a b c' ) ), 'no spaces' ),
+			'a folder above the theme' => array( array( 'prefix' => 'acme', 'templates' => array( '../../uploads' ) ), 'path in the theme' ),
+			'the theme itself'         => array( array( 'prefix' => 'acme', 'templates' => array( '.' ) ), 'path in the theme' ),
 			'every plugin'             => array(
 				array(
-					'hooks'        => array( 'acme_' ),
+					'prefix'       => 'acme',
 					'skip_plugins' => array( '*' ),
 				),
 				'name of its folder',
@@ -1091,9 +1145,8 @@ class TrustedLoginAgentDescriptionsTest extends AgentTestCase {
 			$this->describe(
 				'custom-code',
 				$args + array(
-					'hooks'     => array( 'acme_' ),
-					'words'     => array( '.acme-', 'AcmeForm' ),
-					'templates' => array( 'acme' ),
+					'prefix' => 'acme',
+					'words'  => array( 'AcmeForm' ),
 				)
 			)
 		);
@@ -1152,7 +1205,7 @@ class TrustedLoginAgentDescriptionsTest extends AgentTestCase {
 		$this->assertSame( array( 'acme_total', 'acme_open', 'acme_title', 'acme_total_5', 'acme_elsewhere' ), array_keys( $functions ) );
 		$this->assertCount( 5, $result['functions'], 'Not one that only a line that is turned off adds.' );
 		$this->assertSame( array( 'row.php' ), array_map( 'basename', array_column( $result['templates'], 'file' ) ) );
-		$this->assertSame( array( 'hook: acme_', 'word: .acme-', 'word: AcmeForm', 'template: acme' ), $result['looked_for'] );
+		$this->assertSame( array( 'hook: acme_', 'hook: acme/', 'word: AcmeForm', 'word: .acme-', 'template: acme' ), $result['looked_for'] );
 
 		foreach ( array_merge( $result['functions'], $result['templates'] ) as $item ) {
 			$this->assertMatchesRegularExpression( '/^c[0-9a-f]{12}$/D', $item['id'], 'PHP would make a number of an ID with only digits.' );
@@ -1184,21 +1237,21 @@ class TrustedLoginAgentDescriptionsTest extends AgentTestCase {
 		mkdir( $elsewhere . '/sub' );
 		file_put_contents( $elsewhere . '/other.php', 'NOT-LISTED' );
 		file_put_contents( $elsewhere . '/sub/other.php', 'NOT-LISTED' );
-		symlink( $elsewhere, $theme . '/linked' );
-		symlink( $theme . '/acme', $theme . '/inside' );
+		symlink( $elsewhere, $theme . '/acme-linked' );
+		symlink( $theme . '/acme', $theme . '/acme-inside' );
 
 		// The theme itself can be a link, as it is for many developers.
 		$this->theme = $theme . '-link';
 		symlink( $theme, $this->theme );
 
 		try {
-			$this->add_code( array( 'templates' => array( 'acme', 'linked', 'linked/sub', 'inside' ) ) );
+			$this->add_code( array( 'templates' => array( 'acme-linked', 'acme-linked/sub', 'acme-inside' ) ) );
 			$files = array_column( $this->run_action( 'custom-code' )['templates'], 'file' );
 		} finally {
 			unlink( $this->theme );
 		}
 
-		$this->assertSame( array( 'acme/row.php', 'inside/row.php' ), array_map( static function ( $file ) {
+		$this->assertSame( array( 'acme-inside/row.php', 'acme/row.php' ), array_map( static function ( $file ) {
 			return implode( '/', array_slice( explode( '/', $file ), -2 ) );
 		}, $files ) );
 	}
@@ -1213,7 +1266,7 @@ class TrustedLoginAgentDescriptionsTest extends AgentTestCase {
 		$this->describe(
 			'without-extras',
 			array(
-				'hooks'        => array( 'acme_' ),
+				'prefix'       => 'acme',
 				'skip_plugins' => array( 'acme-extra-*' ),
 			)
 		);
@@ -1393,7 +1446,9 @@ class TrustedLoginAgentDescriptionsTest extends AgentTestCase {
 		$wpdb->query( "DELETE FROM {$wpdb->prefix}snippets WHERE name = 'Style'" );
 		$this->add_code( array( 'words' => array() ) );
 
-		$this->assertSame( array(), $this->run_action( 'custom-code' )['snippets'] );
+		$names = array_unique( array_merge( array(), ...array_column( $this->run_action( 'custom-code' )['snippets'], 'names' ) ) );
+
+		$this->assertSame( array( '.acme-form' ), array_values( $names ), 'Only the class in the CSS.' );
 	}
 
 	public function test_long_code_is_cut_and_the_rest_is_left_out() {

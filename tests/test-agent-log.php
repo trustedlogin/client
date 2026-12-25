@@ -191,6 +191,21 @@ class TrustedLoginAgentLogTest extends AgentTestCase {
 		$this->assertCount( 4, $rows );
 	}
 
+	public function test_the_log_names_what_an_allowed_action_reads_and_a_check() {
+		$this->agent->registry()->describe( 'style', array( 'label' => 'Look at the style', 'options' => array( 'other_plugin_settings' => 'Button color' ) ) );
+		$grant  = array_merge( $this->grant_with_agent( array( 'style' ) ), array( 'run_ref' => 'run-1' ) );
+		$record = json_decode( $this->events( $grant['id'], 'grant' )[0]['body'], true );
+
+		$this->assertSame( array( 'fields' => array( 'other_plugin_settings' => 'Button color' ) ), $record['operations']['style']['reads'] );
+
+		$this->assert_answered( $this->call( $grant, 'check' ) );
+
+		$rows = array_column( $this->rows_of( $grant['id'] ), 3, 2 );
+
+		$this->assertArrayHasKey( 'AI agent access allowed Look at the style (other_plugin_settings)', $rows );
+		$this->assertSame( 'Nothing was read', $rows['Acme checked that this access works'] );
+	}
+
 	public function test_a_member_of_the_support_team_is_named() {
 		$grant = $this->mint( array( 'tl-environment' ), array( 'actor_policy' => 'staff' ) );
 		$actor = array(
@@ -330,7 +345,7 @@ class TrustedLoginAgentLogTest extends AgentTestCase {
 	}
 
 	public function test_every_code_has_words() {
-		$reasons = array( 'key_status', 'withheld', 'deadline', 'stopped', 'exception', 'no_output', 'invalid_output', 'withheld_secret', 'output_too_large', 'guard:sql', 'guard:switch_blog', 'guard:output', 'permission:denied' );
+		$reasons = array( 'key_status', 'withheld', 'deadline', 'stopped', 'exception', 'no_output', 'invalid_output', 'withheld_secret', 'output_too_large', 'guard:sql', 'guard:switch_blog', 'guard:output', 'guard:removed', 'permission:denied' );
 		$codes   = array_merge( array_keys( Route::HTTP_STATUS ), $reasons );
 
 		foreach ( array_diff( $codes, array( 'bad_request', 'unauthorized' ) ) as $code ) {

@@ -777,6 +777,64 @@ class TrustedLoginAgentRouteTest extends AgentTestCase {
 		$this->assert_refused( 409, 'ended', $this->call( $grant, 'end', array( 'reason' => 'again' ) ) );
 	}
 
+	public function test_the_vendor_can_check_a_grant_without_using_it() {
+		$grant  = $this->grant_with_agent();
+		$grant  = array_merge( $grant, array( 'run_ref' => 'run-1' ) );
+		$answer = $this->call( $grant, 'check' );
+
+		$this->assert_answered( $answer );
+		$this->assertStringContainsString( '"result":{}', $answer[2] );
+
+		$row = $this->grant_row( $grant['id'] );
+
+		$this->assertSame( array( 'active', 0, 0, 1 ), array( $row['status'], (int) $row['call_count'], (int) $row['last_activity_at'], (int) $row['adm_count'] ) );
+		$this->assertSame( '', (string) $row['checkin_state'], 'No run is counted.' );
+		$this->assertSame( 0, $this->count_rows( 'slots', $grant['id'], "holder <> ''" ) );
+		$this->assertSame( 0, $this->count_rows( 'admissions', $grant['id'], "state = 'running' OR charged = 1" ) );
+		$this->assertEqualsCanonicalizing( array( 'grant(granted)', 'check' ), $this->event_names( $grant['id'] ) );
+	}
+
+	public function test_a_check_is_refused_as_a_call_is() {
+		$grant  = $this->mint();
+		$signed = $this->sign( $grant, 'check' );
+
+		$this->assert_answered( AgentSite::call( $signed ) );
+		$this->assert_refused( 409, 'replay', AgentSite::call( $signed ) );
+		$this->assert_refused( 401, 'unauthorized', $this->call( $grant, 'check', array(), array( 'sign_with' => self::new_key()['secret'] ) ) );
+		$this->assert_refused( 403, 'actor_not_allowed', $this->call( $this->mint( array( 'tl-environment' ), array( 'actor_policy' => 'staff' ) ), 'check' ) );
+
+		$this->agent->grants()->pause( $grant['id'], 'customer' );
+		$this->assert_refused( 409, 'paused', $this->call( $grant, 'check' ) );
+		$this->agent->grants()->end( $grant['id'], 'customer' );
+		$this->assert_refused( 409, 'ended', $this->call( $grant, 'check' ) );
+	}
+
+	public function test_a_key_with_a_status_nobody_knows_allows_no_call_and_ends_no_grant() {
+		$grant = $this->mint();
+
+		$this->cache_keys( $this->key, Keys::UNKNOWN );
+		$this->assert_refused( 503, 'keys_unavailable', $this->call( $grant ) );
+		$this->assertSame( 'active', $this->grant_row( $grant['id'] )['status'] );
+
+		$this->cache_keys( $this->key );
+		$this->assert_answered( $this->call( $grant ) );
+	}
+
+	public function test_the_log_keeps_the_start_of_a_long_request_and_its_checksum() {
+		$grant = $this->mint();
+		$sent  = $this->sign( $grant, 'no-such-op', array(), array( 'body' => '{"input":{"text":"' . str_repeat( 'é', 20000 ) . '"},"operation":"no-such-op"}' ) );
+
+		AgentSite::call( $sent );
+
+		$event = $this->events( $grant['id'], 'denied' )[0];
+
+		$this->assertLessThanOrEqual( 2048, strlen( $event['body'] ) );
+		$this->assertGreaterThan( 2000, strlen( $event['body'] ) );
+		$this->assertSame( 0, strpos( $sent['body'], $event['body'] ), 'It ends with a whole character.' );
+		$this->assertSame( hash( 'sha256', $sent['body'] ), explode( "\n", $event['canonical'] )[11] );
+		$this->assertStringContainsString( 'This request was long. The log keeps its first 2 KB', $this->agent->screen()->top_html( array(), '' ) );
+	}
+
 	public function test_a_retired_key_works_and_a_revoked_one_ends_the_grant() {
 		$grant = $this->mint();
 
@@ -842,12 +900,18 @@ class TrustedLoginAgentRouteTest extends AgentTestCase {
 
 	public function test_a_key_list_is_trusted_for_ten_minutes() {
 		$now  = time();
-		$list = static function ( $generated_at ) use ( $now ) {
+		$list = function ( $generated_at ) use ( $now ) {
 			$list = Keys::parse(
 				wp_json_encode(
 					array(
 						'generated_at' => $generated_at,
-						'keys'         => array(),
+						'keys'         => array(
+							array(
+								'id'         => $this->key['id'],
+								'public_key' => $this->key['public_key'],
+								'status'     => 'active',
+							),
+						),
 					)
 				),
 				$now

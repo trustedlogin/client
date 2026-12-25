@@ -87,6 +87,22 @@
 			li p {
 				margin-right: -64px;
 			}
+
+			// In line with the label.
+			.tl-agent-ops__note {
+				margin: 2px 0 0 24px;
+
+				@media (max-width: 782px) {
+					margin-left: 33px;
+				}
+			}
+
+			code {
+				padding: 0;
+				background: none;
+				font-size: 12px;
+				overflow-wrap: anywhere;
+			}
 		}
 
 		// A long label stays beside its box.

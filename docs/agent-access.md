@@ -57,12 +57,17 @@ If your team works with more than one AI service, name the one your support proc
 
 ## What the customer sees
 
-The Grant Support Access page shows a tick box for the agent. It is never ticked for the customer. Below it is a list with one line for each action: its label, and **Details** with the description. Actions you mark as sensitive start unticked. They have a heading of their own, **Can include personal data**, with one warning for all of them.
+The Grant Support Access page shows a tick box for the agent. It is never ticked for the customer. Below it is a list with one line for each action: its label, and **Details** with the description. Only two actions of the SDK start ticked: the versions of WordPress and the server, and the list of plugins and themes. The rest start unticked, in two groups:
+
+- **Can include personal data** has what you described, and two actions of the SDK. One text for all of them says what is removed before a result leaves the site, and what can stay.
+- **Written by** and your name has the actions you wrote. It says that TrustedLogin cannot check what they read.
+
+Below your label, the customer reads the name in the database: the post type, or the first options. **Details** has the name of every field, with your text for it. You can't turn any of this off. The site's log keeps the same names.
 
 - Access ends when support access ends, and after 72 hours at most. It cannot be extended. The customer can allow the agent again on the same page while support access is active.
 - It pauses when the agent does nothing for the time the customer chose. The default is 24 hours. The time counts from the agent's first action, so access does not pause while the ticket waits for an answer. Only the customer can resume it.
 - When a bot may use the access, the page shows an **agent code** below the access key, such as `R5THD-2423A`. A bot can't start on the site without it, because the access key alone doesn't show that the request comes from your customer. The customer sends you both. New agent access has a new code. Your staff don't need the code. It is not in the webhook and not in the message of the grant popup, so ask the customer for it.
-- The customer can pause or end it at any time, and reads every call in a log on the same page. The log is kept for 90 days after access ends.
+- The customer can pause or end it at any time, and reads every call in a log on the same page. The log is kept for 90 days after access ends. Of a request longer than 2 KB it keeps the start and a checksum.
 - The administrator who allowed the agent gets an email when its access ends.
 - A support login can pause or end agent access, but never allow it. Only the customer does that.
 
@@ -101,9 +106,9 @@ The customer sees a tick box for each:
 
 - **The names on the left are yours to choose,** such as `templates`. The agent calls the action by it. The rules are the same as for [your own actions](#write-an-action).
 - **What an entry has says what it is:** `post_type` for objects, `options` for settings, and `prefix` for custom code.
-- **All start unticked,** because titles, texts and code can hold personal data. To start one ticked, set `sensitive` to `false`.
+- **All start unticked,** because titles, texts and code can hold personal data. `sensitive` changes nothing.
 - **To translate the texts, use a function.** `can_read` can be the name of a function that returns the list. It runs after `init`, when translations are loaded.
-- **Every entry can have** a `label`, a `description` and a `warning` of its own, and `plugin`, the name of your plugin in the default texts. It is your `vendor/title` when you leave it out.
+- **Every entry can have** a `label`, a `description` and a `warning` of its own, and `plugin`, the name of your plugin in the default texts. A `warning` is shown in addition to the page's own. It is your `vendor/title` when you leave it out.
 - **A mistake is reported** with `_doing_it_wrong()`, also a misspelled name. Turn on `WP_DEBUG` while you write it.
 
 ### Start from a draft
@@ -122,6 +127,7 @@ A comment at the top lists what the draft leaves out:
 - Names that look like personal data, such as `_billing_phone`. Email addresses and IP addresses are replaced when an agent reads a value, but names of people, phone numbers and street addresses are not.
 - Fields that other plugins added to your post types.
 - Tables of your own. Reading them needs [two functions](#objects).
+- Custom code, when the only word your hooks start with is too short or too common.
 
 Read the draft before you use it. Remove what support does not need, and write the texts as your customers know them. Check the keys of arrays too: a key can be the name of a customer.
 
@@ -133,7 +139,7 @@ The agent can list the objects by title, with their status and dates, and read o
 |---|---|
 | `post_type` | The post type of the objects. |
 | `fields` | **Required.** What the agent gets of an object: meta keys, and `post_content`, `post_excerpt`, `post_name`, `post_parent` or `menu_order`. |
-| `list` and `read` | In place of `post_type`, when the objects are not posts. `list` gets `( $search, $limit, $offset )` and returns arrays with `id`, `title`, `status`, `created` and `modified`. `read` gets `( $id )` and returns the values of `fields` by name, or `null`. |
+| `list` and `read` | In place of `post_type`, when the objects are not posts. `list` gets `( $search, $limit, $offset )` and returns arrays with `id`, `title`, `status`, `created` and `modified`. `read` gets `( $id )` and returns the values of `fields` by name, or `null`. The customer reads that a function of yours gives the values. |
 | `label` | Default: the name of the post type. **Required** with `list` and `read`. |
 
 ### Settings
@@ -147,7 +153,7 @@ The agent can list the objects by title, with their status and dates, and read o
 
 **Only what is on the list leaves the site.** List what support asks customers for, and nothing that support does not need.
 
-- **Give each a name that customers know:** `'_pbb_layout' => 'Layout'`. Without one, they read `_pbb_layout`. The agent gets both. The description that the agent gets has the first 30 names. The customer can read all of them under **Details**.
+- **Give each a name that customers know:** `'_pbb_layout' => 'Layout'`. They read it next to `_pbb_layout`. The agent gets both. The description that the agent gets has the first 30 names. The customer can read all of them under **Details**.
 - **To read a part of an array, or of JSON, name its keys:** `'pbb_settings' => array( 'columns' => 'Columns' )`. The agent gets the names of the other keys, without their values, so it knows what it can ask the customer about.
 - **An option that holds many settings gives only their names** until you list the ones to read. A field of an object gives its whole value. A text of more than 4,000 characters is cut, and ends with `[...]`.
 - **The SDK cleans the values, and it can miss something.** It replaces values with a name such as `api_key` or `password`, also in some other languages, and texts that look like a key, an email address or an IP address. A secret under a name like `field_7` that does not look like a key gets out. So do names of people, phone numbers and street addresses.
@@ -160,14 +166,16 @@ This is for problems that come from code somebody added to the site. It makes tw
 
 | Argument | Meaning |
 |---|---|
-| `prefix` | The word your names start with. `pbb` looks for the hooks `pbb_` and `pbb/`, the CSS classes `.pbb-` and the theme folder `pbb`. Can be a list. |
-| `hooks` | How the names of your hooks start. The agent sees which functions are on them, from where, and in which file and line. |
-| `words` | Other words that show a snippet is about your plugin: a CSS class such as `.pbb-`, or the name of a JavaScript object. |
+| `prefix` | **Required.** The word your names start with, with at least 3 characters. `pbb` looks for the hooks `pbb_` and `pbb/`, the CSS classes `.pbb-` and the theme folder `pbb`. Can be a list. Words that WordPress, PHP or themes use, such as `admin`, `init` or `function`, are refused. A prefix of several words, such as `wp_rocket`, needs one that is your own. |
+| `hooks` | Other ways the names of your hooks start, such as `my-company/pbb/`. The agent sees which functions are on them, from where, and in which file and line. |
+| `words` | Other words that show a snippet is about your plugin: a CSS class such as `.wp-block-pbb-`, or the name of a JavaScript object. |
 | `templates` | Folders in a theme that replace your templates. |
 | `skip_plugins` | Folders of your other plugins, such as `pbb-*`. Their functions are left out, like those of the plugin the SDK is in. |
 | `code` | `false` leaves out the action that reads the code. Or a list with `label`, `description` and `warning` for it. It always starts unticked. |
 
-Use `prefix`, or `hooks`, `words` and `templates`, or both together.
+Each hook, word and folder needs one of your prefixes in it, and hooks and words have at least 4 characters. When your plugin uses a second word, such as `ProBlockBuilder` in JavaScript, add it to `prefix`.
+
+The Grant page counts what this finds on the customer's site: "Right now this matches 1 function, 0 templates, 0 snippets." It is counted in wp-admin, where other functions can be on your hooks than in the agent's call.
 
 Where the agent can read code:
 
@@ -238,7 +246,7 @@ add_action( 'trustedlogin/pro-block-builder/agent/register_operations', function
 
 | Argument | Meaning |
 |---|---|
-| Name | 1 to 64 characters: `a` to `z`, `0` to `9` and `-`. At least one letter, and no hyphen first. `end` and names that start with `tl-` are taken. |
+| Name | 1 to 64 characters: `a` to `z`, `0` to `9` and `-`. At least one letter, and no hyphen first. `end`, `check` and names that start with `tl-` are taken. |
 | `label` | **Required.** What the customer reads next to the tick box. |
 | `description` | What the action returns, in words a customer understands. Say what it leaves out. The agent reads it too. |
 | `input_schema` | JSON schema of the input. Leave it out when there is no input. |
@@ -247,11 +255,14 @@ add_action( 'trustedlogin/pro-block-builder/agent/register_operations', function
 | `execute` | **Required.** Gets `( $grant, $input )`. Return the result as an array, or a `WP_Error`. |
 | `deadline_seconds` | A result that comes later than this is not sent. 1 to 15, default 10. It does not stop your code. |
 | `max_output_bytes` | A larger result is not sent. Counts the result as JSON, where a letter such as `é` takes 6 bytes. Default 65536, at most 1000000. |
-| `sensitive` | `true` for an action that can return personal data or business data. It starts unticked. Default `false`. |
-| `warning` | A text for a sensitive action. It stays visible below the label. Leave it out when the page's own warning says enough: "Passwords, keys and email addresses are removed first, but some can be missed." |
+| `sensitive` | Changes nothing. Every action you write starts unticked. |
+| `warning` | A text that stays visible below the label, such as "Orders hold names and addresses." |
+
+An argument that is not in this table is refused.
 
 Some things to know when you write one:
 
+- **On a network, only its administrators see your action.** Your code can read the tables of every site, so the administrator of one site can't allow it. The same goes for entries of `can_read` with `list` and `read` or with `read`.
 - **No user is logged in.** `current_user_can()` is always false. The customer's tick is the permission. Use `permission` for rules about the input, such as "only templates of this plugin".
 - **An error says nothing to the agent.** After a `WP_Error` or an exception, the agent only learns that the result was withheld. The customer's log shows the error code. For something that can happen, such as a wrong ID, return a field like `found`.
 - **The input has the types of your schema.** You get `5`, not `"5"`, and `false`, not `"false"`. Fields the schema does not name are removed, or refused when you set `additionalProperties` to `false`.
@@ -306,21 +317,23 @@ While your code runs:
 | Sends mail with `wp_mail()` | Not sent. `wp_mail()` returns `false`. |
 | Switches to another site of a network | Stops your code. The agent gets no result. |
 | Prints text | Thrown away. |
+| Adds a function to the `shutdown` action | The function runs with the same limits. What other plugins added before your code ran is left alone. |
 | Ends the request with `exit`, `wp_die()` or `wp_send_json()` | The agent gets no result. |
 
 Before the result leaves the site:
 
 - It has to match your schema. A result with a field that the schema does not name is not sent.
-- It is searched for the site's database password and WordPress's keys and salts, also as JSON, HTML, in an address or in Base64. If one is found, nothing is sent. A secret that was encoded together with other text is not found, so never return one.
+- It is searched for the site's database password, WordPress's keys and salts, and other constants with a name that ends in `_KEY`, `_SECRET`, `_TOKEN`, `_SALT`, `_PASSWORD` or `_PASS`. Also as JSON, HTML, in an address, or in Base64 inside a longer text. If one is found, nothing is sent. Values of fewer than 8 characters, public keys, and a `_KEY` that is made of words are not searched for. Nor is a secret that was changed in another way, such as hexadecimal, so never return one.
+- The guard has to be whole. If your code removed its filters, for example with `remove_all_filters( 'query' )`, nothing is sent.
 - Access has to be active still. If the customer ended or paused it while your code ran, nothing is sent.
 
 ## What stays your job
 
 The guard catches mistakes. It is not a sandbox, and your code can get around it. The SDK does not see these:
 
-- **Writes that go around WordPress:** files, the object cache, your own `mysqli` or PDO connection, stored functions and network sockets. An action must only read.
-- **Other secrets.** API keys, license keys, tokens and passwords that your plugin or another one stores. Never return a settings array as it is. Pick the fields one by one.
-- **Personal data.** Names, email addresses, orders and form entries. Leave them out when support does not need them. If an action must return them, mark it `sensitive`, and say so in `description` and `warning`.
+- **Writes that go around WordPress:** files, the object cache, your own `mysqli` or PDO connection, stored functions, network sockets, and functions you give to `register_shutdown_function()`. An action must only read.
+- **Other secrets.** API keys, license keys, tokens and passwords that your plugin or another one stores in the database. Never return a settings array as it is. Pick the fields one by one.
+- **Personal data.** Names, email addresses, orders and form entries. Leave them out when support does not need them. If an action must return them, say so in `description` and `warning`. The SDK does not clean the results of actions you wrote.
 - **Text from visitors.** A form entry or a comment can hold instructions for an AI. The Connector marks all results as text that is not to be trusted, but the agent you connect has to respect that. Return an ID or a count when that is enough.
 - **Words the customer understands.** They decide by your label and description.
 
@@ -357,10 +370,10 @@ class Agent_Actions_Test extends WP_UnitTestCase {
 
 | In the report | Meaning |
 |---|---|
-| `error` | Empty when the agent gets the result. Otherwise a code: `unknown_operation`, `invalid_input`, `permission:{code}`, `vendor:{code}` for your own `WP_Error`, `exception`, `invalid_output`, `withheld_secret`, `output_too_large`, `deadline`, `guard:sql`, `guard:switch_blog` or `guard:output`. |
+| `error` | Empty when the agent gets the result. Otherwise a code: `unknown_operation`, `invalid_input`, `permission:{code}`, `vendor:{code}` for your own `WP_Error`, `exception`, `invalid_output`, `withheld_secret`, `output_too_large`, `deadline`, `guard:sql`, `guard:switch_blog`, `guard:output` or `guard:removed`. |
 | `detail` | What went wrong: the message of the exception with its file and line, the field that does not match the schema, or the reason the action was not registered. |
 | `result` | Exactly what would leave the site. `null` when nothing would. |
-| `refused` | What the guard stopped: `sql`, `switch_blog`, `output`, `http` or `mail`. HTTP and mail don't make a call fail, so look here. |
+| `refused` | What the guard stopped: `sql`, `switch_blog`, `output`, `http` or `mail`, and `removed` when your code took its filters away. HTTP and mail don't make a call fail, so look here. |
 | `changes` | Each table, option, file and folder that is different afterwards, such as `table wp_posts`, `option pbb_settings` or `file /path/to/file`. Empty for a good action. |
 
 Write a test for each action, and give it test data with a made-up API key, email address and customer name. Check that `result` holds none of them.
@@ -374,7 +387,9 @@ It compares every table with the site's prefix and the whole `wp-content` folder
 
 ## When you change an action
 
-A customer allows an action as it is. The SDK stores a hash of its name, its input and output schemas and `sensitive`. If one of them is different after an update of your plugin, the agent's calls to that action are refused with `operation_changed` until the customer allows the agent again.
+A customer allows an action as it is. The SDK stores a hash of its name and its input and output schemas. If one of them is different after an update of your plugin, the agent's calls to that action are refused with `operation_changed` until the customer allows the agent again.
+
+For an action you wrote, and for one with `list` and `read` or with `read`, the version of your plugin is in the hash too. So each update of your plugin needs a new permission for those, also when you did not change them. Access lasts 72 hours at most, so a customer meets this only when an update falls in that time. What you only described, without functions, keeps working after an update. When the function is not in a plugin or theme with a version, the content of its file is used instead. Raise the version of your plugin with each release: the SDK can't see a change without it.
 
 - Titles, descriptions and reasons in the schemas are not part of the hash, so you can translate and correct them.
 - The label, the description and the warning of the action are not part of it either. The customer's log keeps the words they agreed to. If an action does something else than before, give it a new name.
@@ -386,8 +401,8 @@ A customer allows an action as it is. The SDK stores a hash of its name, its inp
 |---|---|
 | `tl-environment` | WordPress, PHP and database versions, debug settings, PHP limits, HTTPS, permalinks, cache drop-ins and some PHP extensions. |
 | `tl-plugins` | Plugins and themes with their versions, and known updates. On a network: only the plugins that run on this site. |
-| `tl-site-health` | The report under **Tools > Site Health > Info**, as WordPress copies it: without private fields, also when another plugin marks one as public. It is cleaned like the PHP errors, because other plugins add to it. Sensitive. Not on networks. |
-| `tl-php-errors` | Recent PHP errors, with secrets and personal data removed as well as it can. Sensitive. Not on networks. |
+| `tl-site-health` | The report under **Tools > Site Health > Info**, as WordPress copies it: without private fields, also when another plugin marks one as public. It is cleaned like the PHP errors, because other plugins add to it. Starts unticked. Not on networks. |
+| `tl-php-errors` | Recent PHP errors. Email and IP addresses, card numbers and keys that are named as one or look random are removed. Names, phone numbers and street addresses can stay. Starts unticked. Not on networks. |
 
 `tl-site-health` has all of WordPress's own sections, except the sizes of folders and whether the site can reach wordpress.org. Two things decide whether the part of another plugin is in it:
 
@@ -414,7 +429,7 @@ add_filter( 'trustedlogin/pro-block-builder/agent/builtin_operations', function 
 | `trustedlogin/{namespace}/agent/register_operations` | Action. Register the actions you wrote here. |
 | `trustedlogin/{namespace}/agent/builtin_operations` | Which actions of the SDK are offered. You can remove names, not add them. |
 | `trustedlogin/{namespace}/agent/calls_per_minute` | Calls a minute for each customer. Default 60, at most 999. |
-| `trustedlogin/{namespace}/agent/retention_days` | Days the log is kept after access ends. Default 90. |
+| `trustedlogin/{namespace}/agent/retention_days` | Days the log is kept after access ends. Default 90, which is also the least. |
 | `trustedlogin/{namespace}/agent/grant_capability` | Capability needed to allow the agent. Default `manage_options`. A support login never has it. |
 | `trustedlogin/{namespace}/vendor/signature_keys/endpoint` | REST route of the signing keys on your website. Default `/trustedlogin/v1/signature_keys`. |
 

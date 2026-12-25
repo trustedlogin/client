@@ -162,17 +162,11 @@ final class Description {
 			$definition[ $text ] = '' === $given ? (string) ( $definition[ $text ] ?? self::warning() ) : $given;
 		}
 
-		if ( empty( $args['description'] ) && count( $definition['names'] ?? array() ) <= Fields::IN_SUMMARY ) {
-			// The description has them.
-			unset( $definition['names'] );
-		}
-
 		$definition['has_own_warning'] = ! empty( $args['warning'] );
 
 		return $definition + array(
 			'permission'       => '__return_true',
 			'deadline_seconds' => 15,
-			'sensitive'        => (bool) ( $args['sensitive'] ?? true ),
 		);
 	}
 
@@ -182,6 +176,15 @@ final class Description {
 	 * @return string
 	 */
 	public static function warning(): string {
-		return __( 'What the agent reads here can include personal data, or say something about your business. It is cleaned before leaving your site, but cleaning cannot be perfect. The agent\'s AI provider will read it.', 'trustedlogin' );
+		return __( 'What the agent reads here can include personal data, or say something about your business. The agent\'s AI provider will read it.', 'trustedlogin' ) . ' ' . self::about_cleaning();
+	}
+
+	/**
+	 * What is removed from a result before it leaves the site, and what is not.
+	 *
+	 * @return string
+	 */
+	public static function about_cleaning(): string {
+		return __( 'Email and IP addresses, card numbers, and keys that are named as one or look random are removed. Names, phone numbers, addresses and passwords you chose yourself can stay.', 'trustedlogin' );
 	}
 }

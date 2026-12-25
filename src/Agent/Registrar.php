@@ -60,9 +60,9 @@ final class Registrar {
 	 *
 	 * @since 1.13.0
 	 *
-	 * @param string $name Name: 1 to 64 of a-z, 0-9, -, with at least one letter and no hyphen first. `end` and `tl-*` are reserved.
+	 * @param string $name Name: 1 to 64 of a-z, 0-9, -, with at least one letter and no hyphen first. `end`, `check` and `tl-*` are reserved.
 	 * @param array  $args {
-	 *     Operation definition.
+	 *     Operation definition. An argument that is not on this list is refused.
 	 *
 	 *     @type string   $label            Shown on the grant screen.
 	 *     @type string   $description      Shown on the grant screen.
@@ -72,8 +72,8 @@ final class Registrar {
 	 *     @type callable $execute          ( $grant, array $input ): array|WP_Error.
 	 *     @type int      $deadline_seconds At most 15. Default 10.
 	 *     @type int      $max_output_bytes Of the result as JSON. At most 1000000. Default 65536.
-	 *     @type bool     $sensitive        Listed unchecked on the grant screen. Default false.
-	 *     @type string   $warning          Shown beside a sensitive operation.
+	 *     @type bool     $sensitive        Changes nothing: every operation of a vendor is sensitive and starts unticked.
+	 *     @type string   $warning          Shown below the label.
 	 * }
 	 *
 	 * @return true|\WP_Error

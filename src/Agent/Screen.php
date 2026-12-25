@@ -29,6 +29,9 @@ final class Screen {
 	/** Agent grants on one page of the access list. */
 	const GRANTS_PER_PAGE = 20;
 
+	/** Names of options that stay visible below a label. */
+	const NAMES_SHOWN = 3;
+
 	/**
 	 * Opens the agent box and adds its fields to the request of the Grant
 	 * button. "Allow AI agent access" sends a request of its own, which
@@ -799,8 +802,9 @@ JS;
 	}
 
 	/**
-	 * Operation checkboxes: first those that start ticked, then the sensitive
-	 * ones with one warning for all of them.
+	 * Operation checkboxes: first those that start ticked, then those that can
+	 * return personal data, then those that the vendor wrote. The SDK decides
+	 * where one goes, never the vendor.
 	 *
 	 * @param string[] $names      Operation names.
 	 * @param string   $field_name Field name for the checkboxes.
@@ -808,26 +812,38 @@ JS;
 	 * @return string
 	 */
 	private function operations_list( array $names, string $field_name ): string {
-		$groups = array( '', '' );
+		$vendor = (string) $this->agent->config()->get_setting( 'vendor/title', '' );
+		$boxes  = array_fill_keys( array( 'plain', 'personal', 'vendor' ), '' );
 
-		foreach ( $names as $name ) {
-			$op = $this->agent->registry()->get( $name );
+		foreach ( array_intersect( $names, $this->agent->offered_operations() ) as $name ) {
+			$op    = $this->agent->registry()->get( $name );
+			$group = $op['sensitive'] ? 'personal' : 'plain';
+			$group = Registry::OF_VENDOR === $op['origin'] ? 'vendor' : $group;
 
-			if ( $op ) {
-				$groups[ (int) $op['sensitive'] ] .= $this->operation_box( $name, $op, $field_name );
-			}
+			$boxes[ $group ] .= $this->operation_box( $name, $op, $field_name );
 		}
 
-		$html = '<fieldset class="tl-agent-ops"><legend>' . esc_html__( 'The agent can only do what you tick here', 'trustedlogin' ) . '</legend>' . ( '' === $groups[0] ? '' : '<ul>' . $groups[0] . '</ul>' );
-
-		if ( '' !== $groups[1] ) {
-			// The box and the request panel can both have it.
-			$id = 'tl-agent-' . $this->agent->ns() . '-' . sanitize_key( $field_name ) . '--about';
-
-			$html .= '<fieldset class="tl-agent-ops__group" aria-describedby="' . esc_attr( $id ) . '"><legend>' . esc_html__( 'Can include personal data', 'trustedlogin' ) . '</legend>';
+		/* translators: %s: vendor name. */
+		$only_if = sprintf( __( 'Tick these only if %s asks.', 'trustedlogin' ), $vendor );
+		$groups  = array(
+			'personal' => array( __( 'Can include personal data', 'trustedlogin' ), $only_if . ' ' . Description::about_cleaning() ),
 			/* translators: %s: vendor name. */
-			$html .= '<p id="' . esc_attr( $id ) . '" class="description">' . esc_html( sprintf( __( 'Tick these only if %s asks. Passwords, keys and email addresses are removed first, but some can be missed.', 'trustedlogin' ), (string) $this->agent->config()->get_setting( 'vendor/title', '' ) ) ) . '</p>';
-			$html .= '<ul>' . $groups[1] . '</ul></fieldset>';
+			'vendor'   => array( sprintf( __( 'Written by %s', 'trustedlogin' ), $vendor ), __( 'TrustedLogin cannot check what these read.', 'trustedlogin' ) . ' ' . $only_if ),
+		);
+
+		$html = '<fieldset class="tl-agent-ops"><legend>' . esc_html__( 'The agent can only do what you tick here', 'trustedlogin' ) . '</legend>' . ( '' === $boxes['plain'] ? '' : '<ul>' . $boxes['plain'] . '</ul>' );
+
+		foreach ( $groups as $group => $texts ) {
+			if ( '' === $boxes[ $group ] ) {
+				continue;
+			}
+
+			// The box and the request panel can both have it.
+			$id = 'tl-agent-' . $this->agent->ns() . '-' . sanitize_key( $field_name ) . '--' . $group;
+
+			$html .= '<fieldset class="tl-agent-ops__group" aria-describedby="' . esc_attr( $id ) . '"><legend>' . esc_html( $texts[0] ) . '</legend>';
+			$html .= '<p id="' . esc_attr( $id ) . '" class="description">' . esc_html( $texts[1] ) . '</p>';
+			$html .= '<ul>' . $boxes[ $group ] . '</ul></fieldset>';
 		}
 
 		return $html . '</fieldset>';
@@ -847,19 +863,29 @@ JS;
 		$texts   = array( (string) $op['description'] );
 		$note    = '';
 		$about   = '';
+		$short   = self::reads_short( $op['reads'] );
+		$finds   = is_callable( $op['finds'] ) ? (string) call_user_func( $op['finds'] ) : '';
 
-		if ( $op['names'] ) {
-			/* translators: %s: names of settings or fields. */
-			$texts[] = sprintf( __( 'Everything it reads: %s.', 'trustedlogin' ), implode( ', ', $op['names'] ) );
+		if ( '' !== $short ) {
+			$note .= '<p class="description tl-agent-ops__note"><code>' . esc_html( $short ) . '</code></p>';
+		}
+
+		if ( '' !== $finds ) {
+			$note .= '<p class="description tl-agent-ops__note">' . esc_html( $finds ) . '</p>';
 		}
 
 		if ( '' !== $warning && $op['has_own_warning'] ) {
 			// What the vendor wrote for this one is not hidden.
 			$id    = 'tl-agent-' . $this->agent->ns() . '-' . sanitize_key( $field_name ) . '-' . $name . '-warning';
-			$note  = '<p id="' . esc_attr( $id ) . '" class="description tl-agent-ops__note">' . esc_html( $warning ) . '</p>';
+			$note .= '<p id="' . esc_attr( $id ) . '" class="description tl-agent-ops__note">' . esc_html( $warning ) . '</p>';
 			$about = ' aria-describedby="' . esc_attr( $id ) . '"';
 		} elseif ( Description::warning() !== $warning ) {
 			$texts[] = $warning;
+		}
+
+		if ( Registry::DESCRIBED === $op['origin'] && $op['has_vendor_code'] ) {
+			/* translators: %s: vendor name. */
+			$texts[] = sprintf( __( 'A function written by %s gives the values. TrustedLogin cannot check where it takes them from.', 'trustedlogin' ), (string) $this->agent->config()->get_setting( 'vendor/title', '' ) );
 		}
 
 		foreach ( self::not_secret_reasons( $op['output_schema'] ) as $field => $why ) {
@@ -869,13 +895,58 @@ JS;
 
 		$html = '<li><label><input type="checkbox" name="' . esc_attr( $field_name ) . '" value="' . esc_attr( $name ) . '"' . ( $op['sensitive'] ? '' : ' checked="checked"' ) . $about . ' /> <span>' . esc_html( $op['label'] ) . '</span></label>';
 		/* translators: %s: name of an action of the agent, such as "List plugins and themes". */
-		$html .= '<details><summary aria-label="' . esc_attr( sprintf( __( 'Details: %s', 'trustedlogin' ), $op['label'] ) ) . '">' . esc_html__( 'Details', 'trustedlogin' ) . '</summary>';
+		$html .= $note . '<details><summary aria-label="' . esc_attr( sprintf( __( 'Details: %s', 'trustedlogin' ), $op['label'] ) ) . '">' . esc_html__( 'Details', 'trustedlogin' ) . '</summary>';
 
 		foreach ( array_diff( $texts, array( '' ) ) as $text ) {
 			$html .= '<p class="description">' . esc_html( $text ) . '</p>';
 		}
 
-		return $html . '</details>' . $note . '</li>';
+		return $html . self::reads_html( $op['reads'] ) . '</details></li>';
+	}
+
+	/**
+	 * The names in the database that an operation reads, with the vendor's
+	 * text for each. The vendor chose those texts, so the names stand beside them.
+	 *
+	 * @param array $reads `of` and `fields`, or empty.
+	 *
+	 * @return string
+	 */
+	private static function reads_html( array $reads ): string {
+		$names = array();
+
+		foreach ( $reads['fields'] ?? array() as $name => $text ) {
+			$names[] = '<code>' . esc_html( (string) $name ) . '</code>' . ( '' === $text ? '' : ' (' . esc_html( $text ) . ')' );
+		}
+
+		return $names ? '<p class="description">' . esc_html__( 'The names in the database of everything it reads:', 'trustedlogin' ) . ' ' . implode( ', ', $names ) . '</p>' : '';
+	}
+
+	/**
+	 * What an operation reads, in the names of the database: the type of the
+	 * objects, or the first options.
+	 *
+	 * @param array $reads `of` and `fields`, or empty.
+	 *
+	 * @return string
+	 */
+	public static function reads_short( array $reads ): string {
+		if ( isset( $reads['of'] ) ) {
+			return (string) $reads['of'];
+		}
+
+		$names = array();
+
+		foreach ( array_keys( (array) ( $reads['fields'] ?? array() ) ) as $name ) {
+			$names[] = strtok( (string) $name, '.' );
+		}
+
+		$names = array_unique( $names );
+		$shown = implode( ', ', array_slice( $names, 0, self::NAMES_SHOWN ) );
+		$more  = count( $names ) - self::NAMES_SHOWN;
+
+		/* translators: 1: names of settings. 2: how many more there are. */
+		return $more > 0 ? sprintf( __( '%1$s and %2$d more', 'trustedlogin' ), $shown, $more ) : $shown;
 	}
 
 	/**
@@ -894,7 +965,7 @@ JS;
 			return '';
 		}
 
-		$names = array_keys( $this->agent->registry()->all() );
+		$names = $this->agent->offered_operations();
 
 		if ( ! $names ) {
 			return '';

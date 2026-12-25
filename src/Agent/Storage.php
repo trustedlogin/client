@@ -562,12 +562,13 @@ final class Storage {
 
 		/**
 		 * Filters how many days events and ended grants are kept after a grant ends.
+		 * The customer is told 90 days, so a lower number is ignored.
 		 *
 		 * @since 1.13.0
 		 *
 		 * @param int $days Days. Default 90.
 		 */
-		$days      = max( 1, (int) apply_filters( 'trustedlogin/' . $this->ns . '/agent/retention_days', self::RETENTION_DAYS ) );
+		$days      = max( self::RETENTION_DAYS, (int) apply_filters( 'trustedlogin/' . $this->ns . '/agent/retention_days', self::RETENTION_DAYS ) );
 		$retention = $now - $days * DAY_IN_SECONDS;
 
 		// phpcs:disable WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Retention cleanup; table names come from $wpdb->prefix.

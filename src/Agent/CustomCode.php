@@ -43,6 +43,33 @@ final class CustomCode {
 	const MAX_FILE = 500000;
 
 	/**
+	 * The shortest text that is looked for. A prefix of 3 characters is looked
+	 * for together with the `_`, `/` or `-` after it.
+	 */
+	const MIN_LENGTH = 4;
+
+	/**
+	 * Words that WordPress's own hooks start with, and words of PHP, HTML and
+	 * themes. A prefix of only such words would find code that has nothing to
+	 * do with the vendor's plugin.
+	 */
+	const COMMON_WORDS = 'abstract action actions activate activated activity add added admin after ajax all allow allowed app application apps archive array asset assets atom '
+		. 'attach attachment attribute audio auth author auto automatic available avatar background before begin block blocks blog body border browse bulk button '
+		. 'can cancel category change check class clean clear code color comment comments component components const content core create created cron css current '
+		. 'custom customize customizer dashboard data date deactivate debug default delete deleted deprecated disable display div document domain download '
+		. 'dynamic echo edit editable edited editor else email embed emoji enable end enqueue example excerpt exit export extra false feed file filesystem filter '
+		. 'final flush font fonts force foreach form format found function gallery generate get global handle has header heartbeat height hidden home hook hooked '
+		. 'hooks html http https icon image images img import important inc include includes index init input insert install jquery key kses lang language layout '
+		. 'layouts let lib link list load locale log login logout loop mail make manage map margin media menu meta metadata module month name namespace nav '
+		. 'navigation network networks new next node nonce notify null number oembed old option options padding page paginate parent parse part parts password '
+		. 'pattern patterns permalink personal php plugin plugins position post posts pre preview previous print privacy private process profile protected public '
+		. 'query quick random react recovery redirect register registered registration remove render replace request requests require respond rest restore '
+		. 'restrict retrieve return revision rewrite robots role root rss run sanitize save saved schedule screen script scss search secure self send session set '
+		. 'shortcode should show shutdown sidebar single site snippet spam span src start static status string style styles submenu switch table tables tag '
+		. 'template templates term terms text the theme themes this time title transient transition translation translations true type update updated upgrader '
+		. 'upload url use user username users validate value var vendor view views while widget widgets width window wordpress wpmu write xmlrpc';
+
+	/**
 	 * What to look for: `hooks`, `words`, `templates` and `skip_plugins`.
 	 *
 	 * @var array<string, string[]>
@@ -71,10 +98,21 @@ final class CustomCode {
 	 * @throws \InvalidArgumentException When they are wrong.
 	 */
 	public function __construct( array $args ) {
-		foreach ( (array) ( $args['prefix'] ?? array() ) as $prefix ) {
-			if ( ! is_string( $prefix ) || ! preg_match( '~^[A-Za-z][\w-]*[A-Za-z\d]$~D', $prefix ) || strlen( $prefix ) < 3 ) {
-				throw new \InvalidArgumentException( 'A prefix is the word that names of your hooks start with, such as `acme`, with at least 3 characters.' );
+		$prefixes = array_values( (array) ( $args['prefix'] ?? array() ) );
+		$own      = array();
+
+		if ( ! $prefixes ) {
+			throw new \InvalidArgumentException( 'Custom code needs a prefix: the word that names of your hooks start with, such as `acme`.' );
+		}
+
+		foreach ( $prefixes as $prefix ) {
+			$problem = is_string( $prefix ) ? self::prefix_problem( $prefix ) : 'A prefix is a text.';
+
+			if ( '' !== $problem ) {
+				throw new \InvalidArgumentException( esc_html( $problem ) );
 			}
+
+			$own[] = preg_quote( $prefix, '~' );
 
 			$args['hooks']     = array_merge( (array) ( $args['hooks'] ?? array() ), array( $prefix . '_', $prefix . '/' ) );
 			$args['words']     = array_merge( (array) ( $args['words'] ?? array() ), array( '.' . $prefix . '-' ) );
@@ -82,8 +120,8 @@ final class CustomCode {
 		}
 
 		$rules = array(
-			'hooks'        => array( '~^[\w/.-]{3,}$~D', 'A hook is the start of its name, with at least 3 characters.' ),
-			'words'        => array( '~^\S{3,}$~D', 'A word has at least 3 characters and no spaces.' ),
+			'hooks'        => array( '~^[\w/.-]{4,}$~D', 'A hook is the start of its name, with at least 4 characters.' ),
+			'words'        => array( '~^(?=.*[\w/-]{4})\S+$~D', 'A word has at least 4 characters and no spaces.' ),
 			'templates'    => array( '~^[\w-]+(?:/[\w-]+)*$~D', 'A template folder is a path in the theme, such as `acme` or `parts/acme`.' ),
 			'skip_plugins' => array( '~^[\w.-]+\*?$~D', 'A plugin is the name of its folder. It can end with *.' ),
 		);
@@ -95,12 +133,57 @@ final class CustomCode {
 				if ( ! is_string( $value ) || ! preg_match( $rule[0], $value ) ) {
 					throw new \InvalidArgumentException( esc_html( $rule[1] ) );
 				}
+
+				// What is found has the whole text in it. So with the prefix anywhere in it, as in `gk/acme/` or `.wp-block-acme-`, it is about the plugin.
+				if ( 'skip_plugins' !== $name && ! preg_match( '~(?<![A-Za-z0-9])(?i:' . implode( '|', $own ) . ')(?![a-z0-9])~', $value ) ) {
+					throw new \InvalidArgumentException( esc_html( sprintf( '`%s` does not have your prefix in it. Each hook, word and template folder needs it. If your plugin uses more than one, list them all in `prefix`.', $value ) ) );
+				}
 			}
 		}
+	}
 
-		if ( ! $this->look_for['hooks'] && ! $this->look_for['words'] && ! $this->look_for['templates'] ) {
-			throw new \InvalidArgumentException( 'Custom code needs hooks, words or templates to look for.' );
+	/**
+	 * Why a word can't be a prefix.
+	 *
+	 * @param string $prefix Word.
+	 *
+	 * @return string Empty when it can.
+	 */
+	public static function prefix_problem( string $prefix ): string {
+		if ( ! preg_match( '~^[A-Za-z][\w-]*[A-Za-z\d]$~D', $prefix ) || strlen( $prefix ) < self::MIN_LENGTH - 1 ) {
+			return 'A prefix is the word that names of your hooks start with, such as `acme`, with at least 3 characters.';
 		}
+
+		$words  = preg_split( '/[_-]+/', strtolower( $prefix ) );
+		$is_own = static function ( $word ) {
+			return strlen( $word ) >= self::MIN_LENGTH - 1 && false === strpos( ' ' . self::COMMON_WORDS . ' ', ' ' . $word . ' ' );
+		};
+
+		return array_filter( (array) $words, $is_own ) ? '' : sprintf( 'The prefix `%s` is too common. It would find code that has nothing to do with your plugin.', $prefix );
+	}
+
+	/**
+	 * How much this finds on this site now, for the customer.
+	 *
+	 * @return string Empty when something on the site stops the search.
+	 */
+	public function finds(): string {
+		try {
+			$counts = array_map( 'count', $this->find() );
+		} catch ( \Throwable $e ) {
+			return '';
+		}
+
+		return sprintf(
+			/* translators: 1: "3 functions". 2: "1 template". 3: "0 snippets". */
+			__( 'Right now this matches %1$s, %2$s, %3$s.', 'trustedlogin' ),
+			/* translators: %d: number of functions. */
+			sprintf( _n( '%d function', '%d functions', $counts['functions'], 'trustedlogin' ), $counts['functions'] ),
+			/* translators: %d: number of templates. */
+			sprintf( _n( '%d template', '%d templates', $counts['templates'], 'trustedlogin' ), $counts['templates'] ),
+			/* translators: %d: number of snippets. */
+			sprintf( _n( '%d snippet', '%d snippets', $counts['snippets'], 'trustedlogin' ), $counts['snippets'] )
+		);
 	}
 
 	/**
@@ -151,6 +234,7 @@ final class CustomCode {
 					__( 'Functions of your theme, other plugins and snippets that change this plugin, and templates your theme replaces: their names, files and titles. Not the code. It looks for: %s.', 'trustedlogin' ),
 					implode( ', ', array_unique( array_merge( $this->look_for['hooks'], $this->look_for['words'], $this->look_for['templates'] ) ) )
 				),
+				'finds'            => array( $this, 'finds' ),
 				'input_schema'     => array(),
 				'output_schema'    => array(
 					'type'                 => 'object',
@@ -219,7 +303,7 @@ final class CustomCode {
 			array(
 				'label'            => __( 'Read the custom code itself', 'trustedlogin' ),
 				'description'      => __( 'The code of the functions, templates and snippets in the list. From your theme, must-use plugins and snippet plugins, not from other plugins.', 'trustedlogin' ),
-				'warning'          => __( 'Code can hold keys and passwords. They are removed before the code leaves your site, but one with an unusual name can be missed. The agent\'s AI provider will read the code.', 'trustedlogin' ),
+				'warning'          => __( 'Code can hold keys and passwords. Keys that are named as one or look random are removed. A password you chose yourself, a name or a phone number in the code can stay. The agent\'s AI provider will read the code.', 'trustedlogin' ),
 				'input_schema'     => array(
 					'type'                 => 'object',
 					'additionalProperties' => false,
@@ -256,7 +340,6 @@ final class CustomCode {
 				),
 				'execute'          => array( $this, 'read_code' ),
 				'max_output_bytes' => 262144,
-				'sensitive'        => true,
 			)
 		);
 	}
@@ -496,7 +579,7 @@ final class CustomCode {
 	 *
 	 * @return \ReflectionFunctionAbstract|null
 	 */
-	private static function reflect( $callback ) {
+	public static function reflect( $callback ) {
 		try {
 			if ( is_string( $callback ) && false !== strpos( $callback, '::' ) ) {
 				$callback = explode( '::', $callback, 2 );
@@ -527,7 +610,7 @@ final class CustomCode {
 	 *
 	 * @return bool
 	 */
-	private static function is_from_wordpress( string $file ): bool {
+	public static function is_from_wordpress( string $file ): bool {
 		return '' === $file || null !== self::in_folder( $file, wp_normalize_path( ABSPATH . WPINC ) ) || null !== self::in_folder( $file, wp_normalize_path( ABSPATH . 'wp-admin' ) );
 	}
 

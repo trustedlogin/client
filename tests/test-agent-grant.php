@@ -288,7 +288,7 @@ class TrustedLoginAgentGrantTest extends AgentTestCase {
 			$this->assertStringContainsString( 'Read recent PHP errors', $html );
 			$this->assertStringContainsString( 'value="tl-php-errors" />', $html, 'A sensitive action is not ticked.' );
 			$this->assertStringContainsString( 'value="tl-site-health" />', $html );
-			$this->assertStringContainsString( 'cleaning cannot be perfect', $html );
+			$this->assertStringContainsString( 'Names, phone numbers, addresses and passwords you chose yourself can stay.', $html );
 			$this->assertStringContainsString( 'Other plugins can add their own data to this report.', $html );
 		}
 

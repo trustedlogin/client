@@ -188,19 +188,25 @@ class TrustedLoginAgentDraftTest extends AgentTestCase {
 			'two words in some'              => array( array( 'acme_form_a', 'acme_form_b', 'acme_c_d', 'acme_e' ), array( 'prefix' => 'acme' ) ),
 			'a second one that starts alike' => array( array( 'edd_a', 'edd_b', 'edds_c' ), array( 'prefix' => array( 'edd', 'edds' ) ) ),
 			'a second one that is rare'      => array( array_merge( array_fill( 0, 200, 'edd_a' ), array( 'edds_c' ) ), array( 'prefix' => 'edd' ) ),
-			'a short one'                    => array( array( 'gv_a', 'gv_b', 'gvs_c' ), array( 'hooks' => array( 'gv_' ) ) ),
+			'a short one'                    => array( array( 'gv_a', 'gv_b', 'gvs_c' ), null ),
+			'a word of WordPress'            => array( array( 'admin_a', 'admin_b' ), null ),
 		);
 	}
 
 	/**
 	 * @dataProvider hooks
 	 */
-	public function test_finds_how_the_names_of_hooks_start( array $hooks, array $expected ) {
+	public function test_finds_how_the_names_of_hooks_start( array $hooks, $expected ) {
 		$this->use_code( "do_action( '" . implode( "' ); do_action( '", $hooks ) . "' );" );
 
-		$draft = $this->settings( ( new Draft( $this->folder ) )->text() )['can_read'];
+		$text  = ( new Draft( $this->folder ) )->text();
+		$draft = $this->settings( $text )['can_read'];
 
-		$this->assertSame( $expected, $draft['custom-code'] );
+		$this->assertSame( $expected, $draft['custom-code'] ?? null );
+		$this->assertSame( null === $expected, false !== strpos( $text, 'too short or too common' ) );
+
+		// The SDK takes it as it is.
+		$this->assertSame( array(), AgentSite::start( $this->settings( $text ) )->agent()->registry()->errors() );
 	}
 
 	public function test_there_is_no_draft_without_hooks() {

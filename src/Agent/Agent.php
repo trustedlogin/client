@@ -900,6 +900,28 @@ final class Agent {
 	}
 
 	/**
+	 * Names of the operations that the current user can allow.
+	 *
+	 * @return string[]
+	 */
+	public function offered_operations(): array {
+		return array_map( 'strval', array_keys( array_filter( $this->registry->all(), array( __CLASS__, 'may_allow' ) ) ) );
+	}
+
+	/**
+	 * Whether the current user can allow an operation. Code of the vendor can
+	 * read the tables of the whole network, so on a network only its
+	 * administrators allow an operation that runs some.
+	 *
+	 * @param array $op Operation.
+	 *
+	 * @return bool
+	 */
+	private static function may_allow( array $op ): bool {
+		return ! is_multisite() || ! $op['has_vendor_code'] || is_super_admin();
+	}
+
+	/**
 	 * Validated operation list and their definitions for delivery.
 	 *
 	 * @param string[] $operations Requested names.
@@ -912,7 +934,7 @@ final class Agent {
 
 		foreach ( array_values( array_unique( $operations ) ) as $name ) {
 			$op = $this->registry->get( (string) $name );
-			if ( ! $op ) {
+			if ( ! $op || ! self::may_allow( $op ) ) {
 				return new WP_Error( 'unknown_operation', __( 'This site no longer offers one of the requested actions.', 'trustedlogin' ) );
 			}
 			$map[ $name ]  = $op['hash'];
@@ -945,6 +967,8 @@ final class Agent {
 				'description' => (string) $op['description'],
 				'hash'        => $hash,
 				'label'       => (string) $op['label'],
+				'origin'      => (string) $op['origin'],
+				'reads'       => $op['reads'],
 				'sensitive'   => $op['sensitive'],
 				'warning'     => (string) $op['warning'],
 			);

@@ -24,7 +24,7 @@ call_user_func(
 		$error  = 'Give the folder of your plugin, such as your-plugin.';
 
 		if ( preg_match( '/^\w[\w.-]*$/D', basename( $plugin ) ) && is_dir( $folder ) ) {
-			foreach ( array( 'LogCleaner', 'SecretName', 'Draft' ) as $name ) {
+			foreach ( array( 'LogCleaner', 'SecretName', 'CustomCode', 'Draft' ) as $name ) {
 				if ( ! class_exists( 'TrustedLogin\Agent\\' . $name ) ) {
 					require __DIR__ . '/../src/Agent/' . $name . '.php';
 				}

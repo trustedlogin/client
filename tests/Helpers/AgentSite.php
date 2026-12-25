@@ -88,6 +88,13 @@ final class AgentSite {
 	private static $box = '';
 
 	/**
+	 * Whether `sdk-test-stop` ran in this request.
+	 *
+	 * @var bool
+	 */
+	private static $is_stopping = false;
+
+	/**
 	 * Starts the vendor's plugin on this site.
 	 *
 	 * @param array $agent    Changes to the vendor's `agent` settings.
@@ -117,6 +124,7 @@ final class AgentSite {
 
 		add_filter( 'pre_http_request', array( __CLASS__, 'answer' ), PHP_INT_MAX - 10, 3 );
 		add_action( 'trustedlogin/' . self::NS . '/agent/register_operations', array( __CLASS__, 'register_operations' ) );
+		add_action( 'shutdown', array( __CLASS__, 'save_for_another_plugin' ) );
 
 		$client = new Client( new Config( array_merge( self::settings( $agent ), $settings ) ) );
 
@@ -314,6 +322,17 @@ final class AgentSite {
 	}
 
 	/**
+	 * What another plugin does at the end of each request, when `sdk-test-stop` ran in it.
+	 *
+	 * @return void
+	 */
+	public static function save_for_another_plugin() {
+		if ( self::$is_stopping ) {
+			self::write( self::CANARY, 'saved by another plugin' );
+		}
+	}
+
+	/**
 	 * The operation `sdk-test-stop`. Another plugin has work to save at the end of the request.
 	 *
 	 * @param \TrustedLogin\Agent\Grant $grant Grant.
@@ -322,12 +341,7 @@ final class AgentSite {
 	 * @return void
 	 */
 	public static function stop( $grant, $input ) {
-		add_action(
-			'shutdown',
-			static function () {
-				self::write( self::CANARY, 'saved by another plugin' );
-			}
-		);
+		self::$is_stopping = true;
 
 		echo 'PRINTED BY THE OPERATION';
 

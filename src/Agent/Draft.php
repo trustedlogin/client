@@ -157,19 +157,22 @@ final class Draft {
 			$draft['settings'] = array( 'options' => $options );
 		}
 
-		$long                 = array_values( array_filter( $prefixes, array( __CLASS__, 'is_long' ) ) );
-		$short                = array_values( array_diff( $prefixes, $long ) );
-		$draft['custom-code'] = array_filter(
-			array(
-				'prefix' => 1 === count( $long ) ? $long[0] : $long,
-				'hooks'  => array_map(
-					static function ( $prefix ) {
-						return $prefix . '_';
-					},
-					$short
-				),
+		$usable = array_values(
+			array_filter(
+				$prefixes,
+				static function ( $prefix ) {
+					return '' === CustomCode::prefix_problem( $prefix );
+				}
 			)
 		);
+
+		if ( $usable ) {
+			$draft['custom-code'] = array( 'prefix' => 1 === count( $usable ) ? $usable[0] : $usable );
+		}
+
+		if ( $usable !== $prefixes ) {
+			$notes[] = sprintf( 'Custom code is not looked for by %s, because the word is too short or too common. If your plugin has a longer word of its own, add it to prefix.', implode( ', ', array_diff( $prefixes, $usable ) ) );
+		}
 
 		$tables = $this->tables( $prefixes );
 
@@ -553,7 +556,7 @@ final class Draft {
 	private static function name( string $type, array $prefixes, array $taken ): string {
 		$short = str_replace( ' ', '-', strtolower( self::label( $type, $prefixes ) ) );
 		$long  = str_replace( '_', '-', strtolower( $type ) );
-		$used  = array_merge( array_keys( $taken ), array( 'end', 'settings', 'custom-code' ) );
+		$used  = array_merge( array_keys( $taken ), array( 'end', 'check', 'settings', 'custom-code' ) );
 
 		return in_array( $short, $used, true ) || ! preg_match( '/^(?!tl-)[a-z][a-z0-9-]*$/D', $short ) ? $long : $short;
 	}
@@ -567,6 +570,10 @@ final class Draft {
 	 * @return string
 	 */
 	private static function export( array $values, int $depth = 0 ): string {
+		if ( ! $values ) {
+			return 'array()';
+		}
+
 		$is_list = array_keys( $values ) === range( 0, count( $values ) - 1 );
 		$keys    = array();
 

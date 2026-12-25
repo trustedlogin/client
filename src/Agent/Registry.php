@@ -36,6 +36,25 @@ final class Registry {
 	 */
 	const CREDENTIAL_NAMES = array( 'password', 'pwd', 'secret', 'token', 'apikey', 'privatekey', 'licensekey' );
 
+	/**
+	 * What a vendor can give an operation. Other names are refused: a later
+	 * version can add one that changes what the customer allows, and this one
+	 * may not register such an operation as if the name were not there.
+	 */
+	const ARGUMENTS = array( 'label', 'description', 'input_schema', 'output_schema', 'permission', 'execute', 'deadline_seconds', 'max_output_bytes', 'sensitive', 'warning' );
+
+	/**
+	 * Names that calls use for something else.
+	 */
+	const RESERVED = array( 'end', 'check' );
+
+	/**
+	 * Who made an operation: the SDK, the SDK from what the vendor described, or the vendor.
+	 */
+	const OF_SDK    = 'sdk';
+	const DESCRIBED = 'described';
+	const OF_VENDOR = 'vendor';
+
 	const TYPES = array( 'string', 'integer', 'number', 'boolean', 'null', 'array', 'object' );
 
 	/**
@@ -86,6 +105,13 @@ final class Registry {
 	private $logging;
 
 	/**
+	 * Versions of the vendor's code.
+	 *
+	 * @var Implementation
+	 */
+	private $implementation;
+
+	/**
 	 * Constructor.
 	 *
 	 * @param string       $ns       Namespace.
@@ -96,6 +122,8 @@ final class Registry {
 		$this->ns       = $ns;
 		$this->builtins = $builtins;
 		$this->logging  = $logging;
+
+		$this->implementation = new Implementation();
 	}
 
 	/**
@@ -206,15 +234,31 @@ final class Registry {
 	 * @return true|WP_Error
 	 */
 	public function register( string $name, array $args, bool $builtin = false ) {
-		$result = $this->validate( $name, $args, $builtin );
+		return $this->add( $name, $args, $builtin ? self::OF_SDK : self::OF_VENDOR );
+	}
+
+	/**
+	 * Adds an operation of the SDK or the vendor.
+	 *
+	 * @param string $name   Name.
+	 * @param array  $args   Arguments.
+	 * @param string $origin Who made it.
+	 *
+	 * @return true|WP_Error
+	 */
+	private function add( string $name, array $args, string $origin ) {
+		$result = $this->validate( $name, $args, $origin );
 
 		if ( is_wp_error( $result ) ) {
-			return $builtin ? $this->keep_error( $name, $result ) : $this->refuse( $name, $result );
+			return self::OF_SDK === $origin ? $this->keep_error( $name, $result ) : $this->refuse( $name, $result );
 		}
 
+		$code = self::OF_VENDOR === $origin ? array( $result['permission'], $result['execute'] ) : $result['vendor_code'];
+
 		$result['name']            = $name;
-		$result['builtin']         = $builtin;
-		$result['hash']            = self::hash( $name, $result['input_schema'], $result['output_schema'], $result['sensitive'] );
+		$result['origin']          = $origin;
+		$result['has_vendor_code'] = (bool) $code;
+		$result['hash']            = self::hash( $name, $result['input_schema'], $result['output_schema'], $result['sensitive'], $this->implementation->version( $code ) );
 		$this->operations[ $name ] = $result;
 
 		return true;
@@ -236,7 +280,7 @@ final class Registry {
 		}
 
 		foreach ( $definitions as $key => $definition ) {
-			$added = $this->register( (string) $key, $definition );
+			$added = $this->add( (string) $key, $definition, self::DESCRIBED );
 
 			if ( is_wp_error( $added ) ) {
 				return $added;
@@ -279,21 +323,27 @@ final class Registry {
 	/**
 	 * Validates registration arguments and fills defaults.
 	 *
-	 * @param string $name    Name.
-	 * @param array  $args    Arguments.
-	 * @param bool   $builtin Whether the SDK registers it.
+	 * @param string $name   Name.
+	 * @param array  $args   Arguments.
+	 * @param string $origin Who made it.
 	 *
 	 * @return array|WP_Error
 	 */
-	private function validate( string $name, array $args, bool $builtin ) {
+	private function validate( string $name, array $args, string $origin ) {
 		// The Connector refuses the whole grant when it holds a name that starts
 		// with a hyphen or that PHP reads as a number.
 		if ( ! preg_match( '/^(?=.*[a-z])[a-z0-9][a-z0-9-]{0,63}$/D', $name ) ) {
 			return new WP_Error( 'invalid_name', 'Operation names are 1 to 64 characters of a-z, 0-9 and -. They start with a letter or a digit and hold at least one letter.' );
 		}
 
-		if ( ! $builtin && ( 'end' === $name || 0 === strpos( $name, 'tl-' ) ) ) {
+		if ( self::OF_SDK !== $origin && ( in_array( $name, self::RESERVED, true ) || 0 === strpos( $name, 'tl-' ) ) ) {
 			return new WP_Error( 'reserved_name', 'This operation name is reserved.' );
+		}
+
+		$unknown = self::OF_VENDOR === $origin ? array_diff( array_keys( $args ), self::ARGUMENTS ) : array();
+
+		if ( $unknown ) {
+			return new WP_Error( 'unknown_argument', sprintf( 'An operation has no use for `%s`. It can have: %s.', implode( '`, `', $unknown ), implode( ', ', self::ARGUMENTS ) ) );
 		}
 
 		if ( isset( $this->operations[ $name ] ) ) {
@@ -311,12 +361,16 @@ final class Registry {
 				'execute'          => null,
 				'deadline_seconds' => 10,
 				'max_output_bytes' => 65536,
-				'sensitive'        => false,
+				'sensitive'        => true,
 				'warning'          => '',
-				// What it reads, in words, when the description does not have all of it.
-				'names'            => array(),
+				// What it reads, by the names in the database: `of` is the type of the objects, and `fields` has a text for each name.
+				'reads'            => array(),
+				// Functions of the vendor that an operation of the SDK calls.
+				'vendor_code'      => array(),
+				// Says how much it finds on this site now.
+				'finds'            => null,
 				// The warnings of the SDK say what the Grant page says once above all of them.
-				'has_own_warning'  => ! $builtin,
+				'has_own_warning'  => self::OF_VENDOR === $origin,
 			)
 		);
 
@@ -350,7 +404,8 @@ final class Registry {
 
 		$args['deadline_seconds'] = $deadline;
 		$args['max_output_bytes'] = max( 1, min( self::MAX_OUTPUT_BYTES, (int) $args['max_output_bytes'] ) );
-		$args['sensitive']        = (bool) $args['sensitive'];
+		// Only the SDK can say that its own operation is not. Nobody checked the vendor's.
+		$args['sensitive'] = self::OF_SDK !== $origin || (bool) $args['sensitive'];
 
 		return $args;
 	}
@@ -419,7 +474,8 @@ final class Registry {
 
 	/**
 	 * Hash of an operation's identity: SHA-256 of canonical JSON of name,
-	 * schemas and whether it is sensitive. The customer allowed that. Text for
+	 * schemas, whether it is sensitive, and the version of the vendor's code
+	 * that it runs. The customer allowed that. Text for
 	 * people is left out: the grant is made in the language of the person who
 	 * allows it, and a call is checked in the language of the site.
 	 *
@@ -427,11 +483,13 @@ final class Registry {
 	 * @param array  $input        Input schema.
 	 * @param array  $output       Output schema.
 	 * @param bool   $is_sensitive Whether it is sensitive.
+	 * @param string $version      Version of the vendor's code that it runs, see {@see Implementation}. Empty for none.
 	 *
 	 * @return string
 	 */
-	public static function hash( string $name, array $input, array $output, bool $is_sensitive = false ): string {
+	public static function hash( string $name, array $input, array $output, bool $is_sensitive = false, string $version = '' ): string {
 		$doc                = new \stdClass();
+		$doc->code          = $version;
 		$doc->input_schema  = Codec::schema_value( $input, self::TEXT_KEYWORDS );
 		$doc->name          = $name;
 		$doc->output_schema = Codec::schema_value( $output, self::TEXT_KEYWORDS );
@@ -542,7 +600,7 @@ final class Registry {
 
 		$value = self::prune( $result, $op['output_schema'] );
 
-		if ( self::holds_secret( $value, Secrets::forms( Secrets::site() ) ) ) {
+		if ( self::holds_secret( $value, Secrets::forms( Secrets::for_results() ) ) ) {
 			return new WP_Error( 'withheld_secret', 'The operation output contains a secret of this site.' );
 		}
 
