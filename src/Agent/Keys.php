@@ -37,6 +37,14 @@ final class Keys {
 	/** At most one refresh per namespace in this many seconds. */
 	const GATE_SECONDS = 30;
 
+	const KNOWN_STATUSES = array( 'active', 'retired', 'revoked' );
+
+	/** Status of a key whose status in the list is not known to this version. It allows no call and ends no grant. */
+	const UNKNOWN = 'unknown';
+
+	/** Type of a key that names none. */
+	const TYPE = 'ed25519';
+
 	/** Whole-chain fetch budget in seconds. */
 	const FETCH_BUDGET = 3.0;
 
@@ -175,7 +183,10 @@ final class Keys {
 	}
 
 	/**
-	 * Validates a key list document.
+	 * Validates a key list document. The vendor's site can be newer than this
+	 * SDK, so names it adds to the list are ignored, a key of another type is
+	 * skipped, and one with another status is kept as unknown. An entry of a
+	 * kind that this version knows has to be right.
 	 *
 	 * @param string $body JSON.
 	 * @param int    $now  Current time.
@@ -195,25 +206,39 @@ final class Keys {
 			return new WP_Error( 'key_list_stale', 'The vendor key list is too old or dated in the future.' );
 		}
 
-		$keys = array();
+		$keys      = array();
+		$is_usable = false;
 
 		foreach ( $data['keys'] as $key ) {
-			if ( ! is_array( $key ) || ! isset( $key['id'], $key['public_key'], $key['status'] ) ) {
+			if ( ! is_array( $key ) || ! isset( $key['status'] ) || ! is_string( $key['status'] ) ) {
 				return new WP_Error( 'key_list_invalid', 'The vendor key list is not valid.' );
 			}
 
-			if ( ! Codec::is_hex( $key['id'], 16 ) || ! Codec::is_hex( $key['public_key'], 64 ) || ! in_array( $key['status'], array( 'active', 'retired', 'revoked' ), true ) ) {
+			if ( self::TYPE !== ( $key['type'] ?? self::TYPE ) ) {
+				continue;
+			}
+
+			$is_known = in_array( $key['status'], self::KNOWN_STATUSES, true );
+			$is_right = isset( $key['id'], $key['public_key'] )
+				&& Codec::is_hex( $key['id'], 16 )
+				&& Codec::is_hex( $key['public_key'], 64 )
+				&& Codec::key_id( (string) hex2bin( $key['public_key'] ) ) === $key['id'];
+
+			if ( $is_known && ! $is_right ) {
 				return new WP_Error( 'key_list_invalid', 'The vendor key list is not valid.' );
 			}
 
-			if ( Codec::key_id( (string) hex2bin( $key['public_key'] ) ) !== $key['id'] ) {
-				return new WP_Error( 'key_list_invalid', 'The vendor key list is not valid.' );
+			if ( $is_right ) {
+				$is_usable          = $is_usable || $is_known;
+				$keys[ $key['id'] ] = array(
+					'public_key' => $key['public_key'],
+					'status'     => $is_known ? $key['status'] : self::UNKNOWN,
+				);
 			}
+		}
 
-			$keys[ $key['id'] ] = array(
-				'public_key' => $key['public_key'],
-				'status'     => $key['status'],
-			);
+		if ( ! $is_usable ) {
+			return new WP_Error( 'key_list_invalid', 'The vendor key list has no key that this site can use.' );
 		}
 
 		return array(
@@ -280,7 +305,7 @@ final class Keys {
 	}
 
 	/**
-	 * Status of a pinned key in a list: active, retired, revoked or missing.
+	 * Status of a pinned key in a list: active, retired, revoked, unknown or missing.
 	 *
 	 * @param array  $key_list    List.
 	 * @param string $key_id  Key id.

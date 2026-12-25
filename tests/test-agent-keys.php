@@ -277,8 +277,44 @@ class TrustedLoginAgentKeysTest extends AgentTestCase {
 			'the ID of another key'         => array( array(), array( 'id' => '0123456789abcdef' ) ),
 			'a key that is not hexadecimal' => array( array(), array( 'public_key' => str_repeat( 'z', 64 ) ) ),
 			'a key that is too long'        => array( array(), array( 'public_key' => str_repeat( 'ab', 33 ) ) ),
-			'a status nobody knows'         => array( array(), array( 'status' => 'trusted' ) ),
+			'a status that is a list'       => array( array(), array( 'status' => array( 'active' ) ) ),
+			'only a status nobody knows'    => array( array(), array( 'status' => 'trusted' ) ),
+			'only a type nobody knows'      => array( array(), array( 'type' => 'ml-dsa' ) ),
+			'an empty list'                 => array( array( 'keys' => array() ) ),
 		);
+	}
+
+	public function test_what_a_newer_vendor_site_adds_to_the_list_is_skipped() {
+		$known = json_decode( $this->key_list(), true )['keys'][0];
+		$other = self::new_key();
+		$later = array(
+			'id'         => $other['id'],
+			'public_key' => $other['public_key'],
+			'status'     => 'suspended',
+		);
+		$list  = Keys::parse(
+			$this->key_list(
+				array(
+					'max_handle_version' => 2,
+					'keys'               => array(
+						array( 'status' => 'suspended' ),
+						array(
+							'id'     => 'x',
+							'status' => 'active',
+							'type'   => 'ml-dsa',
+						),
+						$later,
+						$known + array( 'type' => 'ed25519', 'since' => 1 ),
+					),
+				)
+			),
+			time()
+		);
+
+		$this->assertSame( array( $other['id'], $this->key['id'] ), array_map( 'strval', array_keys( $list['keys'] ) ) );
+		$this->assertSame( 'active', Keys::status( $list, $this->key['id'], $this->key['public_key'] ) );
+		$this->assertSame( Keys::UNKNOWN, Keys::status( $list, $other['id'], $other['public_key'] ), 'Not missing, which would end its grants.' );
+		$this->assertSame( array( 'generated_at', 'keys' ), array_keys( $list ) );
 	}
 
 	/**
