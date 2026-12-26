@@ -668,7 +668,7 @@ final class CodeCleaner {
 	private static function text( string $text ): string {
 		// The value of a form field that is named like a credential.
 		$text = self::swap(
-			'~<(?:input|textarea|meta|option|data)\b[^>]*+>~i',
+			'~<(?:input|(textarea)|meta|option|data)\b[^>]*+>(?(1)[^<]*+)~i',
 			static function ( $m ) {
 				$is_private = false;
 
@@ -676,7 +676,24 @@ final class CodeCleaner {
 					$is_private = (bool) array_filter( $names[1], array( SecretName::class, 'matches' ) );
 				}
 
-				return $is_private ? self::swap( '~(\b(?:value|content)\s*+=\s*+)(\\\\*+)(["\'])(?!\s*+<\?)[^"\'\\\\]*+\2\3~i', '$1$2$3' . self::REDACTED . '$2$3', $m[0] ) : $m[0];
+				if ( ! $is_private ) {
+					return $m[0];
+				}
+
+				if ( ! empty( $m[1] ) ) {
+					$tag = substr( $m[0], 0, strpos( $m[0], '>' ) + 1 );
+					// The quote that ends the text in the code is not part of the value.
+					preg_match( '~^(.*?)(\\\\*+["\']?\s*+)$~Ds', substr( $m[0], strlen( $tag ) ), $body );
+
+					$is_open = preg_match( '~^\s*+(?:%(?:\d++\$)?+s|\{?\$[\w>\[\]{}-]++)?+\s*+$~D', $body[1] );
+
+					return $tag . ( $is_open ? $body[1] : self::REDACTED ) . $body[2];
+				}
+
+				$tag = self::swap( '~(\b(?:value|content)\s*+=\s*+)(\\\\*+)(["\'])(?!\s*+<\?)[^"\'\\\\]*+\2\3~i', '$1$2$3' . self::REDACTED . '$2$3', $m[0] );
+
+				// HTML also takes a value without quotes.
+				return self::swap( '~(\b(?:value|content)\s*+=\s*+)(?![\\\\"\'\s{$%<\[])[^\s>"\'\\\\]++~i', '$1' . self::REDACTED, $tag );
 			},
 			$text
 		);

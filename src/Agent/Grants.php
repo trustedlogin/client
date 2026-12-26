@@ -537,7 +537,8 @@ final class Grants {
 		$this->ledger->write(
 			$id,
 			$kind,
-			$kind . ':' . $epoch,
+			// Only the request that made the change gets here. Another change can follow at once and raise the epoch before it is read.
+			$kind . ':' . $epoch . ':' . Codec::random_id(),
 			array_merge(
 				self::person( $user_id ),
 				array(
@@ -623,5 +624,21 @@ final class Grants {
 		$table = $this->table();
 
 		return 1 === $wpdb->query( $wpdb->prepare( "UPDATE {$table} SET end_emailed = 1 WHERE id = %s AND status = 'ended' AND end_emailed = 0", $id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Agent table.
+	}
+
+	/**
+	 * Gives the claim of an end email back when the site could not send it, so
+	 * a later pass tries again. After three days nobody waits for it.
+	 *
+	 * @param string $id Grant.
+	 *
+	 * @return void
+	 */
+	public function retry_email( string $id ): void {
+		global $wpdb;
+
+		$table = $this->table();
+
+		$wpdb->query( $wpdb->prepare( "UPDATE {$table} SET end_emailed = 0 WHERE id = %s AND status = 'ended' AND ended_at > %d", $id, time() - 3 * DAY_IN_SECONDS ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Agent table.
 	}
 }

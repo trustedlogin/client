@@ -258,7 +258,7 @@ final class Registry {
 		$result['name']            = $name;
 		$result['origin']          = $origin;
 		$result['has_vendor_code'] = (bool) $code;
-		$result['hash']            = self::hash( $name, $result['input_schema'], $result['output_schema'], $result['sensitive'], $this->implementation->version( $code ) );
+		$result['hash']            = self::hash( $name, $result['input_schema'], $result['output_schema'], $result['sensitive'], trim( $this->implementation->version( $code ) . ' ' . $result['selection'] ) );
 		$this->operations[ $name ] = $result;
 
 		return true;
@@ -365,6 +365,8 @@ final class Registry {
 				'warning'          => '',
 				// What it reads, by the names in the database: `of` is the type of the objects, and `fields` has a text for each name.
 				'reads'            => array(),
+				// Tells apart two lists of names that read the same with a dot between them, see Fields::selection().
+				'selection'        => '',
 				// Functions of the vendor that an operation of the SDK calls.
 				'vendor_code'      => array(),
 				// Says how much it finds on this site now.
@@ -483,7 +485,8 @@ final class Registry {
 	 * @param array  $input        Input schema.
 	 * @param array  $output       Output schema.
 	 * @param bool   $is_sensitive Whether it is sensitive.
-	 * @param string $version      Version of the vendor's code that it runs, see {@see Implementation}. Empty for none.
+	 * @param string $version      Version of the vendor's code that it runs, see {@see Implementation}, and what
+	 *                             {@see Fields::selection()} adds. Empty for none.
 	 *
 	 * @return string
 	 */
@@ -624,7 +627,7 @@ final class Registry {
 	}
 
 	/**
-	 * Whether any string or key in a value contains one of the secrets.
+	 * Whether any string, number or key in a value contains one of the secrets.
 	 *
 	 * @param mixed    $value   Value.
 	 * @param string[] $secrets Secrets.
@@ -636,9 +639,10 @@ final class Registry {
 			return false;
 		}
 
-		if ( is_string( $value ) ) {
+		// A password of digits is also one when a plugin stored it as a number.
+		if ( is_string( $value ) || is_int( $value ) || is_float( $value ) ) {
 			foreach ( $secrets as $secret ) {
-				if ( false !== strpos( $value, $secret ) ) {
+				if ( false !== strpos( (string) $value, $secret ) ) {
 					return true;
 				}
 			}

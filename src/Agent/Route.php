@@ -392,7 +392,23 @@ final class Route {
 			return $this->deny( $code );
 		}
 
-		// 7a. Run check-in. The first call of each run on a grant made with
+		// 7a. Slot, and whether the grant has calls left. A run that finds
+		// neither does nothing here, so it does not check in.
+		$slot = $this->claim_slot( $grant['id'], $now );
+
+		if ( 0 === $slot ) {
+			$this->abort_admission();
+			return $this->deny( 'busy' );
+		}
+
+		$this->ctx['slot'] = $slot;
+
+		if ( (int) $grant['call_count'] >= (int) $grant['call_cap'] ) {
+			$this->abort_admission();
+			return $this->deny( self::code_for( $this->agent->grants()->get( $grant['id'] ), 'cap_reached' ) );
+		}
+
+		// 8. Run check-in. The first call of each run on a grant made with
 		// support access that can go ahead checks the run in with the
 		// TrustedLogin service, so the service counts it as one support login.
 		// Until that succeeds, the run's calls are refused.
@@ -407,16 +423,6 @@ final class Route {
 			// The operation keeps its full deadline after waiting on the service.
 			$wpdb->query( $wpdb->prepare( "UPDATE {$storage->table( 'admissions' )} SET deadline_at = %d WHERE id = %s AND state = 'running'", time() + $this->deadline_for( $operation ), $this->ctx['admission_id'] ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Agent table.
 		}
-
-		// 8. Slot.
-		$slot = $this->claim_slot( $grant['id'], $now );
-
-		if ( 0 === $slot ) {
-			$this->abort_admission();
-			return $this->deny( 'busy' );
-		}
-
-		$this->ctx['slot'] = $slot;
 
 		// 9. Charge, once, in one statement.
 		$minute = (int) floor( $now / 60 );

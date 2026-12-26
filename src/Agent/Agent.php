@@ -561,8 +561,11 @@ final class Agent {
 			/* translators: %s: page address. */
 			$lines[] = sprintf( __( 'Every call is listed in the call log on the support access page: %s', 'trustedlogin' ), $this->screen->page_url() );
 
-			wp_mail( $to, $subject, implode( "\n\n", $lines ) );
-			++$sent;
+			if ( wp_mail( $to, $subject, implode( "\n\n", $lines ) ) ) {
+				++$sent;
+			} else {
+				$this->grants->retry_email( (string) $row['id'] );
+			}
 		}
 
 		return $sent;

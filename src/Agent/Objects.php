@@ -98,6 +98,7 @@ final class Objects {
 					'of'     => $is_post_type ? $type : '',
 					'fields' => $fields->texts(),
 				),
+				'selection'        => $fields->selection(),
 				'vendor_code'      => $is_post_type ? array() : array( $args['list'], $args['read'] ),
 				'input_schema'     => array(
 					'type'                 => 'object',
@@ -181,6 +182,7 @@ final class Objects {
 				/* translators: %s: names of settings. */
 				'description'      => sprintf( __( 'These settings: %s.', 'trustedlogin' ), $fields->summary() ) . ' ' . self::about_others(),
 				'reads'            => array( 'fields' => $fields->texts() ),
+				'selection'        => $fields->selection(),
 				'vendor_code'      => null === $read ? array() : array( $read ),
 				'input_schema'     => array(),
 				'output_schema'    => array(

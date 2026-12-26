@@ -393,6 +393,18 @@ class TrustedLoginAgentSiteHealthTest extends AgentTestCase {
 		$this->assertSame( '[redacted]', $core['extra_secret'] );
 	}
 
+	public function test_a_label_of_wordpress_that_a_plugin_changed_is_cleaned_like_the_plugins_own() {
+		add_filter(
+			'debug_information',
+			static function ( $info ) {
+				$info['wp-server']['label'] = 'Server of jane@customer.example';
+				return $info;
+			}
+		);
+
+		$this->assertStringNotContainsString( 'jane@', (string) wp_json_encode( $this->run_report() ) );
+	}
+
 	public function test_a_plugin_can_not_show_what_wordpress_marked_as_private() {
 		add_filter(
 			'debug_information',

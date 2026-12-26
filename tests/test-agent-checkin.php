@@ -8,6 +8,7 @@
 use TrustedLogin\Agent\Codec;
 use TrustedLogin\Agent\Keys;
 use TrustedLogin\Agent\Registry;
+use TrustedLogin\Agent\Route;
 use TrustedLogin\Tests\Helpers\AgentSite;
 use TrustedLogin\Tests\Helpers\AgentTestCase;
 
@@ -113,6 +114,74 @@ class TrustedLoginAgentCheckInTest extends AgentTestCase {
 		$this->assertCount( 1, $events );
 		$this->assertSame( $run, $events[0]['run_id'] );
 		$this->assertSame( 'Vendor Admin', $events[0]['actor_approved_by'] );
+	}
+
+	/**
+	 * Calls of an earlier run can still have both places when the next run starts.
+	 */
+	public function test_a_run_that_finds_no_place_does_not_check_in() {
+		global $wpdb;
+
+		$slots = $this->agent->storage()->table( 'slots' );
+		$run   = $this->start_run();
+
+		foreach ( Route::SLOTS as $slot ) {
+			$id = Codec::random_id();
+			$wpdb->insert(
+				$this->agent->storage()->table( 'admissions' ),
+				array(
+					'id'          => $id,
+					'grant_id'    => $this->grant['id'],
+					'nonce_key'   => 'test:' . $id,
+					'epoch'       => 1,
+					'admitted_at' => time(),
+					'deadline_at' => time() + 60,
+					'charged'     => 1,
+				)
+			);
+			$wpdb->update( $slots, array( 'holder' => $id ), array( 'grant_id' => $this->grant['id'], 'slot' => $slot ) );
+		}
+
+		$this->assert_refused( 429, 'busy', AgentSite::call( $this->sign_for_run( $run ) ) );
+		$this->assert_counted( 0, 0 );
+
+		$wpdb->update( $slots, array( 'holder' => '' ), array( 'grant_id' => $this->grant['id'] ) );
+		$this->assertSame( 200, AgentSite::call( $this->sign_for_run( $run ) )[0] );
+		$this->assert_counted( 1, 1 );
+	}
+
+	/**
+	 * The last call of a grant can still run when the next run starts. That run can do nothing on this grant.
+	 */
+	public function test_a_run_on_a_used_up_grant_does_not_check_in() {
+		global $wpdb;
+
+		$run = $this->start_run();
+		$id  = Codec::random_id();
+		$wpdb->insert(
+			$this->agent->storage()->table( 'admissions' ),
+			array(
+				'id'          => $id,
+				'grant_id'    => $this->grant['id'],
+				'nonce_key'   => 'test:' . $id,
+				'epoch'       => 1,
+				'admitted_at' => time(),
+				'deadline_at' => time() + 60,
+				'charged'     => 1,
+			)
+		);
+		$wpdb->query( $wpdb->prepare( "UPDATE {$this->agent->storage()->table( 'grants' )} SET call_count = call_cap WHERE id = %s", $this->grant['id'] ) );
+
+		$this->assert_refused( 429, 'cap_reached', AgentSite::call( $this->sign_for_run( $run ) ) );
+		$this->assert_counted( 0, 0 );
+	}
+
+	public function test_a_failed_check_in_gives_its_place_back() {
+		global $wpdb;
+
+		AgentSite::write( AgentSite::CHECKIN_REFUSED, 'run_not_held' );
+		$this->assert_refused( 409, 'run_not_held', AgentSite::call( $this->sign_for_run( $this->start_run() ) ) );
+		$this->assertSame( '0', $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$this->agent->storage()->table( 'slots' )} WHERE grant_id = %s AND holder <> ''", $this->grant['id'] ) ) );
 	}
 
 	/**

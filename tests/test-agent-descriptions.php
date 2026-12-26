@@ -478,6 +478,16 @@ class TrustedLoginAgentDescriptionsTest extends AgentTestCase {
 		$this->assertSame( array( 'currency' => 'EUR' ), $this->values( $this->run_action( 'own-settings' ) ) );
 	}
 
+	/**
+	 * The name of an option can have dots in it.
+	 */
+	public function test_an_option_whose_whole_name_is_one_of_a_credential_is_redacted() {
+		update_option( 'acme.api_key.value', 'plain words' );
+		$this->describe( 'dots', array( 'options' => array( 'acme.api_key.value' ) ) );
+
+		$this->assertSame( array( 'acme.api_key.value' => '[redacted]' ), $this->values( $this->run_action( 'dots' ) ) );
+	}
+
 	public function test_a_number_that_json_does_not_have_is_null() {
 		update_option( 'acme_ratio', INF );
 		update_option( 'acme_sizes', array( 'a' => NAN, 'b' => 1.5 ) );
@@ -555,6 +565,8 @@ class TrustedLoginAgentDescriptionsTest extends AgentTestCase {
 		$this->assertSame( $hash( $settings( array( 'a' ) ) ), $hash( $settings( array( 'a' ) ) ) );
 		$this->assertNotSame( $hash( $settings( array( 'a' ) ) ), $hash( $settings( array( 'a', 'b' ) ) ) );
 		$this->assertNotSame( $hash( $settings( array( 'a' => array( 'x' ) ) ) ), $hash( $settings( array( 'a' => array( 'x', 'y' ) ) ) ) );
+		$this->assertNotSame( $hash( $settings( array( 'a.x' ) ) ), $hash( $settings( array( 'a' => array( 'x' ) ) ) ), 'An option with a dot in its name is another one.' );
+		$this->assertSame( $hash( $settings( array( 'a.x' ) ) ), $hash( $settings( array( 'a.x' => 'Text for the customer' ) ) ), 'A text is no change.' );
 		$this->assertNotSame( $hash( $objects( 'acme_form' ) ), $hash( $objects( 'page' ) ) );
 
 		$searches = array(

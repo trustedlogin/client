@@ -93,6 +93,12 @@ class TrustedLoginAgentCodeCleaningTest extends AgentTestCase {
 
 	public function test_other_private_text_is_taken_out() {
 		$code = array(
+			"\$x = '<input name=\"api_key\" value=abcd-1234>';" => "\$x = '<input name=\"api_key\" value=[redacted]>';",
+			"\$x = '<input value=abcd-1234 name=api_key />';" => "\$x = '<input value=[redacted] name=api_key />';",
+			"\$x = '<input name=\"color\" value=blue>';"  => "\$x = '<input name=\"color\" value=blue>';",
+			"\$x = '<textarea name=\"api_key\" rows=\"2\">abcd-1234 efgh</textarea><b>x</b>';" => "\$x = '<textarea name=\"api_key\" rows=\"2\">[redacted]</textarea><b>x</b>';",
+			"\$x = '<textarea name=\"note\">Hello you</textarea>';" => "\$x = '<textarea name=\"note\">Hello you</textarea>';",
+			"\$x = '<textarea name=\"api_key\">' . \$key . '</textarea>';" => "\$x = '<textarea name=\"api_key\">' . \$key . '</textarea>';",
 			"\$x = 'x7Kp9LmQ2vRt5WzNa';"                => "\$x = '[redacted]';",
 			"\$x = '3f2504e0-4f89-11d3-9a0c-0305e82c3301';" => "\$x = '[redacted]';",
 			"\$x = 'AIza" . "SyA1234567890abcdefghijklmnopqrstuv';" => "\$x = '[redacted]';",

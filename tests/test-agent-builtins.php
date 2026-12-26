@@ -570,6 +570,26 @@ class TrustedLoginAgentBuiltinsTest extends AgentTestCase {
 		$this->assertIsArray( Registry::prepare_output( $operation, array( 'a' => 'q3/Wm' ) ) );
 	}
 
+	public function test_output_with_a_secret_of_digits_is_withheld_also_as_a_number() {
+		$name = is_multisite() ? 'update_site_option' : 'update_option';
+		$name( 'secure_auth_salt', '73162548' );
+
+		$operation = array(
+			'output_schema'    => array(
+				'type'                 => 'object',
+				'additionalProperties' => false,
+				'properties'           => array( 'n' => array( 'type' => 'number' ) ),
+			),
+			'max_output_bytes' => 1000,
+		);
+
+		foreach ( array( 73162548, 73162548.0, 173162548 ) as $number ) {
+			$this->assertWPError( Registry::prepare_output( $operation, array( 'n' => $number ) ) );
+		}
+
+		$this->assertIsArray( Registry::prepare_output( $operation, array( 'n' => 7316254 ) ) );
+	}
+
 	public function test_output_must_match_the_schema_and_the_size_limit() {
 		$operation = array(
 			'output_schema'    => $this->definition()['output_schema'],

@@ -155,6 +155,33 @@ final class Fields {
 	}
 
 	/**
+	 * What tells this list from another one with the same {@see self::flat()}:
+	 * `acme.note` can be one option, or the key `note` of the option `acme`.
+	 *
+	 * @return string Empty when no name has a dot in it.
+	 */
+	public function selection(): string {
+		return self::has_dot( $this->names ) ? (string) wp_json_encode( $this->names ) : '';
+	}
+
+	/**
+	 * Whether a name in a part of the list has a dot in it.
+	 *
+	 * @param array $names Part of the list.
+	 *
+	 * @return bool
+	 */
+	private static function has_dot( array $names ): bool {
+		foreach ( $names as $name => $inner ) {
+			if ( false !== strpos( (string) $name, '.' ) || ( $inner && self::has_dot( $inner ) ) ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
 	 * Whether only some keys are read of one of the names.
 	 *
 	 * @return bool
@@ -270,7 +297,7 @@ final class Fields {
 				$inner = array();
 			}
 
-			$this->pick( (string) $name, $value, $inner, SecretName::NO, $result, $bytes );
+			$this->pick( (string) $name, (string) $name, $value, $inner, SecretName::NO, $result, $bytes );
 		}
 
 		return $result;
@@ -291,6 +318,7 @@ final class Fields {
 	 * Adds a value, or the listed parts of it, to the result.
 	 *
 	 * @param string     $name   Name, with the names above it.
+	 * @param string     $own    Name alone. It can have dots in it.
 	 * @param mixed      $value  Value.
 	 * @param array|null $inner  The parts to read. Null for all of it.
 	 * @param int        $grade  How sure it is that the value around it is a credential.
@@ -299,15 +327,14 @@ final class Fields {
 	 *
 	 * @return void
 	 */
-	private function pick( string $name, $value, ?array $inner, int $grade, array &$result, int &$bytes ): void {
-		$own   = substr( $name, (int) strrpos( '.' . $name, '.' ) );
+	private function pick( string $name, string $own, $value, ?array $inner, int $grade, array &$result, int &$bytes ): void {
 		$grade = max( SecretName::grade( $own ), SecretName::is_about( $own ) ? SecretName::NO : $grade );
 
 		if ( null !== $inner ) {
 			$value = self::to_array( $value );
 
 			foreach ( $inner as $key => $part ) {
-				$this->pick( $name . '.' . $key, $value[ $key ] ?? null, $part, $grade, $result, $bytes );
+				$this->pick( $name . '.' . $key, (string) $key, $value[ $key ] ?? null, $part, $grade, $result, $bytes );
 			}
 
 			foreach ( array_keys( array_diff_key( $value, $inner ) ) as $key ) {

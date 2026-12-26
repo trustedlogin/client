@@ -651,6 +651,67 @@ class TrustedLoginAgentEndingTest extends AgentTestCase {
 		return $this->agent->grants()->all()[0];
 	}
 
+	/**
+	 * The admin hears of the end also when the site could not send email at that moment.
+	 */
+	public function test_an_email_that_was_not_sent_is_tried_again_for_three_days() {
+		global $wpdb;
+
+		$this->grant = $this->grant_with_agent();
+		$grants = $this->agent->storage()->table( 'grants' );
+		$this->agent->grants()->end( $this->grant['id'], 'customer' );
+
+		$fail = static function () {
+			return false;
+		};
+		add_filter( 'pre_wp_mail', $fail, PHP_INT_MAX );
+		$this->assertSame( 0, $this->agent->send_end_emails() );
+		remove_filter( 'pre_wp_mail', $fail, PHP_INT_MAX );
+
+		$this->assertSame( 1, $this->agent->send_end_emails() );
+		$this->assertSame( 0, $this->agent->send_end_emails() );
+
+		$wpdb->query( $wpdb->prepare( "UPDATE {$grants} SET end_emailed = 0, ended_at = %d WHERE id = %s", time() - 4 * DAY_IN_SECONDS, $this->grant['id'] ) );
+		add_filter( 'pre_wp_mail', $fail, PHP_INT_MAX );
+		$this->assertSame( 0, $this->agent->send_end_emails() );
+		remove_filter( 'pre_wp_mail', $fail, PHP_INT_MAX );
+		$this->assertSame( 0, $this->agent->send_end_emails(), 'It is not tried for ever.' );
+	}
+
+	/**
+	 * Two administrators can press the buttons at the same moment.
+	 */
+	public function test_each_pause_has_its_line_in_the_log() {
+		$this->grant = $this->grant_with_agent();
+		$grants     = $this->agent->grants();
+		$raised     = false;
+		$is_reading = false;
+		$filter     = function ( $query ) use ( &$filter, &$raised, &$is_reading, $grants ) {
+			// The first pause reads the grant again to write its line. The other administrator resumes and pauses before that.
+			if ( ! $raised && ! $is_reading && 0 === strpos( $query, 'SELECT' ) ) {
+				$is_reading = true;
+				$is_paused  = 'paused' === $grants->get( $this->grant['id'] )['status'];
+				$is_reading = false;
+				if ( ! $is_paused ) {
+					return $query;
+				}
+				$raised = true;
+				remove_filter( 'query', $filter );
+				$grants->resume( $this->grant['id'], 1 );
+				$grants->pause( $this->grant['id'], 'second' );
+			}
+			return $query;
+		};
+		add_filter( 'query', $filter );
+		$grants->pause( $this->grant['id'], 'first' );
+		remove_filter( 'query', $filter );
+
+		$this->assertTrue( $raised );
+		$reasons = array_column( $this->events( $this->grant['id'], 'pause' ), 'result_status' );
+		sort( $reasons );
+		$this->assertSame( array( 'first', 'second' ), $reasons );
+	}
+
 	public function test_a_grant_that_fails_sends_no_email() {
 		$grant = $this->fail_to_grant();
 

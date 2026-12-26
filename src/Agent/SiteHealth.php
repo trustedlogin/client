@@ -138,9 +138,12 @@ final class SiteHealth {
 			}
 
 			$label = isset( $section['label'] ) && is_scalar( $section['label'] ) ? (string) $section['label'] : '';
+			// A plugin can change WordPress's labels too.
+			$is_own_label = isset( $own[ $id ]['label'] ) && ( $section['label'] ?? null ) === $own[ $id ]['label'];
+
 			$entry = array(
 				'id'     => (string) $cleaner->value( self::text( $id ), false ),
-				'label'  => (string) $cleaner->value( self::text( $label ), isset( $own[ $id ] ) ),
+				'label'  => (string) $cleaner->value( self::text( $label ), $is_own_label ),
 				'fields' => array(),
 			);
 			$size  = strlen( (string) wp_json_encode( $entry ) ) + 1;
