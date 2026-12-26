@@ -141,6 +141,92 @@ Because the SQL and the result can still change, check every user a query return
 
 A change to a lookup or to an identifier read needs a test that fails without it. Run the tests on multisite (the default) and on single site (see `tests/AGENTS.md`, Multisite test-environment quirks).
 
+## Agent access
+
+`src/Agent` needs **PHP 7.2 and WordPress 5.7**, so it may use newer PHP and WordPress features than the rest of the SDK. Its files load only when the site has both and the vendor set `agent/enabled` to `true`; `Client::agent_supported()` and the constructor of `Client` decide that. Keep every name in `src/Agent` out of code that runs on other sites. `Client::agent()` loads the module on request.
+
+`src/AgentAccess.php` is the exception. It ends and removes agent access where the module doesn't run: in `Revoker`, `Uninstaller` and the hourly job, also after agent access or TrustedLogin was turned off. It checks `Client::agent_supported()` and then loads `Storage` to see whether the site has agent tables.
+
+Two plugins of a vendor can each bring a copy of the SDK with the same namespace and another PHP prefix. **The newest copy with agent access on acts for all of them:** it prints the box and the list, makes the grants and answers the calls. Each copy adds itself to `$GLOBALS['trustedlogin_agent_copies']` in `Agent::init()`, and `AgentAccess::get_owner()` picks one.
+
+- `Form`, `Admin`, `Ajax`, `SiteAccess` and `Client` ask `AgentAccess::get_owner()`. The object can be of a newer or an older copy, so don't rename or drop a method they call: `Agent::screen()`, `grant_capability()` and `on_envelope_refused()`, and `Screen::is_for_form()`, `can_view()`, `view_capability()`, `top_html()`, `popup_top_html()`, `standalone_html()`, `grant_option_html()` and `agent_code_html()`. Add parameters only with a default.
+- A hook that makes, shows or answers something checks `Agent::is_owner()`. Ending access does not: every copy may end it.
+- The envelope can be sent by a copy from before agent access, which adds the agent access of the newest copy through the `envelope/meta` filter and reads no answer about it. So the newest copy reads the answer itself, on `http_response`.
+- The box has its own script (`Screen::SCRIPT`), because WordPress keeps the first `trustedlogin-{ns}` script and an older copy can register it.
+
+Rules for the Grant Support Access page:
+
+- **Only the customer allows access.** `Agent::map_meta_cap()` refuses the grant capability to every support login, of any vendor. Check that capability for anything that allows, resumes or widens access. A support login may pause and end.
+- **Vendors print the page where they like.** Agent forms post to `admin-post.php` and go back to the page they came from. Use `Screen::page_url()` only for a link in an email or a redirect that has no such page.
+- **"Allow AI agent access" leaves support access as it is.** It has an AJAX action of its own, `tl_{ns}_allow_agent`, which only the copy that acts for agents answers. The Grant action can reach an older copy, which extends support access. `Client::allow_agent()` never creates or extends a support login and never removes one when the request fails.
+- **The customer never has agent access that the vendor did not get.** The service keeps a handle of at most 16 KB (`Agent::MAX_HANDLE_METADATA`), so a larger one is not sealed, and the box adds up the ticked actions before it sends anything. An envelope that goes out without the handle of an open grant ends that grant once the service has it, because it replaces the one with the handle.
+- **A new refusal code, end reason or pause reason needs words** in `CallLog::reason_text()`, `Agent::end_reason_text()` or `CallLog::pause_reason_text()`. `tests/test-agent-log.php` fails for a refusal code without them.
+
+Rules for `Route` and the statements it runs:
+
+- **`ended` is final.** The vendor's site gives up a grant after it, so a call answers `ended` only when the grant's row says so. When the database cancels a statement or a row can't be read, the answer is `busy`.
+- **A run checks in with TrustedLogin until it gets a 204, and then never again on that grant.** The events of kind `checkin` say which runs did. `login_not_confirmed` and `run_not_held` go to the vendor's site as they came: after the first it tries again, after the second it reads the envelope again.
+- **Every refusal after the signature check goes through `Route::deny()`,** which writes it to the customer's call log. A refusal before the check writes nothing.
+- **`last_activity_at` is 0 until the first charged call.** The inactivity limit does not count before that. The charge statement sets the time, and resuming a grant that was never used keeps the 0.
+- **Lock only the row you change.** Two calls of one grant run at the same time. An `UPDATE` or `DELETE` that searches the admissions table, also in a subquery, locks rows of other calls, and MySQL then cancels one of the two. Find rows with a plain `SELECT` and change them by ID. MariaDB does not show the problem, so test on MySQL.
+- **`check` runs nothing of the vendor and is no use of the grant.** It answers after the admission, so the Connector knows that the site takes the grant before it counts a run.
+- **The key list can be newer than the SDK.** `Keys::parse()` skips what it does not know. A pinned key with an unknown status is refused with `keys_unavailable`, and its grant stays: `missing` would end it for good.
+- **A new condition in one of the statements needs a line in `tests/test-agent-database.php`.** The test takes the statements from a real call and runs each again on a grant that must not pass.
+- **PHP skips `finally` after `exit()` and fatal errors.** Cleanup of an operation belongs in `Guard::stop()`, which also runs at the end of the request. It puts the guard around functions that the operation added to `shutdown`.
+
+Rules for what leaves the site. `ErrorLog` picks the lines of the error log, `LogCleaner` cleans them, and `Secrets` knows the values of the site:
+
+- **The agent code leaves the site only in the sealed handle.** Keep it out of the call log, emails, the webhook, messages to the opener of the popup and results of actions. The page shows it to users who can grant agent access, so never to a support login.
+- **A log that other sites can write to gives only errors that name a file of this site.** Only `debug.log` in the site's own content folder is read whole.
+- **An error keeps its file and line number.** `LogCleaner` splits them off before it touches the text. An agent can't use an error without them.
+- **A pattern that fails drops the error.** Call `LogCleaner::swap()`, never `preg_replace()` with a fallback to the text it got.
+- **A pattern reads each character a fixed number of times.** A visitor can put a very long value in the log. Use possessive quantifiers and a lookbehind, and add the text that is hard for a new pattern to `slow_logs()` in `tests/test-agent-error-cleaning.php`.
+- **Remove a value before it is decoded, and look again after.** Decoding `a%26b` makes a value look as if it ends at the `&`. `clean()` decodes one layer at a time.
+- **A new kind of secret is a line in `private_lines()`** of the same test. Check `useful_lines()` too: a rule that is too wide removes class and file names.
+- **Code goes through `LogCleaner::code()`, settings and objects through `field()`.** `CodeCleaner` reads code part by part, so it knows which variable, key or function a text belongs to. Don't replace that with patterns over the whole code: a pattern takes a quote that closes for one that opens, and then a key gets out or code disappears.
+- **`SecretName` decides which names are of a credential.** A name that is only maybe one, such as `lock_key`, hides values that are more than words.
+- **A new case of code is an entry in `tests/data-agent-code.txt`,** either with what is taken out or as it stays. After a change, also clean the code of some large plugins and read what changed. Text that is hard for a pattern goes in `slow_code()` in `tests/test-agent-code-cleaning.php`.
+- **A vendor describes its plugin in `agent/can_read`.** `Description` says what each entry can have and refuses a name it does not know, so add a new argument there and in `docs/agent-access.md`. Each copy of the SDK adds its own entries through the filter `trustedlogin/{ns}/agent/can_read`, because only one copy acts for the namespace.
+- **What a vendor lists is an `enum` in the output schema** (`Fields`, `Objects`, `CustomCode`). So it is in the hash, and a longer list needs the customer's permission again. Keep it so for anything new a vendor can widen. The texts for the customer are not in it.
+- **The SDK decides what starts ticked and what the page warns of,** never the vendor (`Registry::validate()`, `Screen::operations_list()`). Whatever a vendor names stands next to its name in the database, on the page and in the `grant` event. Pass a new kind of name through `reads`.
+- **What `CustomCode` looks for has the vendor's prefix in it.** `CustomCode::COMMON_WORDS` holds the words that are no prefix.
+- **Code of the vendor is in the hash by its version** (`Implementation`). An operation of the SDK that calls a function of the vendor lists it in `vendor_code`. On a network, that also leaves it to the network's administrators.
+- **A vendor's operation can have only the names in `Registry::ARGUMENTS`.** An older SDK has to refuse an operation that a newer one would treat differently, such as one that writes.
+- **`Draft` prints names, never values,** and leaves out names that `SecretName` knows, names of personal data, and fields of other plugins. A vendor can paste the draft as it is. Try a change on a few large plugins: `wp eval-file bin/agent-draft.php {folder}`.
+- **An agent reads code by an ID from the list, never by a file name.** `CustomCode::find()` runs again at each call, and code that it does not find can't be read.
+- **`Snippets` reads where each snippet plugin stores its code, and calls none of their functions.** Check it against a new version of WPCode, Code Snippets, Woody Code Snippets, FluentSnippets or Gravity Forms Code Chest.
+- **The hash of an operation leaves out text for people** (`Registry::TEXT_KEYWORDS`). The customer allows it in their own language, and calls are checked in the language of the site.
+
+Rules for ending support access. `tests/test-agent-ending.php` has a test for each way it ends; add a new way there:
+
+- **Agent access ends first,** before a lock or a request to TrustedLogin. Call `AgentAccess::end()` when the new code doesn't go through `Revoker`.
+- **Hooks are not enough.** A support user can be deleted while the plugin isn't running. `Agent::check_support_login()` runs at each agent call and in the hourly job, and ends a grant whose support user is gone or has expired.
+- **On a network, `remove_user_from_blog` is the hook that fires for every removal,** on the site that loses the user. `wpmu_delete_user` fires on the main site.
+- **Check `Storage::installed()`, not `ready()`,** before ending a grant. `ready()` is false while the tables wait for an update.
+- **A support user deleted outside `Revoker` is reported to TrustedLogin through the revoke queue.** Code that deletes one and tells TrustedLogin itself holds the grant's `RevokeLock`, so the notice isn't sent twice.
+
+Plugins of one vendor can share the agent tables. Each copy of the SDK adds its file to the option `agent_copies`, at a grant and in the hourly job. Uninstalling one plugin keeps the tables while the file of another copy exists.
+
+Vendors read two pages in `docs/`, which ship with the package. Keep them true:
+
+- `docs/agent-access.md` lists each setting, hook, limit and rule for actions. A test runs its example action.
+- `docs/external-services.md` is text that vendors copy to their readme on WordPress.org. It must name every request the SDK sends. `tests/test-agent-requests.php` fails when the SDK sends another request or another field.
+
+`Agent\OperationCheck` is for vendors' tests. The SDK never calls it. It is in `src/` so it gets the vendor's PHP prefix and loads like the other classes.
+
+The tests are `tests/test-agent-*.php`, in the integration suite and in the group `agent`:
+
+```bash
+vendor/bin/phpunit --group agent                                  # multisite
+WP_MULTISITE=0 vendor/bin/phpunit --group agent                   # single site
+vendor/bin/phpunit --filter TrustedLoginAgentRouteTest            # one class
+composer lint:agent-compat                                        # PHP 7.2 syntax
+```
+
+They need `WP_TESTS_DIR` like the other integration tests (`tests/AGENTS.md`). Run both, because `tl-site-health` and `tl-php-errors` are offered only on a single site. `tests/AGENTS.md`, Agent tests, explains how to write one.
+
+`tests/agent-local/sdk-agent-run.sh` drives the Grant Support Access page in a browser. It needs a local customer site in Docker whose test vendor sets `agent/ai_provider`, so CI does not run it.
+
 ## Testing traps
 
 - **`update_user_option()` prefixes the meta key with the blog name unless you pass `$global = true`.** `SupportUser::setup()` passes it for the identifier and site-hash keys but not for `expires`/`created_by`. A fixture that seeds meta without the flag writes `wp_tl_{ns}_id` while the code queries `tl_{ns}_id`, so `get_all()` returns nothing and the test fails for a reason that has nothing to do with the code under test.
@@ -183,9 +269,10 @@ Two rules, so an old site is never broken and never keeps a support user it shou
 
 **Every call to a WordPress function or method newer than 4.1 needs a guard**, also in code that only runs on 4.5+. Put the fallback in `Utils` when more than one place needs it. Use `Utils::doing_ajax()`, `Utils::doing_cron()`, `Utils::parse_url()` and `Utils::get_url_part()` instead of `wp_doing_ajax()` (4.7), `wp_doing_cron()` (4.8), `wp_parse_url()` (4.4) and its component argument (4.7). Read the version with `Utils::get_wp_version()`, because plugins that hide the version overwrite the global.
 
-Two checks run on every PR that changes the SDK (`.github/workflows/oldest-wordpress.yml`):
+Three checks run on every PR that changes the SDK (`.github/workflows/oldest-wordpress.yml`):
 
-- `composer test:compat:static` runs PHPStan against the WordPress 4.1 source and fails on any unguarded newer function or method.
-- `composer test:compat` runs the SDK on WordPress 4.1, 4.4 and 4.5 with PHP 5.6 in Docker: every page loads, and expiry, revoking and uninstalling remove the support user. Pass versions to run others: `composer test:compat -- 4.3`.
+- `composer test:compat:static` runs PHPStan against the WordPress 4.1 source and fails on any unguarded newer function or method. It checks `src/Agent` against WordPress 5.7.
+- `composer test:compat` runs the SDK on WordPress 4.1, 4.4, 4.5 and 5.7 with PHP 5.6 in Docker: every page loads, expiry, revoking and uninstalling remove the support user, and no agent code loads. Pass versions to run others: `composer test:compat -- 4.3`.
+- The agent tests run on WordPress 5.7 with PHP 7.2.
 
 **Raising the 4.5 minimum** can happen in a minor release, never in a patch. Change `MINIMUM_WP_VERSION`, `minimum_supported_wp_version` in `.phpcs.xml.dist`, the default versions in `tests/compat/run.sh`, the changelog, the README and the docs site together. Raising 4.1 or the PHP minimum needs a major release.

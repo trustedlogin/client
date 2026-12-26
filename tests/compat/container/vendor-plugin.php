@@ -8,7 +8,11 @@
  */
 
 require '/cache/random_compat/lib/random.php';
-require '/cache/sodium_compat/autoload.php';
+
+// WordPress 5.2 and newer have their own copy, and two versions of it can't load together.
+if ( ! file_exists( ABSPATH . WPINC . '/sodium_compat/autoload.php' ) ) {
+	require '/cache/sodium_compat/autoload.php';
+}
 
 // Two plugins from one vendor can share a PHP prefix: the active one has already loaded its own, older SupportUser.
 if ( defined( 'COMPAT_OLDER_SUPPORT_USER' ) ) {
@@ -21,7 +25,7 @@ if ( defined( 'COMPAT_OLDER_CRON' ) ) {
 
 spl_autoload_register(
 	function ( $class_name ) {
-		$file = __DIR__ . '/src/' . substr( $class_name, strlen( 'TrustedLogin\\' ) ) . '.php';
+		$file = __DIR__ . '/src/' . str_replace( '\\', '/', substr( $class_name, strlen( 'TrustedLogin\\' ) ) ) . '.php';
 
 		if ( 0 === strpos( $class_name, 'TrustedLogin\\' ) && file_exists( $file ) ) {
 			require $file;
@@ -40,6 +44,7 @@ function pro_block_builder_config() {
 			'auth'    => array( 'api_key' => '0123456789abcdef' ),
 			'role'    => 'editor',
 			'logging' => array( 'enabled' => true ),
+			'agent'   => array( 'enabled' => true ),
 			'vendor'  => array(
 				'namespace'   => 'pro-block-builder',
 				'title'       => 'Pro Block Builder',

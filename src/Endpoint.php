@@ -151,13 +151,15 @@ class Endpoint {
 	 *                                            Required by maybe_login_support()'s fail_login path.
 	 * @param SupportUser|null   $support_user   Same rationale — only the maybe_login_support path
 	 *                                            needs it (to capture site_hash before maybe_login).
+	 *                                            Both are untyped so that PHP 5.3 can read them and
+	 *                                            PHP 8.4 logs no deprecation.
 	 */
-	public function __construct( Config $config, Logging $logging, LoginAttempts $login_attempts = null, SupportUser $support_user = null ) {
+	public function __construct( Config $config, Logging $logging, $login_attempts = null, $support_user = null ) {
 
 		$this->config         = $config;
 		$this->logging        = $logging;
-		$this->login_attempts = $login_attempts;
-		$this->support_user   = $support_user;
+		$this->login_attempts = $login_attempts instanceof LoginAttempts ? $login_attempts : null;
+		$this->support_user   = $support_user instanceof SupportUser ? $support_user : null;
 
 		/**
 		 * Filter: Set endpoint setting name

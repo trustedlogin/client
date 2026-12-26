@@ -30,8 +30,8 @@ Make sure to install [wp-env](https://developer.wordpress.org/block-editor/refer
 - `composer format` Fixes any code that is able to be automatically fixed
 - `composer test` Runs PHPUnit tests
 - `composer phpstan` Runs PHPStan static analysis
-- `composer test:compat` Runs the SDK on WordPress 4.1, 4.4 and 4.5 (needs Docker)
-- `composer test:compat:static` Finds calls to functions that WordPress 4.1 doesn't have
+- `composer test:compat` Runs the SDK on WordPress 4.1, 4.4, 4.5 and 5.7 with PHP 5.6 (needs Docker)
+- `composer test:compat:static` Finds calls to functions that WordPress 4.1 doesn't have, or 5.7 for agent access
 
 #### WordPress 4.5+ support
 
@@ -61,6 +61,13 @@ try {
 ```
 
 Use your plugin's PHP prefix if you bundle a prefixed Client. An invalid configuration, a disabled integration or a missing encryption requirement hides the link. Keep starting the Client so it can remove expired users.
+
+### Agent access
+
+A customer can let your support team's AI agent, or a bot you run, call actions that read data on their site. It is off until you turn it on. It requires PHP 7.2, WordPress 5.7 and HTTPS on the customer's site, and TrustedLogin Connector 2.2.0 or newer on yours.
+
+- [Agent access](docs/agent-access.md): turn it on, write an action, test it.
+- [Text for your plugin's readme](docs/external-services.md): what TrustedLogin sends, to whom and when. WordPress.org asks for it, also when you don't use agent access.
 
 ### Revoking access
 

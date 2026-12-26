@@ -27,7 +27,10 @@
 	<!-- Rules: Check PHP version compatibility -->
 	<!-- https://github.com/PHPCompatibility/PHPCompatibility#sniffing-your-code-for-compatibility-with-specific-php-versions -->
 	<!-- https://github.com/PHPCompatibility/PHPCompatibilityWP -->
-	<rule ref="PHPCompatibilityWP"/>
+	<!-- src/Agent/ loads only on PHP 7.2+; `composer lint:agent-compat` checks it against 7.2. -->
+	<rule ref="PHPCompatibilityWP">
+		<exclude-pattern>/src/Agent/</exclude-pattern>
+	</rule>
 
 	<!-- Rules: WordPress Coding Standards -->
 	<!-- https://github.com/WordPress-Coding-Standards/WordPress-Coding-Standards -->

@@ -104,15 +104,30 @@ install_test_suite() {
 	fi
 
 	# set up testing suite if it doesn't yet exist
-	if [ ! -d $WP_TESTS_DIR ]; then
-		# set up testing suite
+	if [ ! -f "$WP_TESTS_DIR/wp-tests-config-sample.php" ]; then
+		# From WordPress's repository on GitHub, only the folders the tests need. WordPress's own Subversion server
+		# often doesn't answer GitHub's runners, which don't come with Subversion either.
+		case $WP_TESTS_TAG in
+			branches/*) WP_TESTS_REF="${WP_TESTS_TAG#branches/}" ;;
+			# Subversion has `tags/7.0`, and GitHub `7.0.0`.
+			tags/*.*.*) WP_TESTS_REF="${WP_TESTS_TAG#tags/}" ;;
+			tags/*)     WP_TESTS_REF="${WP_TESTS_TAG#tags/}.0" ;;
+			*)          WP_TESTS_REF="$WP_TESTS_TAG" ;;
+		esac
+
+		local clone
+		clone=$(mktemp -d)
+		git clone --quiet --depth 1 --branch "$WP_TESTS_REF" --filter=blob:none --sparse https://github.com/WordPress/wordpress-develop.git "$clone"
+		git -C "$clone" sparse-checkout set --no-cone /tests/phpunit/includes /tests/phpunit/data /wp-tests-config-sample.php
 		mkdir -p $WP_TESTS_DIR
-		svn co --quiet https://develop.svn.wordpress.org/${WP_TESTS_TAG}/tests/phpunit/includes/ $WP_TESTS_DIR/includes
-		svn co --quiet https://develop.svn.wordpress.org/${WP_TESTS_TAG}/tests/phpunit/data/ $WP_TESTS_DIR/data
+		# A folder from an older version of this script lacks only the sample settings.
+		[ -d "$WP_TESTS_DIR/includes" ] || mv "$clone/tests/phpunit/includes" "$clone/tests/phpunit/data" $WP_TESTS_DIR/
+		mv "$clone/wp-tests-config-sample.php" $WP_TESTS_DIR/
+		rm -rf "$clone"
 	fi
 
 	if [ ! -f wp-tests-config.php ]; then
-		download https://develop.svn.wordpress.org/${WP_TESTS_TAG}/wp-tests-config-sample.php "$WP_TESTS_DIR"/wp-tests-config.php
+		cp "$WP_TESTS_DIR"/wp-tests-config-sample.php "$WP_TESTS_DIR"/wp-tests-config.php
 		# remove all forward slashes in the end
 		WP_CORE_DIR=$(echo $WP_CORE_DIR | sed "s:/\+$::")
 		sed $ioption "s:dirname( __FILE__ ) . '/src/':'$WP_CORE_DIR/':" "$WP_TESTS_DIR"/wp-tests-config.php

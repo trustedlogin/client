@@ -122,6 +122,13 @@ $tomorrow     = time() + DAY_IN_SECONDS;
 $yesterday    = time() - DAY_IN_SECONDS;
 
 switch ( $check ) {
+	// The vendor turned agent access on, and this PHP is too old for it.
+	case 'no-agent-code':
+		$agent_files = preg_grep( '#/src/Agent/#', get_included_files() );
+		$client      = new TrustedLogin\Client( $config, false );
+		compat_result( 70200 > PHP_VERSION_ID && ! $agent_files && null === $client->agent(), 'agent access loaded: ' . implode( ', ', $agent_files ) );
+		break;
+
 	case 'can-grant-access':
 		compat_print( $is_supported ? 'yes' : 'no' );
 		break;

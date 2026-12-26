@@ -344,7 +344,7 @@ final class Admin {
 			add_menu_page(
 				$menu_title,
 				$menu_title,
-				'create_users',
+				$this->get_menu_capability(),
 				$menu_slug,
 				array( $this->form, 'print_auth_screen' ),
 				$this->config->get_setting( 'menu/icon_url', '' ),
@@ -358,11 +358,29 @@ final class Admin {
 			$parent_slug,
 			$menu_title,
 			$menu_title,
-			'create_users',
+			$this->get_menu_capability(),
 			$menu_slug,
 			array( $this->form, 'print_auth_screen' ),
 			$menu_position
 		);
+	}
+
+	/**
+	 * Capability for the Grant Support Access menu entry: `create_users`, or
+	 * the agent capability the user has when agent access is enabled.
+	 *
+	 * @since 1.13.0
+	 *
+	 * @return string
+	 */
+	private function get_menu_capability() {
+		$agent = AgentAccess::get_owner( $this->config->ns() );
+
+		if ( current_user_can( 'create_users' ) || ! $agent || ! $agent->screen()->can_view() ) {
+			return 'create_users';
+		}
+
+		return $agent->screen()->view_capability();
 	}
 
 	/**

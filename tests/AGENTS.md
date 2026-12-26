@@ -36,6 +36,36 @@ If `WP_TESTS_DIR` isn't set, `tests/bootstrap.php` will fail loudly. Bootstrap a
 
 > Why no Docker wrapper here: the test infra is intentionally TrustedLogin-native. If you maintain a multi-PHP-version Docker setup elsewhere, run it from outside the repo against `composer test:unit` / `composer test:integration` — but nothing in this repo's tooling depends on it.
 
+### Agent tests
+
+`tests/test-agent-*.php` test agent access. Extend `TrustedLogin\Tests\Helpers\AgentTestCase`: before each test it starts a vendor's plugin with agent access on (`$this->client`, `$this->agent`), creates the agent tables, publishes a signing key and logs in the administrator.
+
+| To do this | Use |
+|---|---|
+| Create a grant | `$this->mint( $operations, $changes )` |
+| Create one on the Grant form, with support access | `$this->grant_with_agent( $operations )` |
+| Press "Allow AI agent access" | `$this->allow_agent( $operations )`, which returns the JSON answer |
+| Let TrustedLogin refuse the envelope, or store it without the agent access | `AgentSite::$refuse_envelopes` and `AgentSite::$keeps_metadata` |
+| Send a signed call | `$this->call( $grant, $operation, $input )`, which returns the HTTP status, decoded body and raw body |
+| Send calls at the same time, or change something while one runs | `$this->call_at_once( $signed_calls, $during )` |
+| Send many calls from one process, or call an operation that stops PHP | `new AgentProcess( 'calls' )`, or `AgentProcess::output()` instead of `answer()` |
+| Do something while TrustedLogin or agent access is turned off, or delete a plugin | `new AgentProcess( 'disabled' )`, `'agents-off'` or `'uninstall'` |
+| Send one statement from several processes at once | `new AgentProcess( 'sql' )`, as in `tests/test-agent-database.php` |
+| Do something in the middle of a call, or make one of its statements fail | `$this->before_statement( $pattern, $before )` |
+| Check the answer to a call | `$this->assert_answered( $answer )`, `$this->assert_refused( $status, $code, $answer )` |
+| Check that an operation changes nothing on the site | `new OperationCheck( $this->client->agent() )`, the class vendors use |
+| Start the vendor's plugin with other settings | `AgentSite::start( $agent_settings, $other_settings )`, then `AgentSite::agent()` |
+| Start another plugin of the vendor with its own copy of the SDK | `AgentCopy::load( 'NewerCopy', $changes )`, as in `tests/test-agent-copies.php` |
+| Add a site to the network | `$this->new_site()`, which is deleted after the test |
+| Read what the site recorded | `$this->grant_row( $id )`, `$this->event_names( $id )`, `$this->mails` |
+
+- **Calls go through the site's REST server in the test's process**, with real headers, body and signature. `call_at_once()` starts a PHP process for each call (`tests/Helpers/agent-process.php`), because calls in one process can't overlap.
+- **There is no transaction around a test.** The agent module needs each statement committed, and other processes read the rows. `AgentTestCase` puts back the options, users and user meta and drops the agent tables. A test that writes to another table cleans it up itself.
+- **Nothing reaches the network.** `AgentSite::answer()` answers for the vendor's site, the TrustedLogin service and the site itself, and blocks the rest. Add an answer there when the SDK sends a new kind of request.
+- **A value that two processes share goes through `AgentSite::read()` and `AgentSite::write()`.** `get_option()` returns what this process has cached.
+- **The script of the agent box runs in a browser** in `tests/e2e/tests/agent-box.spec.ts`. It needs only the client site of the E2E stack, for WordPress's jQuery.
+- **To run them on the oldest versions**, use PHP 7.2 and WordPress 5.7 in a copy of the repository, and run `tests/compat/agent-dependencies.sh` there first. The test library of WordPress 5.7 knows `setUp()` and not `set_up()`.
+
 ### Tests of the lines a branch changes
 
 Two reports say whether the tests guard the lines a branch changes in `src/`. Run them before opening a pull request that changes `src/`.
@@ -66,8 +96,9 @@ They need the integration suite's setup, git, PHP with Xdebug or PCOV, and PHP 8
 | `TL_INFECTION` | Infection to run | the pinned release |
 | `TL_THREADS` | Test runs at one time during mutation testing | `max` |
 | `TL_TOTALS_ONLY` | `1` prints the totals without file names, lines or mutants | off |
+| `TL_MAX_LINES` | `test:quality` leaves out mutation testing, and says so, when the branch adds more lines than this to the PHP files of `src/` | no limit |
 
-The `Test quality` workflow runs both reports on pull requests that change `src/` and writes the numbers to the run's summary. The run is public, so it sets `TL_TOTALS_ONLY`; run the commands locally to see the lines. A low number never fails the check.
+The `Test quality` workflow runs both reports on pull requests that change `src/` and writes the numbers to the run's summary. The run is public, so it sets `TL_TOTALS_ONLY`; run the commands locally to see the lines. A low number never fails the check. It also sets `TL_MAX_LINES`: for a larger branch, run `composer test:mutation` locally.
 
 A test run that sets `TEST_TOKEN` gets its own database tables through `tests/quality/wp-tests-config.php`. `tests/quality/run.sh` sets it for each integration suite, and Infection for each of its test runs. The names are the same in every checkout, so two checkouts that run the reports at the same time need separate databases. Each run leaves its `wptests_<token>_` tables in the database, and the next run reuses them.
 
@@ -182,7 +213,7 @@ ANSI escape sequences from PHPUnit's progress bar can confuse some shell environ
 
 ### Annotations
 
-Tests can group via `@group <name>` on the docblock. Existing groups: `@group login-attempts`, `@group unit`. Filter by group on the command line with `--group <name>`.
+Tests can group via `@group <name>` on the docblock. Existing groups: `@group agent`, `@group login-attempts`, `@group unit`. Filter by group on the command line with `--group <name>`.
 
 Name the code a test exercises with `@see`. `@covers` limits recorded coverage to the code it names, so every other line the test runs reads as untested. The `Test annotations` check fails a pull request whose tests use `@covers`, and `tests/quality/run.sh` stops for the same reason.
 
@@ -443,7 +474,7 @@ The suite is split across four layers, and each layer has a specific job. When p
 | Unit | `tests/Unit/` (own bootstrap) | Isolated PHP logic, no WP | Pure functions, parsing, data shape |
 | Integration | `tests/test-*.php` (PHPUnit + WP_UnitTestCase) | SDK behavior in real WP | "Does this method do the right thing in PHP?" |
 | E2E | `tests/e2e/tests/*.spec.ts` (Playwright + Apache + wp-cron) | Production wire path | "Does this work for a real admin in a browser, or when wp-cron actually fires?" |
-| Compatibility | `tests/compat/` (Docker, PHP 5.6) | The SDK on the oldest WordPress versions | "Does a page still load, and is access still removed, on WordPress 4.1?" |
+| Compatibility | `tests/compat/` (Docker, PHP 5.6) | The SDK on the oldest WordPress and PHP versions | "Does a page still load, and is access still removed, on WordPress 4.1?" |
 
 ### When something belongs in PHPUnit, not e2e
 

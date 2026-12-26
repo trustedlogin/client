@@ -1,0 +1,352 @@
+/**
+ * Agent access parts of the Grant Support Access page: the request panel,
+ * the "Also allow the AI agent" option on the Grant form, and the shared
+ * access list.
+ */
+@mixin trustedlogin-agent( $namespace ) {
+	// Support logins are listed in the access list when agents are enabled,
+	// which leaves the auth header empty.
+	.tl-#{$namespace}-auth__header:not(:has(*)) {
+		display: none;
+	}
+
+	.tl-agent-#{$namespace} {
+		max-width: 880px;
+		margin: 16px auto;
+		text-align: left;
+		box-sizing: border-box;
+
+		// wp-admin has no space on the right on a phone.
+		@media (max-width: 782px) {
+			margin-right: 10px;
+		}
+
+		*,
+		*::before,
+		*::after {
+			box-sizing: border-box;
+		}
+
+		.tl-agent-panel {
+			background: #fff;
+			border: 1px solid #c3c4c7;
+			border-left: 4px solid #2271b1;
+			padding: 12px 16px;
+			margin: 0 0 16px;
+
+			h2 {
+				margin-top: 4px;
+			}
+		}
+
+		.tl-agent-ops {
+			margin: 12px 0;
+			padding: 0;
+			border: 0;
+			min-width: 0;
+
+			legend {
+				padding: 0;
+				font-weight: 600;
+			}
+
+			ul {
+				margin: 8px 0 0;
+				padding: 0;
+				list-style: none;
+				font-size: inherit;
+			}
+
+			li {
+				position: relative;
+				margin: 0;
+				padding: 7px 64px 7px 0;
+				border-top: 1px solid #dcdcde;
+
+				&:first-child {
+					border-top: 0;
+				}
+			}
+
+			// At the right of the label. What it opens goes below both.
+			li summary {
+				position: absolute;
+				top: 7px;
+				right: 0;
+				list-style: none;
+
+				&::-webkit-details-marker {
+					display: none;
+				}
+			}
+
+			p {
+				margin: 6px 0 0;
+			}
+
+			li p {
+				margin-right: -64px;
+			}
+
+			// In line with the label.
+			.tl-agent-ops__note {
+				margin: 2px 0 0 24px;
+
+				@media (max-width: 782px) {
+					margin-left: 33px;
+				}
+			}
+
+			code {
+				padding: 0;
+				background: none;
+				font-size: 12px;
+				overflow-wrap: anywhere;
+			}
+		}
+
+		// A long label stays beside its box.
+		.tl-agent-ops label,
+		.tl-agent-option__toggle {
+			display: flex;
+			gap: 8px;
+			align-items: flex-start;
+
+			input {
+				flex: none;
+				margin: 2px 0 0;
+
+				// wp-admin makes the boxes larger on a phone.
+				@media (max-width: 782px) {
+					margin-top: -2px;
+				}
+			}
+		}
+
+		.tl-agent-ops__group {
+			margin: 16px 0 0;
+			padding: 0;
+			border: 0;
+			min-width: 0;
+		}
+
+		summary {
+			color: #2271b1;
+			cursor: pointer;
+			font-size: 13px;
+
+			&:hover {
+				text-decoration: underline;
+			}
+		}
+
+		.tl-agent-warning {
+			color: #b32d2e;
+		}
+
+		.tl-agent-choosers {
+			margin: 16px 0;
+
+			label {
+				display: block;
+				margin: 8px 0 0;
+			}
+		}
+
+		.tl-agent-choosers select {
+			max-width: 100%;
+		}
+
+		.tl-agent-list {
+			background: #fff;
+			border: 1px solid #c3c4c7;
+			margin: 0 0 16px;
+
+			h2 {
+				margin: 0;
+				padding: 12px 16px;
+				border-bottom: 1px solid #dcdcde;
+				font-size: 14px;
+			}
+		}
+
+		.tl-agent-item {
+			padding: 12px 16px;
+			border-bottom: 1px solid #f0f0f1;
+			display: flex;
+			flex-wrap: wrap;
+			gap: 8px 16px;
+			align-items: flex-start;
+
+			&:last-child {
+				border-bottom: 0;
+			}
+		}
+
+		.tl-agent-main {
+			flex: 1 1 280px;
+			min-width: 0;
+		}
+
+		.tl-agent-actions {
+			flex: 0 1 auto;
+			display: flex;
+			flex-wrap: wrap;
+			gap: 6px;
+
+			form {
+				margin: 0;
+			}
+		}
+
+		.tl-agent-badge {
+			display: inline-block;
+			font-size: 11px;
+			line-height: 1.8;
+			padding: 0 8px;
+			border-radius: 10px;
+			background: #f0f0f1;
+			margin-right: 6px;
+			vertical-align: middle;
+		}
+
+		.tl-agent-badge--agent {
+			background: #e7f0f8;
+			color: #135e96;
+		}
+
+		.tl-agent-meta {
+			color: #646970;
+			margin-top: 4px;
+			overflow-wrap: anywhere;
+		}
+
+		details {
+			flex: 1 1 100%;
+			min-width: 0;
+		}
+
+		.tl-agent-log {
+			width: 100%;
+			margin-top: 8px;
+			border-collapse: collapse;
+			font-size: 12px;
+
+			th,
+			td {
+				text-align: left;
+				vertical-align: top;
+				padding: 6px 12px 6px 0;
+				border-bottom: 1px solid #f0f0f1;
+				overflow-wrap: anywhere;
+			}
+
+			// Each cell gets its heading in front of it on a phone.
+			@media (max-width: 782px) {
+				&,
+				tbody,
+				tr,
+				td {
+					display: block;
+				}
+
+				thead {
+					position: absolute;
+					width: 1px;
+					height: 1px;
+					overflow: hidden;
+					clip-path: inset(50%);
+				}
+
+				tr {
+					padding: 8px 0;
+					border-bottom: 1px solid #dcdcde;
+				}
+
+				td {
+					padding: 2px 0;
+					border: 0;
+
+					&:empty {
+						display: none;
+					}
+
+					&::before {
+						content: attr(data-label) ": ";
+						color: #646970;
+					}
+				}
+			}
+		}
+
+		.tl-agent-log__detail {
+			color: #646970;
+		}
+
+		.tl-agent-pager {
+			margin: 8px 0 0;
+
+			a {
+				margin-left: 8px;
+			}
+		}
+
+		.tl-agent-list > .tl-agent-pager {
+			padding: 0 16px 12px;
+		}
+
+		.tl-agent-footer {
+			padding: 12px 16px;
+			border-top: 1px solid #dcdcde;
+			background: #f6f7f7;
+		}
+
+		&.tl-agent-code {
+			margin: 24px 0;
+
+			.tl-agent-code__field {
+				width: auto;
+				max-width: 100%;
+				padding: 0 10px;
+				border: 1px solid #c3c4c7;
+				border-radius: 4px;
+				background: #f6f7f7;
+				font-size: 14px;
+				vertical-align: middle;
+			}
+
+			.tl-agent-code__copy {
+				vertical-align: middle;
+			}
+		}
+
+		&.tl-agent-option {
+			margin: 16px 20px;
+			padding: 12px 16px;
+			border: 1px solid #c3c4c7;
+			border-radius: 4px;
+			background: #f6f7f7;
+
+			@media (max-width: 782px) {
+				margin: 16px 0;
+				padding: 12px;
+			}
+
+			.tl-agent-option__toggle {
+				font-size: 1.05em;
+			}
+
+			.tl-agent-option__details {
+				margin-top: 8px;
+			}
+
+			.tl-agent-option__status {
+				font-weight: 600;
+
+				&:empty {
+					display: none;
+				}
+			}
+		}
+	}
+}

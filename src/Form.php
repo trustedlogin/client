@@ -123,6 +123,16 @@ final class Form {
 	private static $support_users = array();
 
 	/**
+	 * Placeholder for the agent option in the Grant form template.
+	 */
+	const AGENT_OPTION_SLOT = 'tl-agent-option-slot-7c1f';
+
+	/**
+	 * Placeholder for the agent code below the access key.
+	 */
+	const AGENT_CODE_SLOT = 'tl-agent-code-slot-7c1f';
+
+	/**
 	 * Form constructor.
 	 *
 	 * @since 1.5.0
@@ -660,7 +670,7 @@ final class Form {
 		$content = array(
 			'display_name'         => esc_html( $support_user->display_name ),
 			'revoke_access_button' => sprintf( '<a href="%1$s" class="button button-danger alignright tl-client-revoke-button">%2$s</a>', esc_url( $revoke_url ), esc_html__( 'Revoke Access', 'trustedlogin' ) ),
-			// translators: %s is the display name of the user who granted access.
+			// translators: %1$s is how long ago access was created, %2$s the display name of the user who granted it.
 			'auth_meta'            => sprintf( esc_html__( 'Created %1$s ago by %2$s', 'trustedlogin' ), esc_html( human_time_diff( strtotime( $support_user->user_registered ) ) ), esc_html( $auth_meta ) ),
 		);
 
@@ -861,6 +871,19 @@ final class Form {
 		// support team's site is unreachable. On failure, the grant
 		// button is replaced by a greyed-out version with a Contact +
 		// Retry pair, inside the normal auth template (no template fork).
+		$agent        = AgentAccess::get_owner( $this->config->ns() );
+		$agent_screen = $agent ? $agent->screen() : null;
+		$is_popup     = $this->is_login_screen();
+
+		// Two plugins of the vendor can print this page together. One form is enough.
+		if ( $agent_screen && ! $agent_screen->is_for_form( $this ) ) {
+			return '';
+		}
+
+		if ( $agent_screen && ! $is_popup && ! current_user_can( 'create_users' ) ) {
+			return $agent_screen->standalone_html();
+		}
+
 		$preflight_error = null;
 		if ( ! Client::is_wp_supported() ) {
 			$preflight_error = new \WP_Error( 'unsupported_wordpress', self::get_unsupported_wp_message( $this->config ) );
@@ -890,7 +913,7 @@ final class Form {
 			'header'                  => $this->get_header_html(),
 			'intro'                   => $this->get_intro(),
 			'auth_header'             => $this->get_auth_header_html(),
-			'details'                 => $this->get_details_html(),
+			'details'                 => $this->get_details_html() . ( $agent_screen ? self::AGENT_CODE_SLOT : '' ),
 			'response'                => $response_html,
 			'actions'                 => $actions_html,
 			'actions_container_class' => $grant_container,
@@ -904,6 +927,7 @@ final class Form {
 			'reference'               => $this->get_reference_html(),
 			'admin_debug'             => $this->get_admin_debug_html(),
 			'terms_of_service'        => $this->get_terms_of_service_html(),
+			'agent_option'            => ( $agent_screen && ! $preflight_error ) ? self::AGENT_OPTION_SLOT : '',
 		);
 
 		$auth_screen_template = '
@@ -920,6 +944,7 @@ final class Form {
 						</div>
 						{{response}}
 						{{notices}}
+						{{agent_option}}
 						<div class="{{actions_container_class}}">
 							{{actions}}
 						</div>
@@ -943,7 +968,86 @@ final class Form {
 		 */
 		$auth_screen_template = apply_filters( 'trustedlogin/' . $this->config->ns() . '/template/auth', $auth_screen_template );
 
-		return $this->prepare_output( $auth_screen_template, $content );
+		if ( ! $agent_screen ) {
+			return $this->prepare_output( $auth_screen_template, $content );
+		}
+
+		// Support logins move into the shared access list above the form. The popup has no list.
+		if ( $is_popup ) {
+			$top_html = $agent_screen->popup_top_html();
+		} else {
+			$content['auth_header'] = '';
+
+			$top_html = $agent_screen->top_html( $this->get_access_rows(), $this->get_revoke_all_url() );
+		}
+
+		$form_html = $this->prepare_output( $auth_screen_template, $content );
+		$form_html = str_replace( self::AGENT_CODE_SLOT, $agent_screen->agent_code_html(), $form_html );
+
+		// The agent option holds form fields, so it is added after the
+		// template is filtered through wp_kses(). A template without the
+		// slot gets the option above the form.
+		if ( '' !== $content['agent_option'] ) {
+			$option_html = $agent_screen->grant_option_html( (bool) $this->get_support_users() );
+
+			if ( false !== strpos( $form_html, self::AGENT_OPTION_SLOT ) ) {
+				$form_html = str_replace( self::AGENT_OPTION_SLOT, $option_html, $form_html );
+			} else {
+				$top_html .= $option_html;
+			}
+		}
+
+		return $top_html . $form_html;
+	}
+
+	/**
+	 * Support logins as rows of the shared access list.
+	 *
+	 * @since 1.13.0
+	 *
+	 * @return array[] Each row: title, meta, expires, actions (HTML).
+	 */
+	private function get_access_rows() {
+		$rows = array();
+
+		foreach ( $this->get_support_users() as $support_user ) {
+			$creator_id = get_user_option( $this->support_user->created_by_meta_key, $support_user->ID ); // @phpstan-ignore-line
+			$creator    = $creator_id ? get_user_by( 'id', $creator_id ) : false;
+			// translators: %d is the ID of the user who created the support session. The user can't be found; only the User ID is known.
+			$creator_name = ( $creator && $creator->exists() ) ? $creator->display_name : sprintf( __( 'Unknown (User #%d)', 'trustedlogin' ), $creator_id );
+
+			$revoke_url = $this->support_user->get_revoke_url( $support_user );
+
+			$actions = $this->generate_button( 'size=normal&class=button&tag=button', false );
+			if ( $revoke_url ) {
+				$actions .= sprintf( '<a href="%1$s" class="button button-link-delete tl-client-revoke-button">%2$s</a>', esc_url( $revoke_url ), esc_html__( 'Revoke Access', 'trustedlogin' ) );
+			}
+
+			$rows[] = array(
+				'title'   => $support_user->display_name,
+				// translators: %1$s is how long ago access was created, %2$s the display name of the user who granted it.
+				'meta'    => sprintf( __( 'Created %1$s ago by %2$s', 'trustedlogin' ), human_time_diff( strtotime( $support_user->user_registered ) ), $creator_name ),
+				'expires' => (int) $this->support_user->get_expiration( $support_user ),
+				'actions' => $actions,
+			);
+		}
+
+		return $rows;
+	}
+
+	/**
+	 * URL that revokes every support login, for users who may delete users.
+	 *
+	 * @since 1.13.0
+	 *
+	 * @return string Empty when the user may not revoke support logins.
+	 */
+	private function get_revoke_all_url() {
+		if ( ! current_user_can( 'delete_users' ) ) {
+			return '';
+		}
+
+		return (string) $this->support_user->get_revoke_url( 'all' );
 	}
 
 	/**

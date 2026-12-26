@@ -1,5 +1,10 @@
 ## develop
 
+#### 🚀 Added
+
+- Agent access: a customer can let your support team's AI agent, or a bot you run, call actions that read data on their site. You list what the agent can read of your plugin or write your own actions, and the Client brings four of its own. The customer ticks the ones they allow on the Grant Support Access page, where they also see the names in the database of what you listed. They read every call in a log there, and can pause or end access at any time. Everything you list or write starts unticked. Access ends with support access, and after 72 hours at most. It pauses after a time without use that the customer chooses, counted from the agent's first action. A bot needs a code that the customer reads on that page and sends you with the access key. It is off until you turn it on. It requires PHP 7.2, WordPress 5.7 and HTTPS on the customer's site, and TrustedLogin Connector 2.2.0 or newer on yours.
+- [Text for the "External services" part of your plugin's readme](docs/external-services.md), which WordPress.org asks for. It says what TrustedLogin sends, to whom and when, with and without agent access.
+
 #### 🛠 Changed
 
 - Reading settings unrelated to assets skips unnecessary WordPress plugin URL lookups.
@@ -20,12 +25,16 @@
 - Concurrent queue updates preserve other grants. Cron checks each notification again before sending it.
 - A successful extension clears the old revoke for that grant. Queued revokes wait for HTTPS when required, and multiple Clients sharing a namespace process each retry event once.
 - `Client::is_available()` returns false for invalid configurations.
+- On PHP 8.4 and newer, the Client no longer writes two deprecation notices to the log.
 - On multisite, cleanup and uninstall preserve ordinary memberships on sites where the user has no support grant.
 - On multisite, access can be granted again after a site administrator removed the support user on the Users screen.
 - When an access extension cannot be saved at TrustedLogin, the support user is removed the same way a revoke removes them, a revoke for TrustedLogin is queued, and `trustedlogin/{namespace}/access/revoked` fires.
 
 #### 💻 Developer Updates
 
+- To turn on agent access, set `agent/enabled` to `true` and name the AI service that reads the results in `agent/ai_provider`. Without that name the customer gets no agent option. `agent/actors` says who may use the access. Register your actions on `trustedlogin/{namespace}/agent/register_operations`. The [guide to agent access](docs/agent-access.md) has an example, the rules for what an action may return, how large your actions can be together, and every setting and filter.
+- New `TrustedLogin\Agent\OperationCheck` class for your own tests. It runs an agent action and reports the result an agent would get, why there is none, and each table, option and file that your code changed.
+- `Client::uninstall()` also ends agent access and removes its tables. The report has a new `agent_tables` count.
 - Use `Client::is_available( $config )` to hide your own Grant Access links. When plugins share a PHP namespace, check that the method is callable first. See the example in the README.
 - Both `Client::revoke_access()` and the one-argument `access/revoke` action work inside cron jobs. SDK timers pass a second argument to distinguish expiry from explicit revocation. Return true from `trustedlogin/{namespace}/defer_revoke` to defer the first notification to WP-Cron.
 - `SupportUser::delete()` and `Client::revoke_access( 'all' )` return a `support_user_not_deleted` error when a support user is still on the site.

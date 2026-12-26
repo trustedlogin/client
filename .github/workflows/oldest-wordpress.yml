@@ -12,6 +12,9 @@ on:
       - 'composer.json'
       - 'composer.lock'
       - 'tests/compat/**'
+      - 'tests/test-agent-*.php'
+      - 'tests/Helpers/Agent*.php'
+      - 'tests/Helpers/agent-process.php'
       - '.github/workflows/oldest-wordpress.yml'
   workflow_dispatch:
 
@@ -25,7 +28,7 @@ permissions:
 
 jobs:
   static:
-    name: No calls newer than WordPress 4.1
+    name: No calls newer than WordPress 4.1, or 5.7 for agent access
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -44,7 +47,7 @@ jobs:
         run: composer test:compat:static
 
   run:
-    name: Run on WordPress 4.1, 4.4 and 4.5
+    name: Run on WordPress 4.1, 4.4, 4.5 and 5.7
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -52,3 +55,47 @@ jobs:
 
       - name: Run the checks
         run: tests/compat/run.sh
+
+  agent:
+    name: Agent access on WordPress 5.7 with PHP 7.2
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      WP_TESTS_DIR: /tmp/wordpress-tests-lib
+
+    services:
+      mysql:
+        image: mariadb:10.6
+        env:
+          MARIADB_ROOT_PASSWORD: root
+          MARIADB_DATABASE: wordpress_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=12
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '7.2'
+          extensions: mysqli, sodium
+          tools: composer:v2
+
+      - name: Install PHPUnit
+        run: tests/compat/agent-dependencies.sh
+
+      # The service created the database, so the installer skips that step.
+      - name: Install the WordPress test library
+        run: bash bin/install-wp-tests.sh wordpress_test root root 127.0.0.1 5.7 true
+
+      - name: Run the agent tests
+        run: vendor/bin/phpunit --group agent
+
+      - name: Run the agent tests on a single site
+        run: WP_MULTISITE=0 vendor/bin/phpunit --group agent

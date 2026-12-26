@@ -77,7 +77,8 @@ final class Revoker {
 	/**
 	 * Revokes one support user's access, or everyone's.
 	 *
-	 * The support user is removed even when TrustedLogin can't be told. A failed request is retried later.
+	 * Agent access ends first, also when the support user can't be removed yet. The support user is removed even
+	 * when TrustedLogin can't be told. A failed request is retried later.
 	 *
 	 * @since 1.13.0
 	 *
@@ -93,6 +94,11 @@ final class Revoker {
 			$this->logging->log( 'Missing the revoke access identifier.', __METHOD__, 'error' );
 
 			return false;
+		}
+
+		$agent_access = new AgentAccess( $this->config->ns() );
+		if ( ! $expiry_only ) {
+			$agent_access->end( $identifier );
 		}
 
 		if ( 'all' === $identifier ) {
@@ -139,6 +145,8 @@ final class Revoker {
 			if ( $renewed ) {
 				return false;
 			}
+
+			$agent_access->end( $identifier );
 		}
 
 		$added    = false;

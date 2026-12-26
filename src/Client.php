@@ -153,6 +153,13 @@ final class Client {
 	 */
 	private $site_access;
 
+	/**
+	 * Agent access module, once {@see Client::agent()} has loaded it.
+	 *
+	 * @var \TrustedLogin\Agent\Agent|null $agent
+	 */
+	private $agent;
+
 
 	/**
 	 * TrustedLogin constructor.
@@ -216,6 +223,11 @@ final class Client {
 
 		$this->ajax = new Ajax( $this->config, $this->logging, $this );
 
+		// Without the vendor's setting, no agent code is loaded.
+		if ( true === $this->config->get_setting( 'agent/enabled', false ) ) {
+			$this->agent();
+		}
+
 		if ( $init ) {
 			$this->init();
 		}
@@ -270,6 +282,43 @@ final class Client {
 		$this->remote->init();
 		$this->cron->init();
 		$this->ajax->init();
+
+		if ( $this->agent ) {
+			$this->agent->init();
+			add_action( 'wp_ajax_tl_' . $this->config->ns() . '_allow_agent', array( $this->ajax, 'ajax_allow_agent' ) );
+		}
+	}
+
+	/**
+	 * Whether this site can run agent access: PHP 7.2+, WordPress 5.7+ and Ed25519.
+	 *
+	 * @since 1.13.0
+	 *
+	 * @return bool
+	 */
+	public static function agent_supported() {
+
+		return defined( 'PHP_VERSION_ID' ) && PHP_VERSION_ID >= 70200
+			&& function_exists( 'sodium_crypto_sign_verify_detached' )
+			&& version_compare( Utils::get_wp_version(), '5.7', '>=' );
+	}
+
+	/**
+	 * The agent access module, also when the vendor has it turned off.
+	 * {@see Client::uninstall()} removes what it stored.
+	 *
+	 * Its files need PHP 7.2 and WordPress 5.7, and load at the first call.
+	 *
+	 * @since 1.13.0
+	 *
+	 * @return \TrustedLogin\Agent\Agent|null Null when the site cannot run agent access.
+	 */
+	public function agent() {
+		if ( ! $this->agent && self::agent_supported() ) {
+			$this->agent = new Agent\Agent( $this->config, $this->logging, $this->remote );
+		}
+
+		return $this->agent;
 	}
 
 	/**
@@ -279,6 +328,9 @@ final class Client {
 	 *
 	 * Needs no Client, so it runs when TrustedLogin is disabled by constant
 	 * or the site lacks sodium.
+	 *
+	 * Ends agent access and drops the agent tables with the call log. They stay on
+	 * a site while another installed plugin with the same namespace uses them.
 	 *
 	 * @since 1.11.0
 	 *
@@ -295,7 +347,7 @@ final class Client {
 	 *     @type bool      $delete_logs Whether to delete this namespace's log files. Default true.
 	 * }
 	 *
-	 * @return array{support_users: int, role: bool, endpoint: bool, options: string[], cron_events: int, log_files: int, sites: int, network_skipped: bool, saas_revokes: int, saas_revokes_failed: string[]}
+	 * @return array{agent_tables: int, support_users: int, role: bool, endpoint: bool, options: string[], cron_events: int, log_files: int, sites: int, network_skipped: bool, saas_revokes: int, saas_revokes_failed: string[]}
 	 *               What was deleted. See {@see Uninstaller::run()}.
 	 *
 	 * @throws Exception When the namespace is empty.
@@ -568,15 +620,41 @@ final class Client {
 	}
 
 	/**
-	 * Extends the access duration for an existing Support User
+	 * Sends support access to TrustedLogin again with the agent access the customer allows in this request.
 	 *
-	 * @since 1.0.0
+	 * It never creates support access, and when support access ends doesn't change.
 	 *
-	 * @param int $user_id The existing Support User ID.
+	 * @since 1.13.0
+	 *
+	 * @used-by Ajax::ajax_allow_agent() Checks who sent the request.
+	 * @internal
 	 *
 	 * @return array|WP_Error
 	 */
-	private function extend_access( $user_id ) {
+	public function allow_agent() {
+		$user_id    = $this->support_user->exists();
+		$user       = $user_id ? get_userdata( $user_id ) : false;
+		$expiration = $user ? (int) $this->support_user->get_expiration( $user ) : 0;
+
+		if ( $expiration <= time() ) {
+			return new WP_Error( 'no_support_access', __( 'Support access has ended. Reload the page to grant it again.', 'trustedlogin' ), array( 'status_code' => 409 ) );
+		}
+
+		return $this->extend_access( $user_id, $expiration );
+	}
+
+	/**
+	 * Extends the access duration for an existing Support User
+	 *
+	 * @since 1.0.0
+	 * @since 1.13.0 Added $kept_expiration parameter.
+	 *
+	 * @param int $user_id         The existing Support User ID.
+	 * @param int $kept_expiration When support access ends, to send it again without extending it.
+	 *
+	 * @return array|WP_Error
+	 */
+	private function extend_access( $user_id, $kept_expiration = 0 ) {
 
 		// Check SSL BEFORE any local mutation. If we extend the user's
 		// expiration first and only then notice we can't reach the SaaS,
@@ -590,7 +668,7 @@ final class Client {
 
 		timer_start();
 
-		$expiration_timestamp = $this->config->get_expiration_timestamp( null, true );
+		$expiration_timestamp = $kept_expiration ? $kept_expiration : $this->config->get_expiration_timestamp( null, true );
 
 		$site_identifier_hash = $this->support_user->get_site_hash( $user_id );
 
@@ -617,7 +695,7 @@ final class Client {
 			return new WP_Error( 'revoke_cancellation_failed', __( 'The pending revoke could not be cancelled. Please try again.', 'trustedlogin' ) );
 		}
 
-		$return_data = $this->sync_extension( $user_id, $site_identifier_hash, $secret_id, $expiration_timestamp );
+		$return_data = $this->sync_extension( $user_id, $site_identifier_hash, $secret_id, $expiration_timestamp, (bool) $kept_expiration );
 		if ( is_wp_error( $return_data ) ) {
 			// TrustedLogin still holds the grant of a support user who was removed.
 			$removed    = ! SupportUserQuery::is_on_site( $user_id );
@@ -641,6 +719,10 @@ final class Client {
 		}
 
 		unset( $lock );
+
+		if ( $kept_expiration ) {
+			return $return_data;
+		}
 
 		/**
 		 * Action performed when access is extended.
@@ -670,10 +752,11 @@ final class Client {
 	 * @param string $site_identifier_hash Local site hash.
 	 * @param string $secret_id            Grant ID.
 	 * @param int    $expiration_timestamp New UTC deadline.
+	 * @param bool   $is_kept              Whether that is the deadline support access has now.
 	 * @return array|WP_Error
 	 */
-	private function sync_extension( $user_id, $site_identifier_hash, $secret_id, $expiration_timestamp ) {
-		$extended = $this->support_user->extend( $user_id, $site_identifier_hash, $expiration_timestamp, $this->cron );
+	private function sync_extension( $user_id, $site_identifier_hash, $secret_id, $expiration_timestamp, $is_kept = false ) {
+		$extended = $is_kept ? true : $this->support_user->extend( $user_id, $site_identifier_hash, $expiration_timestamp, $this->cron );
 
 		if ( is_wp_error( $extended ) ) {
 			return $extended;
@@ -725,6 +808,13 @@ final class Client {
 		if ( is_wp_error( $updated ) ) {
 			$this->logging->log( sprintf( 'There was an issue extending access (%s): %s', $updated->get_error_code(), $updated->get_error_message() ), __METHOD__, 'error' );
 
+			$this->end_undelivered_agent_access();
+
+			// TrustedLogin still has support access as it was.
+			if ( $is_kept ) {
+				return $updated;
+			}
+
 			// Remove the user the way a revoke does: content goes to an administrator and the timers are cleared.
 			$this->support_user->delete( $this->support_user->get_user_identifier( $user_id ), true, true );
 
@@ -745,6 +835,19 @@ final class Client {
 
 		$return_data['timing']['remote'] = timer_stop( 0, 5 );
 		return $return_data;
+	}
+
+	/**
+	 * Ends the agent access that this request added, because TrustedLogin did not take it.
+	 *
+	 * @since 1.13.0
+	 */
+	private function end_undelivered_agent_access() {
+		$agent = AgentAccess::get_owner( $this->config->ns() );
+
+		if ( $agent ) {
+			$agent->on_envelope_refused();
+		}
 	}
 
 	/**
@@ -873,6 +976,8 @@ final class Client {
 		if ( is_multisite() ) {
 			require_once ABSPATH . 'wp-admin/includes/ms.php';
 		}
+
+		$this->end_undelivered_agent_access();
 
 		if ( $this->support_user->undo_add_back( $support_user_id ) ) {
 			return;
